@@ -40,6 +40,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { knowledgeApi } from "@/lib/api";
 import { isUnauthorized, LOGIN_PATH, useSession } from "@/lib/auth";
 import { compactId } from "@/lib/display-id";
+import { ENTITY_STATUS_LABELS } from "@/lib/display-labels";
 
 const mergeSchema = z.object({
   targetEntityId: z.string().uuid("请选择有效目标实体"),
@@ -113,7 +114,7 @@ function MergedEntityPanel({
         toast.error("登录状态已失效");
         router.push(LOGIN_PATH);
       } else if (error instanceof ResponseError && error.response.status === 403) {
-        toast.error("需要站点管理员权限才能回滚实体合并");
+        toast.error("需要管理员权限才能回滚实体合并");
       } else if (error instanceof ResponseError && error.response.status === 409) {
         toast.error("无法安全回滚这次合并", {
           description:
@@ -173,7 +174,7 @@ function MergedEntityPanel({
         {mergeState.isLoading ? (
           <p className="mt-4 flex items-center gap-2 text-xs text-amber-800">
             <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
-            正在读取合并账本…
+            正在读取合并记录…
           </p>
         ) : mergeState.error ? (
           <p className="mt-4 text-xs text-destructive">
@@ -271,7 +272,7 @@ function MergedEntityPanel({
               ) : (
                 <RotateCcw aria-hidden />
               )}
-              {submitting ? "核对并回滚中…" : "确认撤销修改"}
+              {submitting ? "正在撤销…" : "确认撤销修改"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -359,7 +360,7 @@ export function EntityMergePanel({
                 <ArrowRight className="size-3.5" aria-hidden />
               </Link>
             ) : (
-              <p className="mt-1 text-muted-foreground">当前状态：{status}</p>
+              <p className="mt-1 text-muted-foreground">当前状态：{ENTITY_STATUS_LABELS[status] ?? status}</p>
             )}
           </div>
         </div>
@@ -410,7 +411,7 @@ export function EntityMergePanel({
         toast.error("登录状态已失效");
         router.push(LOGIN_PATH);
       } else if (error instanceof ResponseError && error.response.status === 403) {
-        toast.error("需要站点管理员权限才能合并实体");
+        toast.error("需要管理员权限才能合并实体");
       } else if (error instanceof ResponseError && error.response.status === 409) {
         toast.error("合并条件已变化", {
           description: "源或目标可能已被合并，或两者并非同站点、同类型实体。",

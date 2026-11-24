@@ -409,7 +409,7 @@ export function CLIAccessWorkspace() {
       <section aria-labelledby="cli-download-title">
         <h2 id="cli-download-title" className="text-lg font-semibold">下载 CLI</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          选择电脑的平台，解压后运行 anby-wiki，再生成授权码。
+          选择对应的系统平台，解压后运行 anby-wiki，再生成授权码。
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           {[

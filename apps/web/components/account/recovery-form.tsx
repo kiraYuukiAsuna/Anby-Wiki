@@ -52,7 +52,7 @@ export function RecoveryForm({ mode }: { mode: "forgot" | "reset" | "verify" }) 
     if (mode === "reset") {
       const parsed = newPasswordSchema.safeParse(password);
       if (!parsed.success) { toast.error(parsed.error.issues[0]?.message); return; }
-      if (password !== confirmation) { toast.error("两次密码输入不一致"); return; }
+      if (password !== confirmation) { toast.error("两次输入的密码不一致"); return; }
       if (!z.string().max(32).safeParse(code).success) { toast.error("验证码格式无效"); return; }
     }
     setBusy(true);

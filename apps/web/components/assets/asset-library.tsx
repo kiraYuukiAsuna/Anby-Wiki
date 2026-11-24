@@ -162,7 +162,7 @@ function AssetCard({ asset }: { asset: Asset }) {
         </div>
         <Button asChild type="button" size="sm" variant="outline" className="mt-4 w-full">
           <Link href={`/assets/revisions/${revision.id}`}>
-            查看资产信息
+            查看文件详情
             <ArrowUpRight aria-hidden />
           </Link>
         </Button>
@@ -221,7 +221,7 @@ export function AssetLibrary() {
       return;
     }
     if (!isAuthenticated) {
-      toast.error("登录后才能上传资产");
+      toast.error("登录后才能上传文件");
       return;
     }
     setUploading(true);
@@ -308,7 +308,7 @@ export function AssetLibrary() {
         {!isLoading && !error && assets.length === 0 ? (
           <div className="mt-4 rounded-2xl border border-dashed px-6 py-14 text-center">
             <Inbox className="mx-auto size-8 text-muted-foreground" aria-hidden />
-            <h3 className="mt-4 font-semibold">还没有符合条件的资产</h3>
+            <h3 className="mt-4 font-semibold">还没有符合条件的文件</h3>
           </div>
         ) : null}
 
@@ -395,7 +395,7 @@ export function AssetLibrary() {
                   const dropped = event.dataTransfer.files;
                   if (dropped.length !== 1) {
                     setFile(null);
-                    setFileError("每次请选择一个资产文件");
+                    setFileError("每次请选择一个文件");
                     return;
                   }
                   selectFile(dropped[0]);
@@ -435,7 +435,7 @@ export function AssetLibrary() {
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          aria-label="移除资产文件"
+                          aria-label="移除文件"
                           disabled={uploadDisabled}
                           onClick={() => {
                             setFile(null);

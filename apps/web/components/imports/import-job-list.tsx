@@ -263,7 +263,7 @@ export function ImportJobList() {
       <div className="flex min-h-48 items-center justify-center rounded-2xl border border-dashed">
         <LoaderCircle
           className="size-5 animate-spin text-muted-foreground"
-          aria-label="正在读取账户"
+          aria-label="正在读取账号"
         />
       </div>
     );
@@ -273,7 +273,7 @@ export function ImportJobList() {
     return (
       <div className="rounded-2xl border border-dashed bg-muted/25 px-6 py-10 text-center">
         <Inbox className="mx-auto size-8 text-muted-foreground" aria-hidden />
-        <h3 className="mt-4 font-semibold">登录后恢复你的导入队列</h3>
+        <h3 className="mt-4 font-semibold">登录后查看你的导入队列</h3>
         <Button asChild className="mt-5">
           <a href={LOGIN_PATH}>登录并查看</a>
         </Button>

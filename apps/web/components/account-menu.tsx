@@ -23,10 +23,10 @@ export function AccountMenu() {
         variant="ghost"
         className="shrink-0 px-2 sm:px-3"
         disabled
-        aria-label="账户加载中"
+        aria-label="账号加载中"
       >
         <UserRound aria-hidden />
-        <span className="hidden sm:inline">账户</span>
+        <span className="hidden sm:inline">账号</span>
       </Button>
     );
   }

@@ -25,9 +25,9 @@ export const FEDERATION_VERIFICATIONS: ReadonlyArray<{
   value: FederationVerification;
   label: string;
 }> = [
-  { value: "unverified", label: "待核验" },
-  { value: "human_verified", label: "人工核验" },
-  { value: "disputed", label: "有争议" },
+  { value: "unverified", label: "未核验" },
+  { value: "human_verified", label: "人工已核验" },
+  { value: "disputed", label: "存在争议" },
 ];
 
 export const FEDERATION_TRUST_LEVELS: ReadonlyArray<{
@@ -48,9 +48,9 @@ export const RELATION_LABEL: Record<FederationRelation, string> = {
 };
 
 export const VERIFICATION_LABEL: Record<FederationVerification, string> = {
-  unverified: "待核验",
-  human_verified: "人工核验",
-  disputed: "有争议",
+  unverified: "未核验",
+  human_verified: "人工已核验",
+  disputed: "存在争议",
 };
 
 export const TRUST_LABEL: Record<FederationTrust, string> = {

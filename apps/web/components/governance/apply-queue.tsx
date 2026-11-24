@@ -55,7 +55,7 @@ const RISK_META: Record<Proposal["riskLevel"], { label: string; className: strin
   low: { label: "低风险", className: "bg-emerald-50 text-emerald-700" },
   medium: { label: "中风险", className: "bg-amber-50 text-amber-700" },
   high: { label: "高风险", className: "bg-orange-50 text-orange-700" },
-  critical: { label: "关键风险", className: "bg-rose-50 text-rose-700" },
+  critical: { label: "极高风险", className: "bg-rose-50 text-rose-700" },
 };
 
 function ApplyQueueItem({

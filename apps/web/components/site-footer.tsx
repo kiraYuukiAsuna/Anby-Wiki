@@ -13,7 +13,7 @@ export function SiteFooter() {
             页面目录
           </WorkspaceLink>
           <WorkspaceLink href="/collections" className="transition-colors hover:text-foreground">
-            专题集合
+            专题合集
           </WorkspaceLink>
           <WorkspaceLink href="/explore" className="transition-colors hover:text-foreground">
             搜索

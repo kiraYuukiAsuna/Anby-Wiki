@@ -325,7 +325,7 @@ export function EntityLibrary() {
               {loadingMore ? (
                 <LoaderCircle className="animate-spin" aria-hidden />
               ) : null}
-              {loadingMore ? "载入中…" : "载入更多实体"}
+              {loadingMore ? "加载中…" : "加载更多实体"}
             </Button>
           </div>
         ) : null}

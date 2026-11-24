@@ -31,13 +31,13 @@ export function collectionSummary(collection: Collection): string {
       collection.query.entityType
         ? `类型 ${collection.query.entityType}`
         : "",
-      collection.query.property ? `存在属性 ${collection.query.property}` : "",
+      collection.query.property ? `包含属性 ${collection.query.property}` : "",
     ].filter(Boolean);
     return `实时查询${target}${conditions.length ? ` · ${conditions.join(" · ")}` : ""}`;
   }
   if (isRuleCollectionQuery(collection.query)) {
     return collection.query.kind === "entity_type"
-      ? `按实体类型筛选： ${collection.query.entityType ?? "未知"}`
+      ? `按实体类型筛选：${collection.query.entityType ?? "未知"}`
       : `包含已发布属性：${collection.query.property ?? "未知"}`;
   }
   return "按保存的条件查询";

@@ -154,7 +154,7 @@ export function PageReferencePicker({
               ) : null}
               {!isLoading && hits.length === 0 && trimmedQuery ? (
                 <div className="px-3 py-2 text-sm text-muted-foreground">
-                  没有匹配的既有页面
+                  没有匹配的页面
                 </div>
               ) : null}
               {hits.map((hit) => (
@@ -180,8 +180,8 @@ export function PageReferencePicker({
                   className="data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm"
                 >
                   <FilePlus2 className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate" title={`创建未解析引用：${trimmedQuery}`}>
-                    创建未解析引用：{trimmedQuery}
+                  <span className="min-w-0 flex-1 truncate" title={`引用待创建页面：${trimmedQuery}`}>
+                    引用待创建页面：{trimmedQuery}
                   </span>
                 </Command.Item>
               ) : null}

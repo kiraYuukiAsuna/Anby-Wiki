@@ -368,7 +368,7 @@ export function UserManagementWorkspace() {
       setDeleteTarget(null);
     } catch (error) {
       if (error instanceof ResponseError && error.response.status === 409) {
-        toast.error("用户不能删除", {
+        toast.error("无法删除该用户", {
           description: "不能删除当前账号或最后一个管理员。",
         });
       } else if (error instanceof ResponseError && error.response.status === 403) {

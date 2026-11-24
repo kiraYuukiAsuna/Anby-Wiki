@@ -307,7 +307,7 @@ export function BlockView({
             sandbox=""
             loading="lazy"
             referrerPolicy="no-referrer"
-            title={block.caption || "HTML content"}
+            title={block.caption || "HTML 内容"}
             height={block.height}
             srcDoc={isolatedHTMLDocument(block.html)}
           />
@@ -540,7 +540,7 @@ export function BlockView({
         <figure className="wiki-pdf my-6 overflow-hidden rounded-lg border bg-card">
           <AssetPDF
             revisionId={block.asset_revision_id}
-            title={block.title || "PDF document"}
+            title={block.title || "PDF 文档"}
             startPage={block.start_page}
             height={block.height}
           />
@@ -611,7 +611,7 @@ export function BlockView({
           >
             <iframe
               src={embedUrl}
-              title={block.title || "Interactive embed"}
+              title={block.title || "嵌入内容"}
               loading="lazy"
               referrerPolicy="strict-origin-when-cross-origin"
               sandbox="allow-scripts allow-same-origin allow-presentation"

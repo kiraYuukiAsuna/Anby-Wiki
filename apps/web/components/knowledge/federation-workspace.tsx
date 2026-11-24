@@ -615,7 +615,7 @@ export function FederationWorkspace() {
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="本地或远端名称、Key、ID…"
+              placeholder="本地或远端名称、标识或 ID…"
               className="pl-8"
               aria-invalid={!querySchema.safeParse(query).success}
             />
@@ -698,7 +698,7 @@ export function FederationWorkspace() {
               {linksState.isValidating ? (
                 <LoaderCircle className="animate-spin" aria-hidden />
               ) : null}
-              载入更多映射
+              加载更多映射
             </Button>
           </div>
         ) : null}

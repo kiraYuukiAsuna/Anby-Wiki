@@ -50,7 +50,7 @@ const unresolvedTargetSchema = z.object({
     .string()
     .trim()
     .min(1, "命名空间不能为空")
-    .max(64, "命名空间标识过长"),
+    .max(64, "命名空间名称过长"),
   title: z.string().trim().min(1, "目标标题不能为空").max(255, "目标标题过长"),
 });
 const interwikiTargetSchema = z.object({
@@ -360,7 +360,7 @@ export function RedirectPageButton({
                     {outlineState.isLoading ? (
                       <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
                         <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
-                        读取章节 ID…
+                        正在读取章节…
                       </p>
                     ) : outlineState.error ? (
                       <p className="mt-3 text-xs text-destructive">
@@ -445,7 +445,7 @@ export function RedirectPageButton({
           ) : kind === PageRedirectTargetKindEnum.Unresolved ? (
             <div className="grid gap-4 rounded-xl border border-border bg-muted/20 p-4 sm:grid-cols-[10rem_1fr]">
               <div className="space-y-2">
-                <Label htmlFor="redirect-namespace">命名空间标识</Label>
+                <Label htmlFor="redirect-namespace">命名空间</Label>
                 <Input
                   id="redirect-namespace"
                   value={namespace}
@@ -454,7 +454,7 @@ export function RedirectPageButton({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="redirect-title">尚未解析的标题</Label>
+                <Label htmlFor="redirect-title">待创建页面标题</Label>
                 <Input
                   id="redirect-title"
                   value={targetTitle}
@@ -509,7 +509,7 @@ export function RedirectPageButton({
               ) : (
                 <Route aria-hidden />
               )}
-              {submitting ? "验证并保存中…" : "保存重定向"}
+              {submitting ? "保存中…" : "保存重定向"}
             </Button>
           </DialogFooter>
         </DialogContent>

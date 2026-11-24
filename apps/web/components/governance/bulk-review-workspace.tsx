@@ -293,7 +293,7 @@ export function BulkReviewWorkspace({ id }: { id: string }) {
     return (
       <div className="rounded-2xl border border-destructive/25 bg-destructive/5 p-8 text-center">
         <CircleAlert className="mx-auto size-6 text-destructive" aria-hidden />
-        <h1 className="mt-3 font-semibold">无法读取这个评审批次</h1>
+        <h1 className="mt-3 font-semibold">无法读取这个审核批次</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           它可能不存在、属于其他 Wiki，或当前账号没有审核权限。
         </p>
@@ -451,7 +451,7 @@ export function BulkReviewWorkspace({ id }: { id: string }) {
                         hour: "2-digit",
                         minute: "2-digit",
                       }).format(event.createdAt)}
-                      {event.wave ? ` · wave ${event.wave}` : ""}
+                      {event.wave ? ` · 第 ${event.wave} 组` : ""}
                     </p>
                   </li>
                 ))

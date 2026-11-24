@@ -504,8 +504,8 @@ export function ComponentPropsForm({
             {renderer === COMPONENT_RENDERERS.BuiltinEntityClaimInfobox &&
             field.key === "property_keys" ? (
               <p className="text-xs text-muted-foreground">
-                每行填写一个属性键（如
-                document_identifier）；留空展示全部已发布事实。
+                每行填写一个属性标识（如
+                document_identifier）；留空将展示全部已发布事实。
               </p>
             ) : null}
           </div>

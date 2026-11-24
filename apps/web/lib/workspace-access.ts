@@ -51,7 +51,7 @@ export function workspaceAccessNotice(href: string, session: AuthSession | undef
     title: workspace.title,
     heading: `需要${workspace.permission}权限`,
     message: "accountScope" in workspace
-      ? "需要你自己的 Wiki 的管理员权限，才能查看存储用量或归档历史版本。"
-      : `当前账户没有此 Wiki 的${workspace.permission}权限，无法访问${workspace.title}。`,
+      ? "需要拥有自己 Wiki 的管理员权限，才能查看存储用量或归档历史版本。"
+      : `当前账号没有此 Wiki 的${workspace.permission}权限，无法访问${workspace.title}。`,
   };
 }

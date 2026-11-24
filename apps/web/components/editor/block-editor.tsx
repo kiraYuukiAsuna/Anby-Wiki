@@ -222,12 +222,12 @@ export function BlockEditor({
     { title: "提及", subtext: "插入人员或日期提及", aliases: ["mention", "date", "提及", "日期"], group: "Anby", icon: "@", run: () => setMentionOpen(true) },
     { title: "外链", subtext: "插入外部链接", aliases: ["link", "url", "外链"], group: "Anby", icon: "🔗", run: (editor: Editor) => { setLinkDefaultText(editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to)); setLinkOpen(true); } },
     { title: "表格", subtext: "插入可编辑表格", aliases: ["table", "表格"], group: "Anby", icon: "▦", run: (editor: Editor) => insertTemplate(editor, { type: "astTable", content: [{ type: "astTableRow", content: [{ type: "astTableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "单元格 1" }] }] }, { type: "astTableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "单元格 2" }] }] }] }] }) },
-    { title: "页面路径", subtext: "插入 Breadcrumb", aliases: ["breadcrumb", "path", "路径"], group: "Anby", icon: "⌁", run: (editor: Editor) => insertTemplate(editor, { type: "breadcrumb", attrs: { itemsJson: JSON.stringify([{ display_text: "当前页面" }]) } }) },
+    { title: "页面路径", subtext: "插入页面层级路径", aliases: ["breadcrumb", "path", "路径"], group: "Anby", icon: "⌁", run: (editor: Editor) => insertTemplate(editor, { type: "breadcrumb", attrs: { itemsJson: JSON.stringify([{ display_text: "当前页面" }]) } }) },
     { title: "分栏", subtext: "插入双栏布局", aliases: ["columns", "layout", "分栏"], group: "Anby", icon: "▥", run: (editor: Editor) => { insertColumns(editor); } },
-    { title: "页面按钮", subtext: "插入声明式动作按钮", aliases: ["button", "action", "按钮"], group: "Anby", icon: "◉", run: () => setButtonOpen(true) },
+    { title: "页面按钮", subtext: "插入可执行动作的按钮", aliases: ["button", "action", "按钮"], group: "Anby", icon: "◉", run: () => setButtonOpen(true) },
     { title: "HTML 块", subtext: "插入 HTML 内容", aliases: ["html", "iframe"], group: "Anby", icon: "<>", run: () => setHTMLOpen(true) },
     { title: "媒体", subtext: "插入图片、视频、音频、文件或 PDF", aliases: ["media", "asset", "image", "pdf", "媒体"], group: "Anby", icon: "▣", run: () => setMediaOpen(true) },
-    { title: "外部内容", subtext: "插入书签、链接预览或 Embed", aliases: ["bookmark", "embed", "preview", "外部内容"], group: "Anby", icon: "▤", run: () => setExternalContentOpen(true) },
+    { title: "外部内容", subtext: "插入书签、链接预览或嵌入内容", aliases: ["bookmark", "embed", "preview", "外部内容"], group: "Anby", icon: "▤", run: () => setExternalContentOpen(true) },
     { title: "组件", subtext: "插入已发布信息组件", aliases: ["component", "infobox", "组件"], group: "Anby", icon: "▧", run: () => setComponentOpen(true) },
   ], []);
 

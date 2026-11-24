@@ -202,7 +202,7 @@ export function AssetRevisionDetail({
           <section className="rounded-2xl border bg-card p-5 shadow-sm">
             <p className="text-sm font-semibold">文件信息</p>
             <dl className="mt-4 grid grid-cols-[6rem_1fr] gap-x-3 gap-y-3 text-xs">
-              <dt className="text-muted-foreground">MIME</dt>
+              <dt className="text-muted-foreground">文件类型</dt>
               <dd className="break-all font-medium">{revision.mimeType}</dd>
               <dt className="text-muted-foreground">大小</dt>
               <dd className="font-medium">{formatBytes(revision.sizeBytes)}</dd>

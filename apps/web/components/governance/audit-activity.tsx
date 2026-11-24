@@ -64,6 +64,10 @@ const AGGREGATE_TYPES = [
   ["change_tag", "变更标签"],
 ] as const;
 
+const AGGREGATE_TYPE_LABELS: Record<string, string> = Object.fromEntries(
+  AGGREGATE_TYPES.filter(([value]) => value !== ""),
+);
+
 const tagSchema = z.object({
   tagKey: z
     .string()
@@ -81,8 +85,8 @@ function eventTitle(eventType: string): string {
     "revision.published": "发布版本",
     "revision.rolled_back": "发布恢复版本",
     "working_document.created": "打开协作文档",
-    "working_document.snapshotted": "保存 CRDT 快照",
-    "working_document.rebased": "协作文档换基",
+    "working_document.snapshotted": "保存协作快照",
+    "working_document.rebased": "同步协作文档基线",
     "proposal.applied": "使修改建议生效",
     "proposal.rolled_back": "回滚变更批次",
     "proposal.conflict_resolved": "解决合并冲突",
@@ -225,8 +229,8 @@ function AuditCard({
                 </time>
               </p>
             </div>
-            <span className="rounded-full bg-muted px-2.5 py-1 font-mono text-[10px] text-muted-foreground">
-              {event.aggregateType}
+            <span className="rounded-full bg-muted px-2.5 py-1 text-[10px] text-muted-foreground">
+              {AGGREGATE_TYPE_LABELS[event.aggregateType] ?? event.aggregateType}
             </span>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">

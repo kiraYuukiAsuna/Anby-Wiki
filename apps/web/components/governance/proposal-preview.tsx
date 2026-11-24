@@ -63,7 +63,7 @@ export function ProposalPreview({
             修改预览
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight">
-            变更修改建议 {compactId(proposal.id)}
+            修改建议 {compactId(proposal.id)}
           </h1>
           <p className="mt-1 font-mono text-xs text-muted-foreground">
             {proposal.id}
@@ -142,11 +142,11 @@ export function ProposalPreview({
               >
                 <span className="font-medium">证据 {index + 1}</span>
                 <dl className="mt-1 text-xs text-muted-foreground">
-                  {item.citationId ? <div>引文： {item.citationId}</div> : null}
+                  {item.citationId ? <div>引文：{item.citationId}</div> : null}
                   {item.sourceChunkId ? (
-                    <div>来源片段： {item.sourceChunkId}</div>
+                    <div>来源片段：{item.sourceChunkId}</div>
                   ) : null}
-                  {item.note ? <div>备注: {item.note}</div> : null}
+                  {item.note ? <div>备注：{item.note}</div> : null}
                 </dl>
               </li>
             ))}

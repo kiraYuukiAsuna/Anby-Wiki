@@ -189,7 +189,7 @@ function CitationComposer({
             onChange={(event) => setQuotation(event.target.value)}
             className="min-h-24"
             placeholder={
-              chunk ? "从上方分片复制一段真实文本" : "未绑定分片时可留空"
+              chunk ? "从上方来源片段复制一段原文" : "未绑定片段时可留空"
             }
           />
         </div>
@@ -320,7 +320,7 @@ function VersionPanel({ version }: { version: EvidenceSourceVersion }) {
           onClick={() => setExpanded((value) => !value)}
           aria-expanded={expanded}
         >
-          分片
+          片段
           <ChevronDown
             className={cn(
               "transition-transform",
@@ -397,7 +397,7 @@ function VersionPanel({ version }: { version: EvidenceSourceVersion }) {
               {chunks.isValidating ? (
                 <LoaderCircle className="animate-spin" aria-hidden />
               ) : null}
-              加载更多分片
+              加载更多片段
             </Button>
           ) : null}
         </div>

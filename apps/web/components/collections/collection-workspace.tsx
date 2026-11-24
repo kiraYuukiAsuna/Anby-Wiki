@@ -138,7 +138,7 @@ function MemberList({
             <div className="text-right text-[11px] text-muted-foreground">
               <p>
                 {member.sourceType === "manual"
-                  ? "人工策展"
+                  ? "手动添加"
                   : member.sourceType === "rule"
                     ? "按规则生成"
                     : "实时查询"}
@@ -196,7 +196,7 @@ function ManualMemberEditor({
         setNextKey(found.length + 1);
       } catch {
         if (cancelled) return;
-        toast.error("无法载入完整成员清单");
+        toast.error("无法加载完整成员列表");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -286,7 +286,7 @@ function ManualMemberEditor({
       {loading ? (
         <div className="flex h-48 items-center justify-center text-sm text-muted-foreground">
           <LoaderCircle className="mr-2 size-4 animate-spin" aria-hidden />
-          载入全部成员…
+          正在加载全部成员…
         </div>
       ) : (
         <div className="max-h-[58vh] space-y-3 overflow-y-auto pr-1">
@@ -312,7 +312,7 @@ function ManualMemberEditor({
                   onChange={(event) =>
                     update(row.key, { targetID: event.target.value })
                   }
-                  placeholder={`${row.memberType} UUID`}
+                  placeholder={`${row.memberType === "page" ? "页面" : "实体"} ID`}
                   className="font-mono text-xs"
                   aria-label="目标 ID"
                 />

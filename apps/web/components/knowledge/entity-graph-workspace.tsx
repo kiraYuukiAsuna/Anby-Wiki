@@ -507,7 +507,7 @@ export function EntityGraphWorkspace({
     try {
       const result = await knowledgeApi().rebuildEntityGraph();
       await graph.mutate();
-      toast.success(`关系图已重建：${result.subjects} 个主体，${result.edges} 条边`);
+      toast.success(`关系图已重建：${result.subjects} 个实体，${result.edges} 条边`);
     } catch (error) {
       if (isUnauthorized(error)) {
         router.push(
@@ -517,7 +517,7 @@ export function EntityGraphWorkspace({
         error instanceof ResponseError &&
         error.response.status === 403
       ) {
-        toast.error("只有站点管理员可以全量重建关系图");
+        toast.error("只有管理员可以全量重建关系图");
       } else {
         toast.error("关系图重建失败，请稍后重试");
       }

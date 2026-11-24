@@ -127,7 +127,16 @@ function ConflictValue({ label, value }: { label: string; value: unknown }) {
 
 function resolutionChoice(conflict: MergeConflict): string {
   const resolution = conflict.resolution as { choice?: string } | undefined;
-  return resolution?.choice ?? conflict.status;
+  switch (resolution?.choice) {
+    case "choose_current":
+      return "保留当前内容";
+    case "choose_proposed":
+      return "采用建议内容";
+    case "dismiss":
+      return "已忽略";
+    default:
+      return CONFLICT_STATUS_LABELS[conflict.status] ?? conflict.status;
+  }
 }
 
 function resolutionReason(choice: string): string {

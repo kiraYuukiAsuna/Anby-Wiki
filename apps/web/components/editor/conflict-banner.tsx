@@ -43,7 +43,7 @@ export function ConflictBanner({ pageId, onReset }: ConflictBannerProps) {
 
   const baseLabel = conflict.baseRevisionId
     ? shortId(conflict.baseRevisionId)
-    : "没有原版本";
+    : "初始版本";
   const currentLabel = conflict.currentRevisionId
     ? shortId(conflict.currentRevisionId)
     : "无";
@@ -72,7 +72,7 @@ export function ConflictBanner({ pageId, onReset }: ConflictBannerProps) {
   const onRebase = () => {
     session.rebaseToLatest();
     setDiff(null);
-    toast.info("已切换到以最新版本为基", {
+    toast.info("已切换至最新版本", {
       description: "你的编辑内容已保留；请对照差异自行合并后再发布。",
     });
   };
@@ -111,7 +111,7 @@ export function ConflictBanner({ pageId, onReset }: ConflictBannerProps) {
           查看差异
         </Button>
         <Button variant="outline" size="sm" onClick={onRebase}>
-          以最新版为基继续编辑
+          基于最新版继续编辑
         </Button>
         <Button variant="outline" size="sm" onClick={onDiscard}>
           放弃我的修改

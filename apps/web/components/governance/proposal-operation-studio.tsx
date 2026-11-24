@@ -474,7 +474,7 @@ export function ProposalOperationStudio() {
       }
       const parsed = operationSchema.safeParse(raw);
       if (!parsed.success) {
-        toast.error(`修改操作 ${index + 1} 修改格式有误`, {
+        toast.error(`修改操作 ${index + 1} 格式有误`, {
           description: parsed.error.issues[0]?.message,
         });
         return;
@@ -626,7 +626,7 @@ export function ProposalOperationStudio() {
                   <option value="low">低</option>
                   <option value="medium">中</option>
                   <option value="high">高</option>
-                  <option value="critical">关键</option>
+                  <option value="critical">极高</option>
                 </select>
               </div>
             </div>

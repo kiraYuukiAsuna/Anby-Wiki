@@ -124,7 +124,7 @@ export function PageEntityBindingManager({
       toast.success(
         parsed.data.role === "primary"
           ? "页面主实体已更新"
-          : "显式实体绑定已添加",
+          : "关联实体已添加",
       );
     } catch (error) {
       if (isUnauthorized(error)) {
@@ -159,7 +159,7 @@ export function PageEntityBindingManager({
       await bindings.mutate();
       setRemoval(undefined);
       toast.success(
-        removal.role === "primary" ? "页面主实体已清空" : "显式绑定已移除",
+        removal.role === "primary" ? "页面主实体已清空" : "关联实体已移除",
       );
     } catch (error) {
       if (isUnauthorized(error)) {
@@ -242,7 +242,7 @@ export function PageEntityBindingManager({
                             {title}
                           </span>
                           <span className="mt-1 block text-[10px] text-muted-foreground">
-                            {item.role === "primary" ? "页面主实体" : "显式提及"} ·{" "}
+                            {item.role === "primary" ? "页面主实体" : "提及实体"} ·{" "}
                             {item.language}
                           </span>
                         </span>
@@ -309,7 +309,7 @@ export function PageEntityBindingManager({
                     className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                   >
                     <option value="primary">主实体 · 唯一，可替换</option>
-                    <option value="mentioned">显式提及 · 可多个</option>
+                    <option value="mentioned">提及实体 · 可多个</option>
                   </select>
                 </div>
                 <div className="space-y-2">
@@ -412,7 +412,7 @@ export function PageEntityBindingManager({
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {removal?.role === "primary" ? "清空页面主实体？" : "移除显式绑定？"}
+              {removal?.role === "primary" ? "清空页面主实体？" : "移除关联实体？"}
             </DialogTitle>
             <DialogDescription>
               {removal?.role === "primary"

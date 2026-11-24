@@ -398,7 +398,7 @@ export function WikiMemberWorkspace() {
       });
     } catch (error) {
       if (error instanceof ResponseError && error.response.status === 409) {
-        toast.error("角色不能撤销", {
+        toast.error("无法撤销角色", {
           description: "成员至少保留一个角色，且不能撤销最后一个管理员。",
         });
       } else if (error instanceof ResponseError && error.response.status === 403) {
@@ -430,7 +430,7 @@ export function WikiMemberWorkspace() {
       setRemoveTarget(null);
     } catch (error) {
       if (error instanceof ResponseError && error.response.status === 409) {
-        toast.error("协作者不能移除", {
+        toast.error("无法移除协作者", {
           description: "不能移除当前成员或最后一个管理员。",
         });
       } else if (error instanceof ResponseError && error.response.status === 403) {

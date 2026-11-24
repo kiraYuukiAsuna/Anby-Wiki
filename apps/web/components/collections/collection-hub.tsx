@@ -131,7 +131,7 @@ export function CollectionHub() {
     let query: CreateCollectionRequest["query"];
     if (type === "rule") {
       if (!ruleValue.trim()) {
-        toast.error("请填写规则引用键");
+        toast.error("请填写规则字段");
         return;
       }
       query =
@@ -282,7 +282,7 @@ export function CollectionHub() {
                   value={ruleValue}
                   onChange={(event) => setRuleValue(event.target.value)}
                   placeholder={ruleKind === "entity_type" ? "character" : "author"}
-                  aria-label="规则引用键"
+                  aria-label="规则字段"
                   className="font-mono text-xs"
                 />
               </div>
@@ -314,8 +314,8 @@ export function CollectionHub() {
                   onChange={(event) => setScope(event.target.value)}
                   placeholder={
                     memberType === "page"
-                      ? "命名空间标识（可选）"
-                      : "实体类型 key（可选）"
+                      ? "命名空间（可选）"
+                      : "实体类型标识（可选）"
                   }
                   className="font-mono text-xs"
                 />
@@ -323,7 +323,7 @@ export function CollectionHub() {
                   <Input
                     value={property}
                     onChange={(event) => setProperty(event.target.value)}
-                    placeholder="要求存在的属性 key（可选）"
+                    placeholder="包含的属性标识（可选）"
                     className="font-mono text-xs"
                   />
                 ) : null}

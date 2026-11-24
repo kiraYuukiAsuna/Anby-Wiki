@@ -307,8 +307,8 @@ export function ComponentWorkspace({ id }: { id: string }) {
                           <h3 className="font-semibold">
                             {version.rendererRef ===
                             "builtin.entity_claim_infobox"
-                              ? "实体 / 事实信息框"
-                              : "通用键值卡片"}
+                              ? "动态信息框"
+                              : "资料卡"}
                           </h3>
                           <span
                             className={cn(

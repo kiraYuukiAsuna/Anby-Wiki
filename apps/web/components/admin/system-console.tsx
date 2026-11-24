@@ -46,7 +46,7 @@ function MailSettings({ configuration, mfaEnabled, onSaved }: {
     if (busy) return;
     const parsed = mailSchema.safeParse(form);
     if (!parsed.success) { toast.error(parsed.error.issues[0]?.message ?? "请检查邮件配置"); return; }
-    if (!password || (mfaEnabled && !code.trim())) { toast.error("请填写当前密码和需要的二次验证码"); return; }
+    if (!password || (mfaEnabled && !code.trim())) { toast.error("请填写当前密码和二次验证码"); return; }
     setBusy(true);
     try {
       const value = await adminApi().updateSystemMail({
@@ -119,7 +119,7 @@ function RuntimeSettings({ settings, mfaEnabled, onSaved }: {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (busy) return;
-    if (!password || (mfaEnabled && !code.trim())) { toast.error("请填写当前密码和需要的二次验证码"); return; }
+    if (!password || (mfaEnabled && !code.trim())) { toast.error("请填写当前密码和二次验证码"); return; }
     setBusy(true);
     try {
       const value = await adminApi().updateSystemSettings({
@@ -229,6 +229,6 @@ export function SystemConsole() {
       {accounts.data.events.length === 0 && <p className="mt-4 text-sm text-muted-foreground">暂无安全审计记录。</p>}
       <SystemPagination label="安全审计" page={accounts.data.eventsPage} pageSize={accounts.data.pageSize} total={accounts.data.eventsTotal} disabled={busy || accounts.isValidating} onChange={setEventsPage} />
     </section>
-    <Dialog open={!!target} onOpenChange={(open) => { if (!open && !busy) setTarget(null); }}><DialogContent showCloseButton={!busy}><DialogHeader><DialogTitle>{target?.systemAdmin ? "撤销" : "授予"}系统管理员权限</DialogTitle><DialogDescription>目标账号：@{target?.username}。初始 admin 权限不可撤销，系统必须保留至少一名有效管理员。</DialogDescription></DialogHeader><form className="space-y-4" onSubmit={changeAdmin}><div><Label htmlFor="grant-password">当前密码</Label><Input id="grant-password" className="mt-2" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></div>{mfaEnabled && <div><Label htmlFor="grant-code">验证码或恢复码</Label><Input id="grant-code" className="mt-2" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} required /></div>}<Button className="w-full" disabled={busy} type="submit">{busy ? "处理中…" : "确认权限变更"}</Button></form></DialogContent></Dialog>
+    <Dialog open={!!target} onOpenChange={(open) => { if (!open && !busy) setTarget(null); }}><DialogContent showCloseButton={!busy}><DialogHeader><DialogTitle>{target?.systemAdmin ? "撤销" : "授予"}系统管理员权限</DialogTitle><DialogDescription>目标账号：@{target?.username}。初始管理员权限不可撤销，系统须保留至少一名有效管理员。</DialogDescription></DialogHeader><form className="space-y-4" onSubmit={changeAdmin}><div><Label htmlFor="grant-password">当前密码</Label><Input id="grant-password" className="mt-2" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></div>{mfaEnabled && <div><Label htmlFor="grant-code">验证码或恢复码</Label><Input id="grant-code" className="mt-2" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} required /></div>}<Button className="w-full" disabled={busy} type="submit">{busy ? "处理中…" : "确认权限变更"}</Button></form></DialogContent></Dialog>
   </>;
 }

@@ -137,7 +137,7 @@ export async function PageView({ data, language }: { data: PageWithContent; lang
     toc.push({
       id: "related-topics",
       level: 2,
-      text: "Related topics",
+      text: "相关主题",
       positionKey: String(nextTopLevelNumber),
     });
     nextTopLevelNumber++;
@@ -146,7 +146,7 @@ export async function PageView({ data, language }: { data: PageWithContent; lang
     toc.push({
       id: "related-outlines",
       level: 2,
-      text: "Related outlines",
+      text: "相关目录",
       positionKey: String(nextTopLevelNumber),
     });
     nextTopLevelNumber++;
@@ -158,7 +158,7 @@ export async function PageView({ data, language }: { data: PageWithContent; lang
     toc.push({
       id: "references",
       level: 2,
-      text: "References",
+      text: "参考文献",
       positionKey: String(nextTopLevelNumber),
     });
   }
@@ -243,8 +243,8 @@ export async function PageView({ data, language }: { data: PageWithContent; lang
               <div className="min-w-0">
                 <p className="text-xs font-semibold tracking-[0.15em] text-violet-700 uppercase">
                   {redirect.target.kind === "interwiki"
-                    ? "External wiki redirect"
-                    : "Unresolved redirect"}
+                    ? "外部 Wiki 重定向"
+                    : "待创建页面重定向"}
                 </p>
                 <h2 className="mt-1 text-lg font-semibold">
                   {redirect.target.kind === "interwiki"

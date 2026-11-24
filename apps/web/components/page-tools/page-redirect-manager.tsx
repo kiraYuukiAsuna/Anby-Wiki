@@ -58,14 +58,14 @@ function targetPresentation(redirect: PageRedirect) {
     case PageRedirectTargetKindEnum.Page:
       return {
         label: "已有页面",
-        title: target.targetPageTitle ?? target.targetPageId ?? "未知 Page",
+        title: target.targetPageTitle ?? target.targetPageId ?? "未知页面",
         detail: target.targetPageId ?? "",
         icon: FileText,
       };
     case PageRedirectTargetKindEnum.PageSection:
       return {
         label: "指定章节",
-        title: target.targetPageTitle ?? target.targetPageId ?? "未知 Page",
+        title: target.targetPageTitle ?? target.targetPageId ?? "未知页面",
         detail: target.anchorBlockId ?? "",
         icon: Hash,
       };
@@ -198,7 +198,7 @@ export function PageRedirectManager({
                         }`}
                         className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-violet-800 hover:underline"
                       >
-                        打开本地目标
+                        打开目标页面
                         <ArrowUpRight className="size-3.5" aria-hidden />
                       </Link>
                     ) : redirect.target.externalUrl ? (
@@ -208,7 +208,7 @@ export function PageRedirectManager({
                         rel="noreferrer"
                         className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-violet-800 hover:underline"
                       >
-                        检查外部目标
+                        查看外部目标
                         <ArrowUpRight className="size-3.5" aria-hidden />
                       </a>
                     ) : null}

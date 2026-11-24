@@ -75,7 +75,7 @@ const ISSUE_META: Record<
   },
   evidence_disagreement: {
     title: "支持与反驳证据同时存在",
-    detail: "请核对证据，将事实标为“有争议”，或修正与来源的关系。",
+    detail: "请核对证据，将事实标为“存在争议”，或修正与来源的关系。",
   },
 };
 
@@ -129,7 +129,7 @@ function IssueCard({ issue }: { issue: FactConsistencyIssue }) {
                   : "bg-amber-50 text-amber-800",
               )}
             >
-              {isError ? "Error" : "Warning"}
+              {isError ? "错误" : "警告"}
             </span>
           </div>
 
@@ -258,7 +258,7 @@ export function FactConsistencyWorkspace() {
         error instanceof ResponseError &&
         error.response.status === 403
       ) {
-        toast.error("只有站点管理员可以发起全量扫描", {
+        toast.error("只有管理员可以发起全量扫描", {
           description: "审核者仍可查看自动检查发现的问题。",
         });
       } else {

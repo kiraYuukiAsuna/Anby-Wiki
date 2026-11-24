@@ -56,8 +56,8 @@ const titleScopeSchema = z.object({
   namespaceKey: z
     .string()
     .trim()
-    .min(1, "请填写命名空间标识")
-    .max(64, "命名空间标识不能超过 64 个字符"),
+    .min(1, "请填写命名空间")
+    .max(64, "命名空间名称不能超过 64 个字符"),
   title: z.string().trim().min(1, "请填写待保护标题").max(255),
 });
 
@@ -259,7 +259,7 @@ export function ProtectionWorkspace({
         error instanceof ResponseError &&
         error.response.status === 403
       ) {
-        toast.error("只有站点管理员可以管理保护规则");
+        toast.error("只有管理员可以管理保护规则");
       } else if (
         error instanceof ResponseError &&
         error.response.status === 404
@@ -320,7 +320,7 @@ export function ProtectionWorkspace({
       <div className="rounded-3xl border border-amber-200 bg-amber-50/65 p-8">
         <ShieldAlert className="size-7 text-amber-700" aria-hidden />
         <h2 className="mt-4 text-lg font-semibold text-amber-950">
-          需要站点管理员权限
+          需要管理员权限
         </h2>
       </div>
     );
@@ -447,7 +447,7 @@ export function ProtectionWorkspace({
           ) : (
             <div className="mt-5 grid gap-4">
               <div className="space-y-2">
-                <Label htmlFor="protection-namespace">命名空间标识</Label>
+                <Label htmlFor="protection-namespace">命名空间</Label>
                 <Input
                   id="protection-namespace"
                   value={namespaceKey}

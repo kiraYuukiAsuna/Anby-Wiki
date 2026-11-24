@@ -35,7 +35,7 @@ import { isUnauthorized, LOGIN_PATH, useSession } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 const redirectSchema = z.object({
-  sourceBlockId: z.string().uuid("来源内容块 ID 不是有效 UUID"),
+  sourceBlockId: z.string().uuid("来源内容块 ID 格式无效"),
   targetPageId: z.string().uuid("请选择目标页面"),
   targetBlockId: z.string().uuid("请选择目标章节"),
 });
@@ -423,7 +423,7 @@ export function BlockRedirectManager({
             ) : (
               <Route aria-hidden />
             )}
-            {saving ? "正在校验并保存…" : "保存章节跳转"}
+            {saving ? "正在保存…" : "保存章节跳转"}
           </Button>
         </form>
 

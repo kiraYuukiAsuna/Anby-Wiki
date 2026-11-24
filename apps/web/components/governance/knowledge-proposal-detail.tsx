@@ -23,7 +23,7 @@ function operationTitle(operation: Proposal["operations"][number]["operation"]) 
 function operationSummary(operation: Proposal["operations"][number]["operation"]) {
   if (operation.operationType === "create_page") return `生成初始页面内容 · ${operation.payload.summary ?? "无编辑摘要"}`;
   if (operation.operationType === "insert_block") return "在现有页面末尾追加有来源依据的内容块";
-  if (operation.operationType === "replace_block") return `替换既有内容块 ${operation.target.blockId ?? ""}`;
+  if (operation.operationType === "replace_block") return `替换已有内容块 ${operation.target.blockId ?? ""}`;
   if (operation.operationType === "create_entity") return `创建 ${operation.payload.typeKey} 实体`;
   if (operation.operationType === "create_claim" || operation.operationType === "supersede_claim") return `属性 ${operation.payload.propertyKey}`;
   if (operation.operationType === "add_collection_membership" || operation.operationType === "remove_collection_membership") return Array.from(operation.risk.reasons).join("；");

@@ -181,7 +181,7 @@ function ArchiveDialog({
         <DialogHeader>
           <DialogTitle>归档历史版本</DialogTitle>
           <DialogDescription>
-            仅归档当前账户 Wiki 的到期历史快照，当前版本及其他 Wiki 共用的快照会保留。
+            仅归档当前账号 Wiki 的到期历史快照，当前版本及其他 Wiki 共用的快照会保留。
             归档后仍可阅读历史版本。
           </DialogDescription>
         </DialogHeader>
@@ -293,7 +293,7 @@ export function RevisionStorageWorkspace() {
           需要管理员权限
         </h2>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-amber-900/70">
-          需要你自己的 Wiki 的管理员权限，才能查看存储用量或归档历史版本。
+          需要拥有自己 Wiki 的管理员权限，才能查看存储用量或归档历史版本。
         </p>
       </div>
     );

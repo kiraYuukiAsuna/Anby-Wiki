@@ -278,7 +278,7 @@ function ConfigForm({
               }
               className="mt-2 h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
             >
-              <option value="json_object">JSON object（兼容性更好）</option>
+              <option value="json_object">JSON 对象（兼容性更好）</option>
               <option value="json_schema">严格 JSON 格式</option>
             </select>
           </div>
@@ -445,7 +445,7 @@ export function AIConfigWorkspace({
       forbiddenMessage={
         personal
           ? "当前账号不能修改模型配置"
-          : "只有站点管理员可以修改 AI 配置"
+          : "只有管理员可以修改 AI 配置"
       }
     />
   );

@@ -122,7 +122,7 @@ const RISK_META: Record<
   low: { label: "低风险", className: "text-emerald-700" },
   medium: { label: "中风险", className: "text-amber-700" },
   high: { label: "高风险", className: "text-orange-700" },
-  critical: { label: "关键风险", className: "text-rose-700" },
+  critical: { label: "极高风险", className: "text-rose-700" },
 };
 
 const DATE_FORMATTER = new Intl.DateTimeFormat("zh-CN", {
@@ -253,7 +253,7 @@ export function ProposalList() {
       <div className="flex min-h-56 items-center justify-center rounded-2xl border border-dashed">
         <LoaderCircle
           className="size-5 animate-spin text-muted-foreground"
-          aria-label="正在读取账户"
+          aria-label="正在读取账号"
         />
       </div>
     );

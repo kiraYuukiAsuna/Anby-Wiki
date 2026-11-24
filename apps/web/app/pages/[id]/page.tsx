@@ -24,7 +24,7 @@ export default async function PageByIdPage({
       <div className="mx-auto w-full max-w-3xl px-4 py-16 text-center">
         <h1 className="text-2xl font-semibold">页面已删除</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          该页面曾存在，但现已被删除。
+          该页面已被删除。
         </p>
       </div>
     );

@@ -208,7 +208,7 @@ export function SourceLibrary() {
       });
     } catch {
       toast.error("来源登记失败", {
-        description: "请检查 URL、关联对象与账户权限。",
+        description: "请检查 URL、关联对象和账号权限。",
       });
     } finally {
       setCreating(false);

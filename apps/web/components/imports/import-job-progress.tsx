@@ -215,8 +215,8 @@ function ReplanPanel({
       <div className="grid gap-2 sm:grid-cols-3">
         {([
           ["auto", "自动整理"],
-          ["force_create", "创建单页"],
-          ["force_update", "更新指定页"],
+          ["force_create", "新建单页"],
+          ["force_update", "更新指定页面"],
         ] as const).map(([value, label]) => (
           <button
             key={value}
@@ -249,7 +249,7 @@ function ReplanPanel({
       </div>
       <Button type="button" variant="outline" disabled={submitting} onClick={() => void submit()}>
         <RotateCcw aria-hidden />
-        {submitting ? "正在创建…" : "重新规划"}
+        {submitting ? "正在提交…" : "重新规划"}
       </Button>
     </section>
   );
@@ -320,7 +320,7 @@ export function ImportJobProgress({ id }: { id: string }) {
         action === "cancel"
           ? "任务已取消"
           : action === "confirm"
-            ? "计划已确认，正在生成审核修改建议"
+            ? "计划已确认，正在生成待审核修改建议"
             : "任务已重新排队",
       );
     } catch (actionError) {
@@ -370,7 +370,7 @@ export function ImportJobProgress({ id }: { id: string }) {
             <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{data.job.id}</p>
             <p className="mt-2 break-words text-xs text-muted-foreground">
               提交身份：{data.job.authorDisplayName}
-              {data.job.authorActorId !== data.job.initiatedBy ? "（机器人账号，需真人审核）" : "（人工作者）"}
+              {data.job.authorActorId !== data.job.initiatedBy ? "（机器人账号，需人工审核）" : "（个人账号）"}
             </p>
             <p className="mt-1 break-all text-xs text-muted-foreground">发起者：{data.job.initiatedBy}</p>
           </div>
