@@ -1,26 +1,21 @@
 # 现代 Wiki 实施方案（AI Agent Coding）
 
 > 依据：[WikiDesignOnePage.md](./WikiDesignOnePage.md)  
-> 文档状态：历史实施基线 v1；Task/里程碑用于追溯，不作为当前状态清单
-> 目标：将整体设计拆成可由 AI Coding Agent 独立执行、验证和合并的里程碑与 Task。
+> 文档状态：历史实施基线 v1（Task 与里程碑仅用于追溯，不作为当前进度清单）  
+> 目标：将整体设计拆解为可由 AI Coding Agent 独立执行、验证与合并的里程碑和 Task。
 >
-> 部署与认证部分记录原始里程碑验收口径。当前开发环境直接运行本地进程；生产使用
-> Compose 数据/应用层、RustFS、Meilisearch、Semantic Kernel 和宿主机 Nginx/TLS，
-> 认证为每账号私人 Wiki 的本地账号体系。当前事实以
-> [CurrentImplementationStatus.md](CurrentImplementationStatus.md) 和
-> [OutstandingIssues.md](OutstandingIssues.md) 为准。
+> 部署与认证章节记录的是立项时的里程碑验收口径。目前本地开发直接运行各组件进程；生产环境采用 Compose 编排数据与应用层、RustFS、Meilisearch、Semantic Kernel 以及宿主机 Nginx / TLS，认证已演进为每账号独立私人 Wiki 的本地账号体系。最新现状以 [CurrentImplementationStatus.md](CurrentImplementationStatus.md) 和 [OutstandingIssues.md](OutstandingIssues.md) 为准。
 
 ## 1. 交付目标与实施策略
 
-首个可发布版本不是一次性实现设计稿中的所有对象，而是逐步完成四个可运行闭环：
+首个可发布版本并不追求一次性做完设计稿中的全部对象，而是分阶段打通四个可运行的闭环：
 
 1. **人工内容闭环**：创建页面 → 编辑 AST → 发布 Revision → 阅读 → 查看历史 → 回滚。
-2. **数据派生闭环**：发布 Revision → Outbox → Projection → Render/Search → 失败重试与重建。
-3. **知识治理闭环**：Entity/Claim/Source/Citation → Proposal → Review → Apply → Audit/Rollback。
-4. **AI 导入闭环**：导入来源 → 解析与抽取 → 生成 Proposal → 人工/策略审核 → 正式发布。
+2. **数据派生闭环**：发布 Revision → Outbox → Projection → 渲染与搜索 → 失败重试与重建。
+3. **知识治理闭环**：Entity / Claim / Source / Citation → Proposal → Review → Apply → 审计与回滚。
+4. **AI 导入闭环**：导入来源 → 解析与抽取 → 生成 Proposal → 人工或策略审核 → 正式发布。
 
-原始 P0 目标是单站点 Wiki Beta；当前实现已演进为每账号一个私人 Wiki，并已包含原
-P1 的多人协作和自动化增强。里程碑编号继续用于代码与历史文档索引。
+最初的 P0 目标是单站点 Wiki Beta；当前系统已演进为每账号一个私人 Wiki，并已纳入原规划中 P1 的多人协作与自动化增强。原有里程碑编号继续作为代码与历史文档的索引保留。
 
 ### 1.1 实施原则
 
@@ -34,8 +29,7 @@ P1 的多人协作和自动化增强。里程碑编号继续用于代码与历�
 
 ## 2. 固定技术基线
 
-以下技术栈是立项时冻结的工程基线。仓库现已完成主要里程碑；实际版本、替代决策和
-部署拓扑以当前状态、ADR 与锁文件为准。
+以下技术栈为立项时冻结的工程基线。目前主要里程碑已交付，实际依赖版本、替代决策与部署拓扑以最新状态文档、ADR 及锁文件为准。
 
 | 层次 | 固定基线 | 说明 |
 |---|---|---|
@@ -385,9 +379,7 @@ M5 的 Contract/State Machine 可在 M4 后半段开始，但 Apply 不得在 M1
 
 ## 9. 质量检查与人工验收
 
-仓库维护 Go 与 AI Kernel 自动化测试。提交门禁覆盖测试、gofmt、go vet、
-TypeScript、ESLint、Go/Web 构建、OpenAPI/Schema 漂移、迁移规范、部署静态检查和
-安全扫描；真实 Provider、独立全栈、容量与人工可访问性仍按专项 Runbook 验收。
+仓库持续维护 Go 与 AI Kernel 自动化测试。提交门禁覆盖单元测试、`gofmt`、`go vet`、TypeScript、ESLint、Go / Web 构建、OpenAPI / Schema 漂移、迁移规范、部署静态检查与安全扫描；真实模型供应商、独立全栈、容量压测与人工可访问性验证则按专项 Runbook 执行。
 
 以下长期不变量必须在设计评审、代码评审和发布前人工验收中逐项确认：
 

@@ -12,7 +12,7 @@
 | [ADR-0008](./0008-id-strategy-uuidv7.md) | ID 策略：UUIDv7 | 已接受 |
 | [ADR-0009](./0009-observability-baseline.md) | 可观测性：slog + OpenTelemetry + Prometheus | 已接受 |
 | [ADR-0010](./0010-oidc-server-side-session.md) | 通用 OIDC、Actor 映射与服务端会话 | OIDC 部分被 ADR-0016 取代 |
-| [ADR-0011](./0011-web-gateway-security-baseline.md) | Web、cookie 写请求与网关安全基线 | 网关部分被 ADR-0016、Origin CSRF/COOP/CORP 部分被 ADR-0020 取代 |
+| [ADR-0011](./0011-web-gateway-security-baseline.md) | Web、Cookie 写请求与网关安全基线 | 网关部分被 ADR-0016、Origin CSRF/COOP/CORP 部分被 ADR-0020 取代 |
 | [ADR-0012](./0012-internal-beta-slo-and-search-capacity.md) | 内部 Beta SLO 与搜索容量门槛 | 已接受（PostgreSQL 容量结论促成 Meilisearch） |
 | [ADR-0013](./0013-defer-beta-gates-for-p1-development.md) | 延后 Beta 门禁但继续 P1 研发 | 已接受 |
 | [ADR-0014](./0014-yjs-working-document-crdt.md) | WorkingDocument CRDT 采用 Yjs | 已接受 |
@@ -28,5 +28,4 @@
 | [ADR-0024](./0024-native-cross-origin-protection.md) | Go 标准库浏览器写请求来源校验 | 已接受 |
 | [ADR-0025](./0025-account-security-and-system-administration.md) | 邮箱恢复、TOTP 与独立系统管理台 | 已接受 |
 
-新增 ADR 规则：编号只增不复用；状态为「提议 / 已接受 / 已废弃 / 被 ADR-XXXX 取代」；
-涉及实施方案 §8.2 高冲突资源的决策变更必须先更新 ADR 再改代码。
+新增 ADR 规则：编号只增不复用；状态取值为「提议 / 已接受 / 已废弃 / 被 ADR-XXXX 取代」；涉及实施方案 §8.2 高冲突资源的决策变更，必须先更新 ADR 再改代码。

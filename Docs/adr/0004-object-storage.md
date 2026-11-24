@@ -5,24 +5,22 @@
 
 ## 背景
 
-原始来源、PDF、图片和抓取产物需要对象存储；本地开发与 CI 需要可复现环境。
+原始来源文档、PDF、图片与抓取产物均需持久化至对象存储，同时本地开发与 CI 环境需要可稳定复现的接入方案。
 
 ## 决策
 
-- 接口：**S3 兼容 API**，Go 侧使用 `aws-sdk-go-v2` 的 S3 client（通过 `endpoint` 指向任意 S3 兼容实现）。
-- 本地开发：使用操作者自行提供的 S3 兼容服务，不由仓库拉起 Docker。
-- 生产：固定版本 RustFS；配置项仍只有 endpoint、region、bucket、凭据，不使用
-  供应商专有业务能力。一次性初始化通过官方 AWS CLI 以 path-style 创建私有 bucket。
-- 业务代码只依赖 `internal/platform/storage` 定义的窄接口（Put/Get/Head/Delete/PresignGet），不直接依赖 AWS SDK 类型。
-- 对象键约定：`{env}/{domain}/{content_hash前2位}/{content_hash}`，内容寻址去重（M4-T04 落地）。
+- **统一接口**：采用 **S3 兼容 API**，Go 侧基于 `aws-sdk-go-v2` 的 S3 Client，通过 `endpoint` 对接任意 S3 兼容服务。
+- **本地开发**：由开发者自行提供 S3 兼容服务，仓库不再附带本地 Docker 编排。
+- **生产部署**：采用固定版本的 RustFS；配置项仍限定为 endpoint、region、bucket 与访问凭据，不绑定供应商专有能力。一次性桶初始化通过官方 AWS CLI 以 path-style 模式创建私有存储桶。
+- **业务隔离**：业务代码仅依赖 `internal/platform/storage` 暴露的窄接口（`Put` / `Get` / `Head` / `Delete` / `PresignGet`），不直接引用 AWS SDK 类型。
+- **对象键规范**：采用 `{env}/{domain}/{content_hash前2位}/{content_hash}` 内容寻址布局，实现天然去重（已于 M4-T04 落地）。
 
 ## 备选方案
 
-- 文件系统存储：无法平滑演进到生产，排除。
-- SeaweedFS 等自建：P0 无必要。
+- **本地文件系统存储**：难以平滑过渡到生产环境，予以排除。
+- **自建 SeaweedFS 等分布式存储**：P0 阶段运维收益不匹配，无引入必要。
 
 ## 影响
 
-- 仓库不再维护 `infra/local`。生产 RustFS 使用根目录 `data/rustfs/` 持久化；
-  历史 MinIO 数据必须经 S3 导出/恢复，不能直接复制底层数据目录。
-- M6 的恶意文件隔离通过独立 bucket + 安全扫描流程实现，扩展点保留。
+- 仓库不再维护 `infra/local`。生产环境 RustFS 挂载根目录 `data/rustfs/` 持久化；历史 MinIO 数据必须经由 S3 接口导出再恢复，不可直接拷贝底层数据目录。
+- 保留 M6 恶意文件隔离扩展点（独立存储桶配合安全扫描流程）。

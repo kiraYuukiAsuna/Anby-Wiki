@@ -1,8 +1,6 @@
 # 现代 Wiki 整体设计方案
 
-> 本文描述产品与架构目标，不等同于当前完成清单。已实现能力、生产验证和仍未关闭的
-> 边界分别见 [当前实现状态](CurrentImplementationStatus.md) 与
-> [待解决问题](OutstandingIssues.md)。
+> 本文描述产品与架构目标，不等同于当前完成清单。已实现能力、生产验证与尚未关闭的边界分别见 [当前实现状态](CurrentImplementationStatus.md) 和 [待解决问题](OutstandingIssues.md)。
 
 ## 1. 系统定位
 

@@ -6,25 +6,14 @@
 
 ## 决策
 
-API 路由统一接入 `net/http.CrossOriginProtection`，在认证与业务处理前校验请求。
-不配置可信来源或路径绕过规则；拒绝响应沿用 `forbidden`、HTTP 403 和请求 ID。
-注册、登录、退出与 CLI 授权码兑换同样受校验，不依赖已有 Session Cookie 才启用。
+API 路由统一接入 Go 标准库 `net/http.CrossOriginProtection`，在认证与业务逻辑之前拦截跨源写请求。不配置可信来源白名单或路径豁免规则；被拒请求统一返回结构化 `403`（`forbidden`）及 `request_id`。注册、登录、退出与 CLI 授权码兑换均受保护，不以请求是否携带 Session Cookie 为前提。
 
-标准库优先检查 `Sec-Fetch-Site`：`same-origin` 和 `none` 允许，其余值拒绝。
-缺少该请求头时，比较 `Origin` 的 Host 与请求 Host；跨来源或 `null` Origin 拒绝。
-GET、HEAD、OPTIONS 允许；两种来源头均缺失的调用按非浏览器或同源请求允许，
-随后继续执行认证、角色授权和领域校验。
+标准库校验规则如下：优先检查 `Sec-Fetch-Site`，仅放行 `same-origin` 与 `none`，其余值一律拒绝；当缺少 Fetch Metadata 时，回退比对 `Origin` 的 Host 与请求 Host，不匹配或 `Origin: null` 一律拒绝。`GET`、`HEAD`、`OPTIONS` 请求予以放行；同时缺失两种浏览器来源头的请求按非浏览器或同源请求放行，并继续执行原有认证、角色授权与领域校验。
 
-浏览器继续使用同源 API。生产 Nginx 保留公开 Host，Next.js 同源 rewrite 保留
-浏览器的 Fetch Metadata；不信任客户端提供的 `X-Forwarded-Host` 来放行请求。
-不恢复 `TRUSTED_ORIGINS`、旧自定义门禁、CORS、COOP 或 CORP 配置。
+浏览器保持访问同源 API。生产 Nginx 透传公开 Host，Next.js 同源 rewrite 保留浏览器发送的 Fetch Metadata；绝不信任客户端伪造的 `X-Forwarded-Host` 来放行请求。不再恢复 `TRUSTED_ORIGINS`、旧版自定义门禁、CORS、COOP 或 CORP 配置。
 
 ## 边界与验证
 
-来源校验不替代会话认证或角色授权。CLI、Worker 和 Server Component 的无来源头
-调用保持可用，WebSocket 的 GET 握手继续使用既有独立 Origin 与权限校验。
-业务读取方法不得用于执行权威状态变更。
+跨源来源校验不能替代会话认证或角色授权。CLI、Worker 与 Server Component 的无来源头请求继续正常可用；WebSocket 的 `GET` 握手沿用独立的 Origin 与页面权限校验。所有业务读取方法均不得产生权威状态变更副作用。
 
-验证覆盖同源写入、同站点跨端口/子域写入拒绝、Origin 回退、公共认证路由、
-结构化错误与请求 ID、CLI 认证，以及真实浏览器经同源 rewrite 的登录、编辑、
-上传和跨来源请求。生产部署后的同等验收与证书恢复演练分开记录。
+验证范围需覆盖：同源写入放行、同站点跨端口/子域写入拒绝、`Origin` 回退校验、公共认证路由保护、结构化错误与 `request_id` 返回、CLI 认证兼容，以及真实浏览器经同源 rewrite 完成登录、编辑、上传与跨源拦截。生产部署后的同等验收及证书恢复演练另行记录。

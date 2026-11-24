@@ -1,7 +1,6 @@
 # Anby Wiki
 
-人工与 AI 共同维护的现代百科平台。结构化 Block AST + Page/Revision + Entity/Claim +
-Source/Citation + Proposal/Review + Projection/Search。
+人工与 AI 协作维护的现代百科平台，核心模型涵盖结构化 Block AST、Page/Revision、Entity/Claim、Source/Citation、Proposal/Review 与 Projection/Search。
 
 ## 文档
 
@@ -17,8 +16,7 @@ Source/Citation + Proposal/Review + Projection/Search。
 
 ## 快速开始
 
-前置依赖：Go、Node.js，以及可连接的 PostgreSQL / Redis / S3 兼容对象存储。
-开发环境不使用 Docker——这三个组件由你自行提供，连接信息写进 `.env`。
+前置依赖：Go、Node.js，以及可连接的 PostgreSQL、Redis 与 S3 兼容对象存储。开发环境不使用 Docker，这三个组件需自行准备，并将连接信息写入 `.env`。
 
 ```bash
 cp .env.example .env   # 填入外部依赖连接串
@@ -31,9 +29,7 @@ make dev               # 启动 API / Worker / Web
 
 ## Agent CLI
 
-`backend/cmd/anby-wiki` 提供给 Agent 使用的 JSON CLI，覆盖后端 OpenAPI 中的全部
-operation，并额外支持 Yjs 协作 WebSocket。CLI 每次读取一个 JSON 对象，只输出一个
-JSON 结果。
+`backend/cmd/anby-wiki` 是面向 Agent 的 JSON CLI，覆盖后端 OpenAPI 的全部接口（operation），并支持 Yjs 协作 WebSocket。每次调用只读取一个 JSON 对象，并输出一个 JSON 结果。
 
 ```bash
 make cli-build
@@ -42,19 +38,17 @@ printf '%s\n' '{"action":"operations.list"}' | bin/anby-wiki
 printf '%s\n' '{"action":"operation.describe","operation_id":"createPage"}' | bin/anby-wiki
 ```
 
-`--help` 是总览帮助；具体某个后端 API 的参数、请求体和响应结构使用
-`operation.describe` 查看，实际调用统一走 `operation.call`。授权码在网站后台
-`/settings/cli` 创建。完整协议见 [Docs/AgentCLI.md](Docs/AgentCLI.md)。
+`--help` 提供总览说明；查看具体后端 API 的参数、请求体与响应结构请使用 `operation.describe`，实际调用统一走 `operation.call`。授权码在站点后台 `/settings/cli` 创建，完整协议见 [Docs/AgentCLI.md](Docs/AgentCLI.md)。
 
 ## 目录
 
 ```text
-apps/web/        Next.js 前端
-backend/         Go API + Worker（模块化单体）
-backend/cmd/anby-wiki/  Agent JSON CLI
-contracts/       OpenAPI 3.1 契约、JSON Schema、生成客户端
-infra/deploy/    生产 Compose 清单与部署模板
-Docs/            设计、当前状态、ADR、运维与安全文档
+apps/web/                Next.js 前端
+backend/                 Go API + Worker（模块化单体）
+backend/cmd/anby-wiki/   Agent JSON CLI
+contracts/               OpenAPI 3.1 契约、JSON Schema、生成客户端
+infra/deploy/            生产 Compose 清单与部署模板
+Docs/                    设计、当前状态、ADR、运维与安全文档
 ```
 
 ## 质量门禁

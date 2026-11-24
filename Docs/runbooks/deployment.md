@@ -1,88 +1,51 @@
 # Production Deployment and Migration Runbook
 
-本手册是 [Deploy.md](../../Deploy.md) 的生产运维补充。权威清单为
-`infra/deploy/compose.production.yml`，宿主机一键入口为 `scripts/deploy-production.sh`，
-底层发布入口为 `scripts/deploy.sh`。新实例操作与端口见 [一键部署](../../Deploy.md#一键部署与更新推荐)。
+本手册是 [Deploy.md](../../Deploy.md) 的生产运维补充。权威编排清单为 `infra/deploy/compose.production.yml`，宿主机一键发布入口为 `scripts/deploy-production.sh`，底层发布入口为 `scripts/deploy.sh`。新实例操作步骤与默认端口说明见 [一键部署](../../Deploy.md#一键部署与更新推荐)。
 
 ## 当前拓扑
 
-Production Compose 部署 PostgreSQL、Redis、RustFS、Meilisearch、Semantic Kernel
-Sidecar、API、Worker 与 Web。
-Web 与 API 分别发布只绑定宿主机回环地址的端口。宿主机 Nginx 将 `/api/*`、
-`/healthz`、`/readyz` 直送 API，其余请求送 Web；Next.js rewrite 仅作为开发环境
-或未采用该分流拓扑时的兼容路径。清单不包含 Nginx、TLS 终结或外部身份提供方。
+Production Compose 统一拉起 PostgreSQL、Redis、RustFS、Meilisearch、Semantic Kernel Sidecar、API、Worker 与 Web。Web 与 API 均仅监听宿主机回环地址：宿主机 Nginx 将 `/api/*`、`/healthz` 与 `/readyz` 直接转发至 API，其余页面请求转发至 Web；Next.js rewrite 仅作开发环境或未配置分流拓扑时的兼容路径。Compose 清单本身不含 Nginx、TLS 终结或外部身份提供方。
 
-Compose 本身不终结 TLS。默认 Web 为 `127.0.0.1:60019`，API 为固定回环地址上的
-`60018`；适合由宿主机代理、云负载均衡或隧道接入。API 绑定地址不可通过环境改为
-公网。完整限制见 `Deploy.md` 与 `Docs/OutstandingIssues.md`。
+默认映射端口为 Web `127.0.0.1:60019`、API `127.0.0.1:60018`（API 绑定地址锁定为回环，不可通过环境变量改为公网），适合经由宿主机反向代理、云负载均衡或安全隧道接入。完整限制详见 `Deploy.md` 与 `Docs/OutstandingIssues.md`。
 
 ## 本地构建策略
 
-商业业务镜像不发布到 registry。部署机使用当前受保护源码与 Dockerfile 本地构建
-`ai-kernel`、`api`、`worker`、`web`、`cli`、`migrate` 六个 target，并按 `RELEASE_ID` 标记为
-`anby-wiki-<target>:<release>`。Compose 对这些服务设置 `pull_policy: never`。发布脚本
-按上述顺序逐个构建，避免同时运行 Python、Go 与 Node 构建耗尽小规格部署机内存。
+商业业务镜像不推送至外部镜像仓库，而是在部署机本地基于受保护源码与 Dockerfile 直接构建 `ai-kernel`、`api`、`worker`、`web`、`cli`、`migrate` 六个 target，并按 `RELEASE_ID` 标记为 `anby-wiki-<target>:<release>`。Compose 对上述服务统一声明 `pull_policy: never`。发布脚本按上述顺序串行构建，避免 Python、Go 与 Node 并行编译撑爆小规格主机内存。
 
 ```sh
 export DEPLOY_ENV_FILE=/etc/anby-wiki/.env
 sh scripts/deploy.sh build
 ```
 
-基础数据服务镜像仍来自各自上游；“不发布”仅指 Anby Wiki 自有业务镜像。
+基础数据服务镜像仍按需从各自上游拉取；「不发布到镜像仓库」仅针对 Anby Wiki 自有业务镜像。
 
 ## 环境与机密
 
-复制 `infra/deploy/.env.example` 到仓库外的受保护路径并设置 `chmod 0600`。
-该文件同时保存普通配置与 `POSTGRES_PASSWORD`、
-`S3_ACCESS_KEY`、`S3_SECRET_KEY`、`MEILI_MASTER_KEY` 等机密。
+将 `infra/deploy/.env.example` 复制到仓库外的受保护路径并设置 `chmod 0600`。该文件同时承载普通配置以及 `POSTGRES_PASSWORD`、`S3_ACCESS_KEY`、`S3_SECRET_KEY`、`MEILI_MASTER_KEY` 等敏感凭据。
 
-Compose 使用 `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD` 自动生成内部
-`DATABASE_URL`，无需重复填写。PostgreSQL 三个值只允许字母、数字、点、下划线
-和连字符；密码建议用
-`openssl rand -hex 32` 生成。S3 两个值同时作为 RustFS 凭据与应用凭据。
-Compose 以同一个 `MEILI_MASTER_KEY` 启动 Meilisearch 并派生应用的内部
-`MEILI_API_KEY`；生产默认 `SEARCH_BACKEND=meilisearch`，不得保留模板占位值。
-首次部署时保持 `AUTH_REGISTRATION_ENABLED=true`，从 `/register` 创建首个管理员；
-完成所需账号初始化后建议改为 `false` 并重新部署。
-AI Provider、地址、模型和密钥在 `/account` 个人中心管理。部署文件只保存 32 字节 base64
-`AI_CONFIG_MASTER_KEY` 和 `AI_KERNEL_INTERNAL_TOKEN`；前者加密数据库中的 Provider
-密钥，后者只验证私网 Sidecar 请求。
+Compose 会依据 `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD` 自动拼接内部 `DATABASE_URL`，无需重复填写。这三个值仅允许字母、数字、点、下划线与连字符，密码建议使用 `openssl rand -hex 32` 生成。`S3_ACCESS_KEY` 与 `S3_SECRET_KEY` 同时供 RustFS 与应用使用；`MEILI_MASTER_KEY` 同时用于启动 Meilisearch 并派生应用内部 `MEILI_API_KEY`。生产环境默认 `SEARCH_BACKEND=meilisearch`，严禁保留模板占位值。首次部署期间保持 `AUTH_REGISTRATION_ENABLED=true` 以便在 `/register` 创建首个管理员；完成所需账号初始化后建议改为 `false` 并重新应用。
 
-Compose 会把这些值注入容器环境，Docker 管理员可通过 `docker inspect` 查看。
-不要提交环境文件，也不要把 Compose 展开结果、容器环境、CI 日志、指标或 trace
-写入工单。
+AI Provider、服务地址、模型与密钥统一在 `/account` 个人中心维护。部署环境文件只保存 32 字节 Base64 编码的 `AI_CONFIG_MASTER_KEY`（用于加密库内 Provider 密钥）与 `AI_KERNEL_INTERNAL_TOKEN`（用于私网 Sidecar 鉴权）。
+
+由于 Compose 会将变量注入容器环境，具备 Docker 管理权限的用户可通过 `docker inspect` 读取。请严禁提交环境文件，也不要将 Compose 展开结果、容器环境变量、CI 日志、指标或 Trace 内容贴入工单。
 
 ## 运行时安全
 
-应用与数据服务使用只读根文件系统、非 root 用户、capability drop 与
-`no-new-privileges`；持久数据只写根目录 `data/` 的宿主机绑定。Go API 接管原边界层职责：
+应用与数据容器均启用只读根文件系统、非 root 用户、Linux capability 剥离与 `no-new-privileges`，持久化数据仅写入根目录 `data/` 的宿主机绑定路径。Go API 内部直接承接以下边界控制：
 
-- 普通请求体 2 MiB，上传 envelope 301 MiB，文件内容限制 300 MiB；
-- auth、upload、general 三类 Redis 固定窗口限流；
-- multipart 仅在内存保留 1 MiB，其余写入权限为 `0700` 的
-  `data/upload-tmp/`；`IMPORT_UPLOAD_MAX_CONCURRENCY=1` 默认串行处理大文件；
-- production 清除可伪造的身份头；
-- API 添加 CSP、nosniff、frame 与 referrer 安全头。
+- 普通请求体上限 2 MiB，文件上传 envelope 上限 301 MiB，业务文件大小上限 300 MiB；
+- `auth`、`upload`、`general` 三类独立的 Redis 固定窗口限流；
+- multipart 上传仅在内存中保留 1 MiB，其余暂存至权限为 `0700` 的 `data/upload-tmp/`；`IMPORT_UPLOAD_MAX_CONCURRENCY=1` 默认串行处理大文件；
+- `production` 环境下自动剥离可伪造的身份请求头；
+- API 统一附加 CSP、`nosniff`、`frame` 与 `referrer` 安全响应头。
 
-[ADR-0024](../adr/0024-native-cross-origin-protection.md) 使用 Go 标准库统一校验
-浏览器写请求，覆盖注册、登录、退出、上传和 CLI 授权码兑换；CLI 的无来源头请求
-继续经过认证和授权。代理必须保留 Fetch Metadata；缺少该头时，Origin 的 Host
-必须与 API 收到的 Host 一致。部署后验收同源写入、跨来源拒绝、CLI 与协作路径。
-Session cookie 保持 HttpOnly、Secure、SameSite=Lax；COOP/CORP 仍按 ADR-0020 移除。
+依据 [ADR-0024](../adr/0024-native-cross-origin-protection.md)，Go 标准库在业务与认证前统一校验浏览器写请求，覆盖注册、登录、退出、上传与 CLI 授权码兑换；无来源头的 CLI 请求继续走常规认证与授权。外层代理必须透传 Fetch Metadata；当 Fetch Metadata 缺失时，`Origin` 的 Host 必须与 API 收到的 `Host` 一致。部署完成后须分别验收同源写入、跨源拒绝、CLI 调用与协作路径。Session Cookie 维持 `HttpOnly`、`Secure` 与 `SameSite=Lax`；COOP/CORP 仍按 ADR-0020 保持移除。
 
-`POST /auth/login`、`/auth/register`、`/auth/cli/exchange` 共用认证尝试额度
-（默认每 IP 每分钟 10 次）；会话读取与 CLI 管理使用普通 API 额度（1200 次），
-上传使用独立额度（3 次）。429 不修改 Session Cookie，返回 `Retry-After`。
+限流配额默认按客户端 IP 划分：`POST /auth/login`、`/auth/register`、`/auth/cli/exchange` 共用认证尝试额度（10 次/分钟），会话读取与 CLI 管理归入普通 API 额度（1200 次/分钟），文件上传使用独立额度（3 次/分钟）。触发 `429` 时返回 `Retry-After` 且不修改 Session Cookie。
 
-生产 Nginx 在 API 和 Web 请求上用 `$remote_addr` 覆盖 `X-Forwarded-For`；
-Web 的 Server Component 调用继续转发这份地址。一键部署在容器创建后从当前
-Compose app bridge 发现网关及 Web 的精确 IP，写入 `TRUSTED_PROXY_IPS`，
-随后刷新 API/Worker；失败回滚后再次发现和刷新。不会信任整个容器网段。
-独立 Compose/其他代理拓扑默认仍按直连对端计数，只有清洗来源头且明确配置了
-可信直连对端时才会使用最终客户端 IP。非法转发链回退直连对端。
+生产 Nginx 模板会在 API 与 Web 请求上以 `$remote_addr` 覆盖 `X-Forwarded-For`，Web 的 Server Component 调用则透传这份已清洗的地址。一键部署在容器创建后会自动从当前 Compose `app` 网桥发现网关及 Web 容器的精确 IP，写入 `TRUSTED_PROXY_IPS` 并刷新 API/Worker（失败回滚后亦同步刷新），从不信任整个容器网段。独立 Compose 或其他代理拓扑默认按直连对端 IP 计数，仅在代理清洗来源头且显式配置可信直连 IP 时采用最终客户端 IP；遇到畸形代理链则回退直连对端。
 
-绕过一键入口在该宿主机 Nginx 拓扑直接重建 Web、执行底层 deploy/rollback 或恢复
-环境文件后，须重新发现代理地址并应用：
+若绕过一键脚本，在宿主机 Nginx 拓扑下手工重建 Web、执行底层 `deploy`/`rollback` 或恢复环境文件，必须重新发现并应用可信代理 IP：
 
 ```sh
 python3 scripts/production_environment.py proxy-ips "$DEPLOY_ENV_FILE" infra/deploy/compose.production.yml
@@ -91,24 +54,18 @@ python3 scripts/production_environment.py exec "$DEPLOY_ENV_FILE" \
   up -d --no-deps --wait --wait-timeout 720 api worker
 ```
 
-验收时确认两名客户端的额度互不影响、密集导航不消耗认证尝试额度，以及伪造来源头
-不能绕过限流；未部署的新逻辑不能视为正式域名已通过验收。
+上线验收时应确认：不同客户端的限流额度互不干扰、高频页面导航不会消耗认证尝试额度、伪造 `X-Forwarded-For` 无法绕过限流；尚未部署的新代码不可视为正式域名已验收通过。
 
-生产 Nginx 的 API location 必须保持 `proxy_request_buffering off`，避免接近
-300 MiB 的上传先写入宿主机临时文件；`client_max_body_size`、Go 全局请求体限制和
-上传 handler 的文件限制仍分别承担网关、envelope 与文件内容边界。API 自己的临时
-文件在 multipart 表单释放时删除；异常退出遗留文件应在确认无在途上传后清理。
+生产 Nginx 的 API location 务必保持 `proxy_request_buffering off`，避免接近 300 MiB 的上传先在宿主机落盘缓冲；`client_max_body_size`、Go 全局请求体限制与上传 Handler 的文件上限分别把守网关、envelope 与文件内容三道防线。API 生成的临时文件在 multipart 表单释放时即时删除；若进程异常崩溃遗留临时文件，请在确认无在途上传后手工清理。
 
 ## 发布前检查
 
-1. `make deploy-check` 通过。
-2. 部署机具有完整受保护源码和足够的本地构建空间。
-3. 确认本次变更在当前 migration compatibility window 内。日常一键部署不创建
-   PostgreSQL、对象存储、环境或 Nginx 备份；需要灾备快照时，操作者必须在独立维护
-   窗口显式执行 [备份恢复 Runbook](./backup-restore.md)。
-4. `MIGRATION_EXPECTED_VERSION` 等于仓库最新迁移版本，并落在镜像兼容窗口内。
-5. 部署环境文件中的机密变量非空，且文件不允许 group/world 读取。
-6. 若外层终结 HTTPS，设置 `SESSION_COOKIE_SECURE=true`。
+1. `make deploy-check` 全部通过。
+2. 部署机持有完整且受访问控制的源码与充足的本地构建磁盘空间。
+3. 确认本次变更落在当前迁移兼容窗口（migration compatibility window）内。日常一键部署不创建 PostgreSQL、对象存储、环境文件或 Nginx 备份；如需灾备快照，请在独立维护窗口显式执行 [备份恢复 Runbook](./backup-restore.md)。
+4. `MIGRATION_EXPECTED_VERSION` 与仓库最新迁移版本一致，且位于镜像兼容窗口内。
+5. 部署环境文件中的机密变量均已填写真实值，且文件权限禁止 group/other 读取。
+6. 外层终结 HTTPS 时，确认已设置 `SESSION_COOKIE_SECURE=true`。
 
 ## 部署与迁移闸门
 
@@ -120,53 +77,41 @@ sh scripts/deploy.sh config
 sh scripts/deploy.sh deploy
 ```
 
-固定顺序：
+固定执行顺序：
 
-1. 校验环境、`RELEASE_ID`、迁移窗口、机密变量与环境文件权限；
-2. 从当前源码本地构建六个业务镜像；
+1. 校验运行环境、`RELEASE_ID`、迁移窗口、机密变量与环境文件权限；
+2. 基于当前源码在本地依次构建六个业务镜像；
 3. 运行 `storage-init` 修正宿主机数据目录属主；
-4. 启动并等待 PostgreSQL、Redis、RustFS、Meilisearch；
-5. 运行 `object-storage-init`，通过官方 AWS CLI 创建私有 bucket；
-6. 执行 `wiki-migrate up` 与版本兼容检查；
-7. 运行 `wiki-doctor -format json`；
-8. 依次替换 Semantic Kernel、API、Worker、Web，并等待各自 healthcheck。
-9. HTTPS smoke 通过后记录 `Secret/current-release`，删除旧业务镜像、退出的一次性
-   容器、BuildKit 缓存和遗留部署备份目录。
+4. 启动 PostgreSQL、Redis、RustFS、Meilisearch 并等待全部健康；
+5. 运行 `object-storage-init`，通过官方 AWS CLI 创建私有存储桶；
+6. 执行 `wiki-migrate up` 及版本兼容门禁检查；
+7. 运行 `wiki-doctor -format json` 数据一致性巡检；
+8. 按 `Semantic Kernel → API → Worker → Web` 顺序滚动替换并等待各自 healthcheck 就绪；
+9. HTTPS 冒烟验收通过后写入 `Secret/current-release`，并清理旧业务镜像、已退出的一次性容器、BuildKit 缓存及遗留部署备份目录。
 
-任何步骤失败都会阻止后续替换。应用启动本身不自动迁移；禁止在生产执行
-`migrate down`。验收前失败会尝试恢复旧环境和旧应用镜像；验收成功后的清理失败会
-返回非零供运维处理，但不会把已健康的新 release 回滚。
+任一阶段失败即立即中止，阻止后续容器替换。应用启动本身不会自动触发迁移，且生产环境严禁执行 `migrate down`。验收前失败会自动尝试恢复旧环境与旧应用镜像；验收通过后的清理阶段若出错，会返回非零退出码交由运维介入，但不会回滚已健康上线的新版本。
 
 ## 回滚
 
-成功部署会删除旧版业务镜像，因此默认不保证本机仍有可直接切换的上一版本。需要回滚
-时先检出旧提交并重新构建六个镜像，确认该版本与线上数据库兼容，再把环境文件中的
-`RELEASE_ID` 改为该版本并执行：
+成功发布后会清理旧版业务镜像，因此默认不保证本机仍保留上一版本镜像。如需回滚，先检出历史提交并重新构建六个镜像，确认该版本兼容当前线上数据库 Schema，再将环境文件中的 `RELEASE_ID` 改回该版本并执行：
 
 ```sh
 sh scripts/deploy.sh rollback
 ```
 
-回滚不会构建、pull 或 push，只检查旧版本本地镜像、运行版本检查和 doctor，
-再按 Semantic Kernel → API → Worker → Web 替换；不会执行 up/down 迁移。如果旧镜像不兼容当前
-Schema，禁止回滚，必须发布 forward fix。
+回滚命令不执行构建、`pull` 或 `push`，仅核验旧版本本地镜像存在性、运行迁移兼容检查与 `doctor`，随后按 `Semantic Kernel → API → Worker → Web` 顺序切换容器，且不执行任何 `up`/`down` 迁移。若旧镜像已不兼容线上 Schema，禁止回滚，必须发布前向修复（forward fix）。
 
 ## 故障处置
 
-- 数据层启动失败：保留卷与容器日志，修复用户、tmpfs、环境变量或卷权限后重试。
-- `object-storage-init` 失败：确认 RustFS 凭据与应用 S3 凭据一致，bucket 名合法。
-- Meilisearch 不健康：检查宿主机数据目录属主、Master Key、模型下载/缓存和内存水位；
-  不得静默把 production 切回容量不合格的 PostgreSQL fallback。
-- 迁移失败或 dirty：停止发布，在备份恢复副本上准备幂等前向修复。
-- doctor 返回 error/critical：按
-  [data-consistency-doctor.md](./data-consistency-doctor.md) 处理后重跑。
-- 应用 healthcheck 失败：不要手动跳过；确认配置、依赖与镜像内 health 工具。
+- **数据层启动失败**：保留数据卷与容器日志，排查运行用户、tmpfs、环境变量或目录属主权限后重试。
+- **`object-storage-init` 失败**：核对 RustFS 凭据与应用 S3 凭据是否一致，以及存储桶命名是否合规。
+- **Meilisearch 不健康**：检查宿主机数据目录属主、Master Key、语义模型下载/缓存及内存水位；严禁将生产环境静默降级至容量不达标的 PostgreSQL 回退方案。
+- **迁移失败或处于 `dirty` 状态**：立即停止发布，在备份恢复副本上准备幂等的前向修复脚本。
+- **`doctor` 返回 `error`/`critical`**：按 [data-consistency-doctor.md](./data-consistency-doctor.md) 处置后复跑。
+- **应用 healthcheck 失败**：切勿手工跳过；逐项核对配置、依赖连通性与镜像内置健康探测工具。
 
-Docker 不可用的开发机只能完成静态清单和 Shell 语法检查，不能作为真实镜像/Compose
-通过的证据；CI deploy job 或具备 Docker daemon 的发布机仍需执行真实校验。
+无 Docker 环境的开发机只能完成静态清单与 Shell 语法检查，不能代替真实镜像构建与 Compose 验收；CI 的 `deploy` Job 或具备 Docker daemon 的发布机仍须执行实测校验。
 
 ### 中英页面版本：存量数据库升级
 
-部署含 `page_translation` 的版本前，先完成 PostgreSQL 备份，再用 `psql -v ON_ERROR_STOP=1`
-执行 `scripts/upgrade-page-translations.sql`。该脚本仅新增账号语言偏好列和翻译关联表，可重复执行；
-不重建数据库、不变更迁移版本。空库直接使用初始化 Schema。随后按正常流程构建并更新 API、Worker 和 Web。
+上线包含 `page_translation` 的版本前，须先完成 PostgreSQL 全量备份，再使用 `psql -v ON_ERROR_STOP=1` 执行 `scripts/upgrade-page-translations.sql`。该脚本仅新增账号语言偏好列与翻译关联表，支持重复幂等执行，既不重建数据库也不改动迁移版本号（空库直接使用初始化 Schema 即可）。执行完毕后按常规流程构建并更新 API、Worker 与 Web。

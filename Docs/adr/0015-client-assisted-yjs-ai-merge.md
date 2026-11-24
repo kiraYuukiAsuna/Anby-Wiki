@@ -5,31 +5,21 @@
 
 ## 背景
 
-Governance 已能按 Base/Current/Proposed 检测语义冲突并持久化 MergeConflict，但 Go
-协作服务只把 Yjs update 作为 opaque binary 存储，不能安全地把合并 AST 转成 Yjs
-update。仅发布 AI Revision 后修改 WorkingDocument base 会让仍含人工编辑的工作副本
-在下一次发布时覆盖 AI 内容。
+Governance 模块已具备基于 Base / Current / Proposed 检测语义冲突并持久化 `MergeConflict` 的能力，但 Go 协作服务仅将 Yjs update 视作不透明二进制存储，无法在服务端安全地将合并后的 AST 编译为 Yjs update。若仅发布 AI Revision 后直接改写 WorkingDocument 的 base，仍含人工未发布编辑的工作副本会在下次发布时覆盖掉 AI 内容。
 
 ## 决策
 
-- 不引入 Node/Yjs sidecar；Yjs 物化和 delta 生成继续留在既有浏览器 Adapter。
-- 客户端基于已恢复到 server sequence `S` 的 Y.Doc 物化 Current Working AST，调用
-  Governance 三方合并，得到 Merged AST 或显式 MergeConflict。
-- 无冲突时，客户端在克隆 Y.Doc 上把 Merged AST reconcile 为 Yjs delta，并连同
-  `working_document_id`、`expected_sequence=S` 和幂等 update ID 提交。
-- 服务端在单事务锁定 WorkingDocument；仅当 active 且 `latest_sequence=S` 时接纳
-  delta、推进 sequence，并完成 Proposal/ChangeBatch/Audit 状态变更。
-- sequence 不一致返回冲突，客户端必须恢复最新 update、重新执行三方合并；不得把
-  旧 delta 强行追加。
-- 冲突时不生成 delta，Base/Current/Proposed 值写入现有 MergeConflict，由 M8-T07
-  显式解决。
-- AI Actor 仍不能直接写正式内容；最终 Revision 发布继续经过人工身份和 Page
-  Service。合并到 WorkingDocument 不等于正式发布。
+- 不引入 Node/Yjs sidecar；Yjs 状态物化与 delta 计算继续留在既有浏览器 Adapter 中完成。
+- 客户端基于已追平至 server sequence `S` 的 `Y.Doc` 物化 Current Working AST，调用 Governance 三方合并接口，获取 Merged AST 或显式 `MergeConflict`。
+- 无冲突时，客户端在克隆的 `Y.Doc` 上将 Merged AST reconcile 为 Yjs delta，并携带 `working_document_id`、`expected_sequence=S` 与幂等 update ID 提交至服务端。
+- 服务端在单个事务内锁定 WorkingDocument：仅当文档处于 `active` 且 `latest_sequence=S` 时才接纳 delta、推进 sequence，并同步更新 Proposal、ChangeBatch 与 Audit 状态。
+- 若 sequence 不匹配则返回冲突，客户端必须先拉取最新 update 并重新执行三方合并，严禁强行追加旧 delta。
+- 存在语义冲突时不生成 delta，而是将 Base / Current / Proposed 差异写入既有 `MergeConflict`，由 M8-T07 的冲突解决流程显式处理。
+- AI Actor 依然无权直接写入正式内容；最终 Revision 发布继续由真人身份经 Page Service 完成。合并进入 WorkingDocument 不等同于正式发布。
 
 ## 影响
 
-- M8-T06 需要一个“预览三方合并”和一个“CAS 接纳 Yjs delta”的治理边界。
-- CollaborationClient 需要暴露当前 durable sequence，并能在克隆文档上生成 delta。
-- M8-T08 必须覆盖预览后有人类 update 到达、CAS 拒绝、恢复后重试并最终收敛。
-- Yjs update 内容不写日志；服务端只记录 Proposal、WorkingDocument、sequence 和
-  ChangeBatch 标识。
+- M8-T06 需提供「预览三方合并」与「CAS 接纳 Yjs delta」两个治理接口边界。
+- `CollaborationClient` 需对外暴露当前 durable sequence，并支持在克隆文档上计算 delta。
+- M8-T08 验收用例必须覆盖「预览后有新的人类编辑到达 → CAS 拒绝 → 客户端拉取恢复并重试 → 最终收敛」的完整竞态链路。
+- Yjs update 原始内容不写入日志；服务端仅记录 Proposal、WorkingDocument、sequence 与 ChangeBatch 标识。

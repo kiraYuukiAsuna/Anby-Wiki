@@ -6,28 +6,26 @@
 
 ## 背景
 
-M7-T02 已建立 HttpOnly 服务端 session，但 SameSite 不能替代写请求来源校验；同时外部 URL 会从编辑器、导入和证据数据进入浏览器，Next.js 与 Nginx 也需要一致的响应头、大小、限流和供应链门禁。
+M7-T02 已建立 `HttpOnly` 服务端 Session，但 `SameSite` 无法单独替代写请求来源校验；与此同时，外部 URL 会经由编辑器、导入流程与证据数据流入浏览器，Next.js 与 Nginx 也需要统一的安全响应头、请求体大小限制、限流及供应链安全门禁。
 
 ## 决策
 
-1. 携带 session cookie 的 `POST/PUT/PATCH/DELETE` 必须由 API 的 `BrowserWriteGuard` 校验来源。优先校验 `Origin`，仅在缺失时从 `Referer` 提取 origin；来源必须与 `TRUSTED_ORIGINS` 精确匹配。
-2. `TRUSTED_ORIGINS` 禁止 wildcard、userinfo、path、query 和 fragment。production 必填且只允许 HTTPS；development 可显式配置精确 HTTP localhost origin。
-3. 无 session cookie 的 development/test `X-Actor-ID` 请求不进入 cookie CSRF 规则。该例外不能在 production 启用，且 Nginx 清空所有受信身份头。
-4. Web 只使用统一 `httpUrlSchema`/`safeHttpUrl` 接受绝对 HTTP(S) URL。AST、编辑器、导入输入使用同一 Zod；AST 与 Citation 渲染再次校验，失败时输出不可点击文本。
-5. Next.js 通过 Next 16 `headers()` 提供 CSP、nosniff、frame、referrer、Permissions Policy 和跨源隔离基线。Nginx 在边界重复提供基线，按 host 区分开发 CSP；HSTS 只在 Nginx 自身 HTTPS 时发出。
-6. Nginx 普通 API 请求体上限为 2 MiB，导入上传入口为 11 MiB，业务层继续限制文件内容为 10 MiB；auth、upload、general API 使用独立 IP 速率桶。
-7. production 拒绝已知开发/占位 S3 Secret、短 Secret、HTTP OIDC、空或弱 OIDC client secret。
-8. CI 固定 `govulncheck v1.1.4`、`gitleaks v8.28.0`，并执行 `go mod verify` 与 `npm audit --omit=dev --audit-level=high`。真实漏洞不得白名单；gitleaks 只允许对已确认误报做精确路径豁免。
+1. 携带 Session Cookie 的 `POST` / `PUT` / `PATCH` / `DELETE` 请求必须经过 API 的 `BrowserWriteGuard` 来源校验：优先检查 `Origin`，缺失时回退从 `Referer` 提取 origin，并要求与 `TRUSTED_ORIGINS` 精确匹配。
+2. `TRUSTED_ORIGINS` 严禁通配符、userinfo、path、query 与 fragment。生产环境必填且仅允许 HTTPS；开发环境可显式配置精确的 HTTP `localhost` origin。
+3. 未携带 Session Cookie 的 development/test `X-Actor-ID` 请求不走 Cookie CSRF 规则。该例外在生产环境严禁开启，且 Nginx 边界会清空所有受信身份头。
+4. Web 侧统一使用 `httpUrlSchema` / `safeHttpUrl` 仅接受绝对 HTTP(S) URL。AST、编辑器与导入表单共用同一份 Zod 规则；AST 与 Citation 渲染阶段再次校验，失败则降级为不可点击纯文本。
+5. Next.js 通过 Next 16 `headers()` 下发 CSP、`nosniff`、`frame`、`referrer`、Permissions Policy 及跨源隔离响应头；Nginx 在边界层同步兜底，并按 Host 区分开发态 CSP；HSTS 仅在 Nginx 自身终结 HTTPS 时下发。
+6. Nginx 将普通 API 请求体限制为 2 MiB、导入上传入口限制为 11 MiB，业务层继续限制文件内容上限 10 MiB；`auth`、`upload`、`general` 三类接口使用独立的 IP 限流桶。
+7. 生产环境启动校验拒绝已知的开发/占位 S3 Secret、过短 Secret、明文 HTTP OIDC，以及空或弱 OIDC Client Secret。
+8. CI 锁定 `govulncheck v1.1.4`、`gitleaks v8.28.0`，并执行 `go mod verify` 与 `npm audit --omit=dev --audit-level=high`。真实漏洞严禁加白；`gitleaks` 仅允许对已确认误报配置精确路径豁免。
 
 ## 取舍
 
-- origin 校验不引入前端 token 状态，适合同源 API 和 HttpOnly session；非浏览器 cookie 客户端必须发送可信 `Origin`/`Referer` 或改用未来的非 cookie 认证。
-- 静态 CSP 为兼容 Next 当前内联 bootstrap 保留 `script-src 'unsafe-inline'`；后续可用每请求 nonce 收紧，但会迫使动态渲染并影响缓存。
-- IP 限流是边界保护而非业务配额；多副本部署时如需全局配额，应另行引入共享限流服务。
-- 安全扫描是阻断门禁。上游尚无兼容修复时，发布保持阻塞而不是降低 audit level。
+- Origin 校验不引入前端 Token 状态，契合同源 API 与 `HttpOnly` Session 架构；非浏览器 Cookie 客户端须显式附带可信 `Origin`/`Referer`，或改用后续的非 Cookie 认证方式。
+- 静态 CSP 为兼容 Next.js 当前内联 bootstrap 脚本保留 `script-src 'unsafe-inline'`；后续可通过每请求 nonce 进一步收紧，但需权衡强制动态渲染对缓存的影响。
+- IP 限流定位为边界防护而非业务配额；多副本部署若需全局配额，应另行引入共享限流服务。
+- 安全扫描作为硬性阻断门禁；在上游尚未提供兼容修复前，发布保持阻塞，绝不通过下调 audit level 放行。
 
 ## 后续修订
 
-ADR-0022 为复杂 PDF 双轨解析把导入文件上限提升为 300 MiB，并同步把 API/Nginx
-multipart envelope 提升为 301 MiB。独立 upload 速率桶、内容类型、magic、恶意签名、
-对象存储哈希和 Worker 二次复核继续保留；本 ADR 的原 10/11 MiB 数值不再适用。
+ADR-0022 为支撑复杂 PDF 双轨解析，将导入文件上限提升至 300 MiB，并同步将 API 与 Nginx 的 multipart envelope 上限提升至 301 MiB。独立的 `upload` 限流桶、MIME/magic 校验、恶意签名扫描、对象存储哈希及 Worker 二次复核保持不变；本 ADR 原定的 10/11 MiB 限额不再适用。
