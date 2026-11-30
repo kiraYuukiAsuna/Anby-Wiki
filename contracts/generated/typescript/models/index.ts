@@ -139,6 +139,7 @@ export * from './FieldChange';
 export * from './ForgotPassword202Response';
 export * from './ForgotPasswordRequest';
 export * from './HealthResponse';
+export * from './ImportAICallDiagnostic';
 export * from './ImportEntityAlternative';
 export * from './ImportEntityMatchReview';
 export * from './ImportEntityResolution';

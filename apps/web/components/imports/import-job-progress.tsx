@@ -26,6 +26,7 @@ import { z } from "zod";
 
 import {
   ResponseError,
+  type ImportAICallDiagnostic,
   type ImportPlannedBlock,
   type ImportPlanningInput,
 } from "../../../../contracts/generated/typescript";
@@ -142,6 +143,37 @@ const QUALITY_DIMENSIONS = [
   ["routing", "页面匹配"],
 ] as const;
 
+const AI_STATUS_META = {
+  succeeded: { label: "成功", className: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300" },
+  failed: { label: "失败", className: "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300" },
+  timeout: { label: "超时", className: "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300" },
+  invalid_output: { label: "结构非法", className: "bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300" },
+} as const;
+
+const NUMBER_FORMATTER = new Intl.NumberFormat("zh-CN");
+
+function formatLatency(ms: number): string {
+  if (ms >= 1000) {
+    return `${NUMBER_FORMATTER.format(Number((ms / 1000).toFixed(ms >= 10000 ? 0 : 1)))} 秒`;
+  }
+  return `${NUMBER_FORMATTER.format(ms)} ms`;
+}
+
+function summarizeAICalls(calls: ImportAICallDiagnostic[]) {
+  let totalLatencyMS = 0;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let problemCalls = 0;
+  let slowest: ImportAICallDiagnostic | undefined;
+  for (const call of calls) {
+    totalLatencyMS += call.latencyMs;
+    inputTokens += call.inputTokens;
+    outputTokens += call.outputTokens;
+    if (call.status !== "succeeded") problemCalls += 1;
+    if (!slowest || call.latencyMs > slowest.latencyMs) slowest = call;
+  }
+  return { totalLatencyMS, inputTokens, outputTokens, problemCalls, slowest };
+}
 type RouteMode = "auto" | "force_create" | "force_update";
 
 function ReplanPanel({
@@ -360,6 +392,9 @@ export function ImportJobProgress({ id }: { id: string }) {
     !data.job.proposalId && !["queued", "running"].includes(data.job.status);
   const currentPlanVersion = data.plans.find((item) => item.id === data.job.currentPlanId)
     ?? data.plans.at(-1);
+  const aiSummary = summarizeAICalls(data.aiCalls);
+  const runAttemptByID = new Map(data.runs.map((run) => [run.id, run.attempt]));
+  const showAIDiagnostics = data.aiCalls.length > 0 || data.job.status !== "queued";
 
   return (
     <div className="min-w-0 space-y-6">
@@ -511,8 +546,89 @@ export function ImportJobProgress({ id }: { id: string }) {
         </details>
       ) : null}
 
+      {showAIDiagnostics ? (
+        <details
+          className="rounded-lg border border-border p-4"
+          open={data.job.status === "running" || data.aiCalls.length > 0}
+        >
+          <summary className="cursor-pointer text-sm font-medium">
+            AI 调用诊断（{data.aiCalls.length} 次）
+          </summary>
+          {data.aiCalls.length > 0 ? (
+            <>
+              <dl className="mt-3 grid gap-3 sm:grid-cols-4">
+                <div className="rounded-lg bg-muted/35 p-3">
+                  <dt className="text-xs text-muted-foreground">累计模型耗时</dt>
+                  <dd className="mt-1 font-mono text-sm">{formatLatency(aiSummary.totalLatencyMS)}</dd>
+                </div>
+                <div className="rounded-lg bg-muted/35 p-3">
+                  <dt className="text-xs text-muted-foreground">输入 / 输出 Token</dt>
+                  <dd className="mt-1 font-mono text-sm">{NUMBER_FORMATTER.format(aiSummary.inputTokens)} / {NUMBER_FORMATTER.format(aiSummary.outputTokens)}</dd>
+                </div>
+                <div className="rounded-lg bg-muted/35 p-3">
+                  <dt className="text-xs text-muted-foreground">最慢调用</dt>
+                  <dd className="mt-1 truncate font-mono text-sm">
+                    {aiSummary.slowest ? `${aiSummary.slowest.promptKey} · ${formatLatency(aiSummary.slowest.latencyMs)}` : "—"}
+                  </dd>
+                </div>
+                <div className="rounded-lg bg-muted/35 p-3">
+                  <dt className="text-xs text-muted-foreground">异常调用</dt>
+                  <dd className="mt-1 font-mono text-sm">{NUMBER_FORMATTER.format(aiSummary.problemCalls)}</dd>
+                </div>
+              </dl>
+              <div className="mt-3 rounded-lg bg-muted/30 p-3 text-xs leading-5 text-muted-foreground">
+                <p>
+                  输入制品：{data.sourceId ? <Link className="underline" href={`/sources/${data.sourceId}`}>来源版本与分片</Link> : "解析完成后显示来源分片"}；
+                  输出制品：{data.plan ? <a className="underline" href="#import-plan-output">页面导入计划</a> : "计划生成后显示"}。
+                </p>
+                <p className="mt-1">安全边界：不展示渲染 Prompt、来源全文副本、图片、密钥或原始模型 JSON；这里使用持久审计字段定位慢点。</p>
+              </div>
+              <ol className="mt-3 divide-y divide-border">
+                {[...data.aiCalls].reverse().map((call) => {
+                  const statusMeta = AI_STATUS_META[call.status];
+                  const attempt = call.importRunId ? runAttemptByID.get(call.importRunId) : undefined;
+                  return (
+                    <li key={call.id} className="min-w-0 py-3 text-xs">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="break-all font-medium">{call.promptKey} v{call.promptVersion}</p>
+                          <p className="mt-1 break-all text-muted-foreground">
+                            {attempt ? `第 ${attempt} 次运行 · ` : ""}{call.provider}/{call.model}
+                          </p>
+                        </div>
+                        <span className={cn("rounded-full px-2 py-1 text-[11px]", statusMeta.className)}>{statusMeta.label}</span>
+                      </div>
+                      <dl className="mt-3 grid gap-x-3 gap-y-2 sm:grid-cols-[5rem_1fr_5rem_1fr]">
+                        <dt className="text-muted-foreground">耗时</dt>
+                        <dd className="font-mono">{formatLatency(call.latencyMs)}</dd>
+                        <dt className="text-muted-foreground">Token</dt>
+                        <dd className="font-mono">{NUMBER_FORMATTER.format(call.inputTokens)} in / {NUMBER_FORMATTER.format(call.outputTokens)} out</dd>
+                        <dt className="text-muted-foreground">调用时间</dt>
+                        <dd><time dateTime={call.createdAt.toISOString()}>{call.createdAt.toLocaleString()}</time></dd>
+                        {call.errorCode ? (
+                          <>
+                            <dt className="text-muted-foreground">错误码</dt>
+                            <dd className="break-all font-mono text-destructive">{call.errorCode}</dd>
+                          </>
+                        ) : null}
+                        <dt className="text-muted-foreground">调用 ID</dt>
+                        <dd className="break-all font-mono sm:col-span-3">{call.id}</dd>
+                      </dl>
+                    </li>
+                  );
+                })}
+              </ol>
+            </>
+          ) : (
+            <p className="mt-3 text-sm text-muted-foreground">
+              尚无 AI 调用记录；如果任务仍停在获取或解析阶段，当前慢点不在模型调用。
+            </p>
+          )}
+        </details>
+      ) : null}
+
       {data.plan ? (
-        <section className="space-y-4 rounded-xl border border-border p-5">
+        <section id="import-plan-output" className="space-y-4 rounded-xl border border-border p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-semibold">页面导入计划</h2>

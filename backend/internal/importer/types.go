@@ -116,14 +116,32 @@ type StageRun struct {
 	FinishedAt  *time.Time      `json:"finished_at"`
 }
 
+type AICallDiagnostic struct {
+	ID            uuid.UUID  `json:"id"`
+	ImportRunID   *uuid.UUID `json:"import_run_id,omitempty"`
+	Provider      string     `json:"provider"`
+	Model         string     `json:"model"`
+	PromptKey     string     `json:"prompt_key"`
+	PromptVersion int        `json:"prompt_version"`
+	AttemptCount  int        `json:"attempt_count"`
+	InputTokens   int        `json:"input_tokens"`
+	OutputTokens  int        `json:"output_tokens"`
+	LatencyMS     int64      `json:"latency_ms"`
+	Status        string     `json:"status"`
+	ErrorCode     *string    `json:"error_code,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
 type JobDetail struct {
-	Job          *Job          `json:"job"`
-	Runs         []Run         `json:"runs"`
-	Stages       []StageRun    `json:"stages"`
-	Plan         *ImportPlan   `json:"plan"`
-	Plans        []PlanVersion `json:"plans"`
-	MatchReview  *MatchReview  `json:"match_review,omitempty"`
-	SafetyReview *SafetyReview `json:"safety_review,omitempty"`
+	Job          *Job               `json:"job"`
+	Runs         []Run              `json:"runs"`
+	Stages       []StageRun         `json:"stages"`
+	AICalls      []AICallDiagnostic `json:"ai_calls"`
+	SourceID     *uuid.UUID         `json:"source_id,omitempty"`
+	Plan         *ImportPlan        `json:"plan"`
+	Plans        []PlanVersion      `json:"plans"`
+	MatchReview  *MatchReview       `json:"match_review,omitempty"`
+	SafetyReview *SafetyReview      `json:"safety_review,omitempty"`
 }
 
 type MatchReview struct {

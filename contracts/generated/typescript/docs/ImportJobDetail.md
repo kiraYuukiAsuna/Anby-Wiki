@@ -9,6 +9,8 @@ Name | Type
 `job` | [ImportJob](ImportJob.md)
 `runs` | [Array&lt;ImportRun&gt;](ImportRun.md)
 `stages` | [Array&lt;ImportStageRun&gt;](ImportStageRun.md)
+`aiCalls` | [Array&lt;ImportAICallDiagnostic&gt;](ImportAICallDiagnostic.md)
+`sourceId` | string
 `plan` | [ImportPlan](ImportPlan.md)
 `plans` | [Array&lt;ImportPlanVersion&gt;](ImportPlanVersion.md)
 `matchReview` | [ImportMatchReview](ImportMatchReview.md)
@@ -24,6 +26,8 @@ const example = {
   "job": null,
   "runs": null,
   "stages": null,
+  "aiCalls": null,
+  "sourceId": null,
   "plan": null,
   "plans": null,
   "matchReview": null,

@@ -34,6 +34,13 @@ import {
     ImportMatchReviewToJSON,
     ImportMatchReviewToJSONTyped,
 } from './ImportMatchReview';
+import type { ImportAICallDiagnostic } from './ImportAICallDiagnostic';
+import {
+    ImportAICallDiagnosticFromJSON,
+    ImportAICallDiagnosticFromJSONTyped,
+    ImportAICallDiagnosticToJSON,
+    ImportAICallDiagnosticToJSONTyped,
+} from './ImportAICallDiagnostic';
 import type { ImportPlanVersion } from './ImportPlanVersion';
 import {
     ImportPlanVersionFromJSON,
@@ -89,6 +96,18 @@ export interface ImportJobDetail {
     stages: Array<ImportStageRun>;
     /**
      *
+     * @type {Array<ImportAICallDiagnostic>}
+     * @memberof ImportJobDetail
+     */
+    aiCalls: Array<ImportAICallDiagnostic>;
+    /**
+     *
+     * @type {string}
+     * @memberof ImportJobDetail
+     */
+    sourceId?: string;
+    /**
+     *
      * @type {ImportPlan}
      * @memberof ImportJobDetail
      */
@@ -120,6 +139,7 @@ export function instanceOfImportJobDetail(value: object): value is ImportJobDeta
     if (!('job' in value) || value['job'] === undefined) return false;
     if (!('runs' in value) || value['runs'] === undefined) return false;
     if (!('stages' in value) || value['stages'] === undefined) return false;
+    if ((!('aiCalls' in (value as Record<string, any>)) && !('ai_calls' in (value as Record<string, any>))) || ((value as Record<string, any>)['aiCalls'] === undefined && (value as Record<string, any>)['ai_calls'] === undefined)) return false;
     if (!('plan' in value) || value['plan'] === undefined) return false;
     if (!('plans' in value) || value['plans'] === undefined) return false;
     return true;
@@ -138,6 +158,8 @@ export function ImportJobDetailFromJSONTyped(json: any, ignoreDiscriminator: boo
         'job': ImportJobFromJSON(json['job']),
         'runs': ((json['runs'] as Array<any>).map(ImportRunFromJSON)),
         'stages': ((json['stages'] as Array<any>).map(ImportStageRunFromJSON)),
+        'aiCalls': ((json['ai_calls'] as Array<any>).map(ImportAICallDiagnosticFromJSON)),
+        'sourceId': json['source_id'] == null ? undefined : json['source_id'],
         'plan': ImportPlanFromJSON(json['plan']),
         'plans': ((json['plans'] as Array<any>).map(ImportPlanVersionFromJSON)),
         'matchReview': json['match_review'] == null ? undefined : ImportMatchReviewFromJSON(json['match_review']),
@@ -159,6 +181,8 @@ export function ImportJobDetailToJSONTyped(value?: ImportJobDetail | null, ignor
         'job': ImportJobToJSON(value['job']),
         'runs': ((value['runs'] as Array<any>).map(ImportRunToJSON)),
         'stages': ((value['stages'] as Array<any>).map(ImportStageRunToJSON)),
+        'ai_calls': ((value['aiCalls'] as Array<any>).map(ImportAICallDiagnosticToJSON)),
+        'source_id': value['sourceId'],
         'plan': ImportPlanToJSON(value['plan']),
         'plans': ((value['plans'] as Array<any>).map(ImportPlanVersionToJSON)),
         'match_review': ImportMatchReviewToJSON(value['matchReview']),

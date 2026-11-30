@@ -539,6 +539,52 @@ func (r *Repository) ListStages(ctx context.Context, jobID uuid.UUID) ([]StageRu
 	return result, rows.Err()
 }
 
+func (r *Repository) ListAICalls(ctx context.Context, jobID uuid.UUID) ([]AICallDiagnostic, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id,COALESCE(import_run_id::text,''),provider,model,
+		prompt_key,prompt_version,attempt_count,input_tokens,output_tokens,latency_ms,
+		status,COALESCE(error_code,''),created_at FROM ai_request_usage
+		WHERE import_job_id=$1 ORDER BY created_at,id`, jobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []AICallDiagnostic{}
+	for rows.Next() {
+		var call AICallDiagnostic
+		var runIDText, errorCode string
+		if err := rows.Scan(&call.ID, &runIDText, &call.Provider, &call.Model,
+			&call.PromptKey, &call.PromptVersion, &call.AttemptCount, &call.InputTokens,
+			&call.OutputTokens, &call.LatencyMS, &call.Status, &errorCode, &call.CreatedAt); err != nil {
+			return nil, err
+		}
+		if runIDText != "" {
+			parsed, err := uuid.Parse(runIDText)
+			if err != nil || parsed == uuid.Nil {
+				return nil, fmt.Errorf("%w: ai usage import_run_id", ErrInvalidJob)
+			}
+			call.ImportRunID = &parsed
+		}
+		if errorCode != "" {
+			code := errorCode
+			call.ErrorCode = &code
+		}
+		result = append(result, call)
+	}
+	return result, rows.Err()
+}
+
+func (r *Repository) SourceIDForVersion(ctx context.Context, sourceVersionID uuid.UUID) (*uuid.UUID, error) {
+	var sourceID uuid.UUID
+	err := r.pool.QueryRow(ctx, `SELECT source_id FROM source_version WHERE id=$1`, sourceVersionID).Scan(&sourceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &sourceID, nil
+}
+
 func (r *Repository) Actor(
 	ctx context.Context,
 	id uuid.UUID,

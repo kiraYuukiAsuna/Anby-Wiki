@@ -165,6 +165,7 @@ docs/ForgotPasswordRequest.md
 docs/GovernanceApi.md
 docs/HealthResponse.md
 docs/HistoryApi.md
+docs/ImportAICallDiagnostic.md
 docs/ImportEntityAlternative.md
 docs/ImportEntityMatchReview.md
 docs/ImportEntityResolution.md
@@ -512,6 +513,7 @@ models/FieldChange.ts
 models/ForgotPassword202Response.ts
 models/ForgotPasswordRequest.ts
 models/HealthResponse.ts
+models/ImportAICallDiagnostic.ts
 models/ImportEntityAlternative.ts
 models/ImportEntityMatchReview.ts
 models/ImportEntityResolution.ts

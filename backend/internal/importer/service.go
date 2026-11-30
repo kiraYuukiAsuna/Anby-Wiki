@@ -788,6 +788,17 @@ func (s *Service) Detail(ctx context.Context, jobID uuid.UUID) (*JobDetail, erro
 	if err != nil {
 		return nil, err
 	}
+	aiCalls, err := s.repo.ListAICalls(ctx, jobID)
+	if err != nil {
+		return nil, err
+	}
+	var sourceID *uuid.UUID
+	if job.SourceVersionID != nil {
+		sourceID, err = s.repo.SourceIDForVersion(ctx, *job.SourceVersionID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	records, err := s.repo.ListImportPlans(ctx, jobID)
 	if err != nil {
 		return nil, err
@@ -819,8 +830,8 @@ func (s *Service) Detail(ctx context.Context, jobID uuid.UUID) (*JobDetail, erro
 		normalizeImportPlanCollections(current)
 	}
 	detail := &JobDetail{
-		Job: job, Runs: runs, Stages: stages, Plan: current, Plans: plans,
-		MatchReview: matchReviewFromJob(job),
+		Job: job, Runs: runs, Stages: stages, AICalls: aiCalls, SourceID: sourceID,
+		Plan: current, Plans: plans, MatchReview: matchReviewFromJob(job),
 	}
 	if err := s.enrichDetailFailures(ctx, detail); err != nil {
 		return nil, err
