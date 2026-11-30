@@ -216,6 +216,7 @@ function ImportJobRow({ job }: { job: ImportJob }) {
 
 export function ImportJobList() {
   const [filter, setFilter] = useState<Filter>("all");
+  const [currentPage, setCurrentPage] = useState(1);
   const { session, isAuthenticated, isLoading: sessionLoading } = useSession();
   const { data, error, isLoading, isValidating, mutate, size, setSize } =
     useSWRInfinite<ImportJobListPage>(
@@ -251,12 +252,26 @@ export function ImportJobList() {
       },
     );
 
-  const jobs = data?.flatMap((page) => page.items) ?? [];
   const pageCount = data?.length ?? 0;
+  const currentLoadedPage = pageCount > 0 ? Math.min(currentPage, pageCount) : 1;
+  const currentPageData = data?.[currentLoadedPage - 1];
+  const jobs = currentPageData?.items ?? [];
   const lastPage = pageCount > 0 ? data?.[pageCount - 1] : undefined;
   const reachedEnd = Boolean(data && !lastPage?.nextCursor);
-  const loadingMore =
-    isValidating && pageCount > 0 && size > pageCount;
+  const loadedTotal = data?.reduce((total, page) => total + page.items.length, 0) ?? 0;
+  const loadingMore = isValidating && pageCount > 0 && size > pageCount;
+  const canGoNext = currentLoadedPage < pageCount || Boolean(currentPageData?.nextCursor);
+
+  const showNextPage = async () => {
+    if (currentLoadedPage < pageCount) {
+      setCurrentPage(currentLoadedPage + 1);
+      return;
+    }
+    if (!currentPageData?.nextCursor || loadingMore) return;
+    const nextPage = currentLoadedPage + 1;
+    const pages = await setSize(nextPage);
+    if (pages?.[nextPage - 1]) setCurrentPage(nextPage);
+  };
 
   if (sessionLoading) {
     return (
@@ -312,7 +327,7 @@ export function ImportJobList() {
             key={item.value}
             type="button"
             aria-pressed={filter === item.value}
-            onClick={() => setFilter(item.value)}
+            onClick={() => { setFilter(item.value); setCurrentPage(1); void setSize(1); }}
             className={cn(
               "shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground transition",
               filter === item.value &&
@@ -366,16 +381,32 @@ export function ImportJobList() {
         </ul>
       ) : null}
 
-      {jobs.length > 0 && !reachedEnd ? (
-        <Button
-          type="button"
-          variant="outline"
-          className="mt-4 w-full"
-          disabled={loadingMore}
-          onClick={() => void setSize(size + 1)}
-        >
-          {loadingMore ? "正在加载…" : "加载更早的任务"}
-        </Button>
+      {pageCount > 0 ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+          <p role="status" className="text-xs text-muted-foreground">
+            第 {currentLoadedPage} 页 · 每页 {PAGE_SIZE} 条 · 已加载 {loadedTotal} 条{reachedEnd ? " · 已到末尾" : ""}
+          </p>
+          <nav aria-label="导入队列分页" className="flex gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isValidating || currentLoadedPage <= 1}
+              onClick={() => setCurrentPage(Math.max(1, currentLoadedPage - 1))}
+            >
+              上一页
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={loadingMore || !canGoNext}
+              onClick={() => void showNextPage()}
+            >
+              {loadingMore ? "正在加载…" : "下一页"}
+            </Button>
+          </nav>
+        </div>
       ) : null}
     </section>
   );

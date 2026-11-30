@@ -47,6 +47,10 @@ import { importRequestError } from "@/lib/import-error";
 import { cn } from "@/lib/utils";
 
 const STAGES = ["fetch", "parse", "extract", "plan", "match", "compose", "review"] as const;
+const AI_CALL_PAGE_SIZE = 10;
+const RUN_PAGE_SIZE = 5;
+const PLAN_ROUTE_PAGE_SIZE = 6;
+const PLAN_VERSION_PAGE_SIZE = 10;
 const LABELS: Record<string, string> = {
   fetch: "获取与安全扫描", parse: "解析资料", extract: "提取事实",
   plan: "规划页面", match: "实体与事实匹配", compose: "生成修改建议", review: "进入审核",
@@ -174,6 +178,55 @@ function summarizeAICalls(calls: ImportAICallDiagnostic[]) {
   }
   return { totalLatencyMS, inputTokens, outputTokens, problemCalls, slowest };
 }
+
+function localPageCount(total: number, pageSize: number) {
+  return Math.max(1, Math.ceil(total / pageSize));
+}
+
+function LocalPagination({
+  label,
+  page,
+  pageCount,
+  pageSize,
+  total,
+  unit,
+  onChange,
+}: {
+  label: string;
+  page: number;
+  pageCount: number;
+  pageSize: number;
+  total: number;
+  unit: string;
+  onChange: (page: number) => void;
+}) {
+  return <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+    <p role="status" className="text-xs text-muted-foreground">
+      共 {total} {unit} · 第 {page} / {pageCount} 页 · 每页 {pageSize} {unit}
+    </p>
+    <nav aria-label={`${label}分页`} className="flex gap-2">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={page <= 1}
+        onClick={() => onChange(Math.max(1, page - 1))}
+      >
+        上一页
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={page >= pageCount}
+        onClick={() => onChange(Math.min(pageCount, page + 1))}
+      >
+        下一页
+      </Button>
+    </nav>
+  </div>;
+}
+
 type RouteMode = "auto" | "force_create" | "force_update";
 
 function ReplanPanel({
@@ -296,6 +349,10 @@ export function ImportJobProgress({ id }: { id: string }) {
   const router = useRouter();
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewReason, setReviewReason] = useState("");
+  const [aiCallPage, setAICallPage] = useState(1);
+  const [runPage, setRunPage] = useState(1);
+  const [planRoutePage, setPlanRoutePage] = useState(1);
+  const [planVersionPage, setPlanVersionPage] = useState(1);
   const { data, error, mutate } = useSWR(
     session ? ["import-job", session.actorId, session.wikiId, id] : null,
     () => importsApi().getImportJob({ id }),
@@ -395,6 +452,34 @@ export function ImportJobProgress({ id }: { id: string }) {
   const aiSummary = summarizeAICalls(data.aiCalls);
   const runAttemptByID = new Map(data.runs.map((run) => [run.id, run.attempt]));
   const showAIDiagnostics = data.aiCalls.length > 0 || data.job.status !== "queued";
+  const aiCallsDescending = [...data.aiCalls].reverse();
+  const aiCallPageCount = localPageCount(aiCallsDescending.length, AI_CALL_PAGE_SIZE);
+  const aiCallCurrentPage = Math.min(aiCallPage, aiCallPageCount);
+  const visibleAICalls = aiCallsDescending.slice(
+    (aiCallCurrentPage - 1) * AI_CALL_PAGE_SIZE,
+    aiCallCurrentPage * AI_CALL_PAGE_SIZE,
+  );
+  const runsDescending = [...data.runs].reverse();
+  const runPageCount = localPageCount(runsDescending.length, RUN_PAGE_SIZE);
+  const runCurrentPage = Math.min(runPage, runPageCount);
+  const visibleRuns = runsDescending.slice(
+    (runCurrentPage - 1) * RUN_PAGE_SIZE,
+    runCurrentPage * RUN_PAGE_SIZE,
+  );
+  const planRoutes = data.plan?.routes ?? [];
+  const planRoutePageCount = localPageCount(planRoutes.length, PLAN_ROUTE_PAGE_SIZE);
+  const planRouteCurrentPage = Math.min(planRoutePage, planRoutePageCount);
+  const visiblePlanRoutes = planRoutes.slice(
+    (planRouteCurrentPage - 1) * PLAN_ROUTE_PAGE_SIZE,
+    planRouteCurrentPage * PLAN_ROUTE_PAGE_SIZE,
+  );
+  const planVersionsDescending = [...data.plans].reverse();
+  const planVersionPageCount = localPageCount(planVersionsDescending.length, PLAN_VERSION_PAGE_SIZE);
+  const planVersionCurrentPage = Math.min(planVersionPage, planVersionPageCount);
+  const visiblePlanVersions = planVersionsDescending.slice(
+    (planVersionCurrentPage - 1) * PLAN_VERSION_PAGE_SIZE,
+    planVersionCurrentPage * PLAN_VERSION_PAGE_SIZE,
+  );
 
   return (
     <div className="min-w-0 space-y-6">
@@ -531,7 +616,7 @@ export function ImportJobProgress({ id }: { id: string }) {
             运行记录（{data.runs.length} 次）
           </summary>
           <ol className="mt-3 divide-y divide-border">
-            {[...data.runs].reverse().map((run) => (
+            {visibleRuns.map((run) => (
               <li key={run.id} className="min-w-0 space-y-3 py-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span>第 {run.attempt} 次 · {JOB_STATUS_LABEL[run.status]}</span>
@@ -543,6 +628,15 @@ export function ImportJobProgress({ id }: { id: string }) {
               </li>
             ))}
           </ol>
+          <LocalPagination
+            label="运行记录"
+            page={runCurrentPage}
+            pageCount={runPageCount}
+            pageSize={RUN_PAGE_SIZE}
+            total={data.runs.length}
+            unit="次"
+            onChange={setRunPage}
+          />
         </details>
       ) : null}
 
@@ -583,8 +677,17 @@ export function ImportJobProgress({ id }: { id: string }) {
                 </p>
                 <p className="mt-1">安全边界：不展示渲染 Prompt、来源全文副本、图片、密钥或原始模型 JSON；这里使用持久审计字段定位慢点。</p>
               </div>
+              <LocalPagination
+                label="AI 调用"
+                page={aiCallCurrentPage}
+                pageCount={aiCallPageCount}
+                pageSize={AI_CALL_PAGE_SIZE}
+                total={data.aiCalls.length}
+                unit="次"
+                onChange={setAICallPage}
+              />
               <ol className="mt-3 divide-y divide-border">
-                {[...data.aiCalls].reverse().map((call) => {
+                {visibleAICalls.map((call) => {
                   const statusMeta = AI_STATUS_META[call.status];
                   const attempt = call.importRunId ? runAttemptByID.get(call.importRunId) : undefined;
                   return (
@@ -665,11 +768,11 @@ export function ImportJobProgress({ id }: { id: string }) {
             </div>
           ) : null}
           <ol className="grid gap-3 lg:grid-cols-2">
-            {data.plan.routes.map((route, index) => {
+            {visiblePlanRoutes.map((route, index) => {
               const meta = ROUTE_META[route.action];
               const RouteIcon = meta.icon;
               return (
-                <li key={`${route.action}:${route.pageId ?? route.title}:${index}`} className="rounded-lg border border-border p-4">
+                <li key={`${route.action}:${route.pageId ?? route.title}:${(planRouteCurrentPage - 1) * PLAN_ROUTE_PAGE_SIZE + index}`} className="rounded-lg border border-border p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium">{route.title}</p>
@@ -726,6 +829,15 @@ export function ImportJobProgress({ id }: { id: string }) {
               );
             })}
           </ol>
+          <LocalPagination
+            label="页面导入计划路由"
+            page={planRouteCurrentPage}
+            pageCount={planRoutePageCount}
+            pageSize={PLAN_ROUTE_PAGE_SIZE}
+            total={data.plan.routes.length}
+            unit="条"
+            onChange={setPlanRoutePage}
+          />
         </section>
       ) : null}
 
@@ -735,7 +847,7 @@ export function ImportJobProgress({ id }: { id: string }) {
             计划版本（{data.plans.length} 个）
           </summary>
           <ol className="mt-3 divide-y divide-border">
-            {[...data.plans].reverse().map((version) => (
+            {visiblePlanVersions.map((version) => (
               <li key={version.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-xs">
                 <span className="font-medium">v{version.revision}</span>
                 <span>质量 {Math.round(version.qualityScore * 100)}%</span>
@@ -747,6 +859,15 @@ export function ImportJobProgress({ id }: { id: string }) {
               </li>
             ))}
           </ol>
+          <LocalPagination
+            label="计划版本"
+            page={planVersionCurrentPage}
+            pageCount={planVersionPageCount}
+            pageSize={PLAN_VERSION_PAGE_SIZE}
+            total={data.plans.length}
+            unit="个"
+            onChange={setPlanVersionPage}
+          />
         </details>
       ) : null}
 
