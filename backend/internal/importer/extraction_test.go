@@ -1022,6 +1022,33 @@ func TestSelectCandidatesForPlanPrefersExactLabelOverAlias(t *testing.T) {
 	}
 }
 
+func TestSelectCandidatesForPlanRetainsMentionedArticleEntities(t *testing.T) {
+	articleID, conceptID, weakID, unusedID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	quote := "JSON Patch uses JSON Pointer paths to identify changed values."
+	candidates := &Candidates{SchemaVersion: 1, SourceVersionID: uuid.New(), QualityScore: 0.9,
+		Entities: []EntityCandidate{
+			{CandidateID: articleID, TypeKey: "work", Label: "JSON Patch", Evidence: []CandidateEvidence{{ChunkID: uuid.New(), Quotation: "JSON Patch"}}},
+			{CandidateID: conceptID, TypeKey: "concept", Label: "JSON Pointer", Evidence: []CandidateEvidence{{ChunkID: uuid.New(), Quotation: "JSON Pointer"}}},
+			{CandidateID: weakID, TypeKey: "concept", Label: "JS", Evidence: []CandidateEvidence{{ChunkID: uuid.New(), Quotation: "JS"}}},
+			{CandidateID: unusedID, TypeKey: "concept", Label: "HTTP PATCH", Evidence: []CandidateEvidence{{ChunkID: uuid.New(), Quotation: "HTTP PATCH"}}},
+		},
+	}
+	plan := &ImportPlan{Routes: []PageRoute{{
+		Action: RouteCreate, Title: "JSON Patch", Blocks: []PlannedBlock{{
+			Text: quote, Evidence: []CandidateEvidence{{ChunkID: uuid.New(), Quotation: quote}},
+		}},
+	}}}
+
+	selected := selectCandidatesForPlan(candidates, plan)
+	ids := map[uuid.UUID]bool{}
+	for _, candidate := range selected.Entities {
+		ids[candidate.CandidateID] = true
+	}
+	if !ids[articleID] || !ids[conceptID] || ids[weakID] || ids[unusedID] {
+		t.Fatalf("unexpected selected candidates: %#v", selected.Entities)
+	}
+}
+
 func TestNormalizeCandidatesDropsSelfReferenceCreatedByIdentityMerge(t *testing.T) {
 	shortID, fullID := uuid.New(), uuid.New()
 	value, _ := json.Marshal(map[string]uuid.UUID{"entity_candidate_id": fullID})

@@ -653,10 +653,13 @@ func oneOf(value string, candidates ...string) bool {
 
 // selectCandidatesForPlan prevents an extraction batch from turning every
 // bibliographic mention into an authoritative graph write. Actionable page
-// routes choose the graph seeds; only a valid Claim whose subject is selected
-// may pull in an additional value Entity dependency. The source profile is a
-// discovery aid, not write authority: otherwise incidental authors and cited
-// works become disconnected Entities even when they never received a route.
+// routes choose the graph seeds. A routed article may also retain explicitly
+// mentioned, evidence-backed candidates so the composed page can render entity
+// references for named concepts, works, products, organizations, software, and
+// places that are part of the article body. Valid Claims may then pull in their
+// dependent value Entity. The source profile is a discovery aid, not write
+// authority: otherwise incidental authors and cited works become disconnected
+// Entities even when the article body never mentions them.
 func selectCandidatesForPlan(candidates *Candidates, plan *ImportPlan) *Candidates {
 	if candidates == nil {
 		return nil
@@ -681,22 +684,33 @@ func selectCandidatesForPlan(candidates *Candidates, plan *ImportPlan) *Candidat
 				exact = append(exact, candidate.CandidateID)
 			}
 		}
+		exactMatched := false
 		if len(exact) == 1 {
 			selected[exact[0]] = true
+			exactMatched = true
+		} else if len(exact) > 1 {
 			continue
 		}
-		if len(exact) > 1 {
-			continue
-		}
-		wanted := map[string]bool{}
-		addPlanIdentityKeys(wanted, route.Title)
-		for _, candidate := range candidates.Entities {
-			for name := range entityCandidateNames(candidate) {
-				if wanted[name] {
-					selected[candidate.CandidateID] = true
-					break
+		if !exactMatched {
+			wanted := map[string]bool{}
+			addPlanIdentityKeys(wanted, route.Title)
+			for _, candidate := range candidates.Entities {
+				for name := range entityCandidateNames(candidate) {
+					if wanted[name] {
+						selected[candidate.CandidateID] = true
+						break
+					}
 				}
 			}
+		}
+		for _, candidate := range rankedEntityCandidates(candidates, 64) {
+			if len(selected) >= 32 {
+				break
+			}
+			if selected[candidate.CandidateID] || !routeMentionsEntityCandidate(route, candidate) {
+				continue
+			}
+			selected[candidate.CandidateID] = true
 		}
 	}
 	byID := make(map[uuid.UUID]EntityCandidate, len(candidates.Entities))
@@ -751,4 +765,35 @@ func addPlanIdentityKeys(destination map[string]bool, value string) {
 	if key := normalizedIdentityText(builder.String()); key != "" {
 		destination[key] = true
 	}
+}
+
+func routeMentionsEntityCandidate(route PageRoute, candidate EntityCandidate) bool {
+	if len(candidate.Evidence) == 0 {
+		return false
+	}
+	for name := range entityCandidateNames(candidate) {
+		if weakIdentityKey(name) {
+			continue
+		}
+		for _, block := range route.Blocks {
+			if planTextContainsIdentity(plannedBlockText(block), name) {
+				return true
+			}
+			for _, item := range block.Evidence {
+				if planTextContainsIdentity(item.Quotation, name) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func planTextContainsIdentity(value, key string) bool {
+	normalized := normalizedIdentityText(value)
+	return normalized != "" && strings.Contains(" "+normalized+" ", " "+key+" ")
+}
+
+func weakIdentityKey(value string) bool {
+	return len([]rune(strings.ReplaceAll(value, " ", ""))) < 3
 }

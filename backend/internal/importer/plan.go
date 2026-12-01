@@ -26,7 +26,7 @@ import (
 const (
 	ImportPlanSchemaURL           = "https://anby.wiki/schemas/import-plan/v1/plan.schema.json"
 	ImportPlanGenerationSchemaURL = "https://anby.wiki/schemas/import-plan-generation/v1/plan.schema.json"
-	ImportPlanPromptKey           = "source-import-plan-v12"
+	ImportPlanPromptKey           = "source-import-plan-v13"
 	planBatchConcurrency          = 3
 	planLeafValidationAttempts    = 3
 
@@ -336,6 +336,7 @@ func (p *PagePlanner) Plan(ctx context.Context, params PlanParams) (*PlanResult,
 	plan.Routes = mergePageRoutes(plan.Routes)
 	plan.Routes = normalizePlanLinks(plan.Routes)
 	plan.Routes = ensureRequestedPlanLinks(plan.Routes, candidatePages, params.Instructions)
+	plan.Routes = ensureMentionedPlanLinks(plan.Routes, candidatePages)
 	refineImportPlan(plan)
 	ensurePlanPreformattedBlocks(plan, params.Chunks, params.Instructions)
 	ensurePlanStructuredBlocks(plan, params.Chunks)
@@ -1454,6 +1455,102 @@ func ensureRequestedPlanLinks(
 		existing[pageID] = true
 	}
 	return routes
+}
+
+func ensureMentionedPlanLinks(routes []PageRoute, candidates []PageCandidate) []PageRoute {
+	if actionablePageRouteCount(routes) == 0 || len(candidates) == 0 || len(routes) >= 20 {
+		return routes
+	}
+	result := append([]PageRoute(nil), routes...)
+	linkIndexes := map[uuid.UUID]int{}
+	for index := range result {
+		if result[index].Action == RouteLink && result[index].PageID != nil {
+			linkIndexes[*result[index].PageID] = index
+		}
+	}
+	for _, route := range routes {
+		if route.Action != RouteCreate && route.Action != RouteUpdate {
+			continue
+		}
+		sourceKey := normalizedIdentityText(route.Title)
+		for _, candidate := range candidates {
+			if candidate.PageID == uuid.Nil ||
+				(route.PageID != nil && candidate.PageID == *route.PageID) {
+				continue
+			}
+			titleKey := normalizedIdentityText(candidate.Title)
+			if titleKey == "" || titleKey == sourceKey || weakIdentityKey(titleKey) {
+				continue
+			}
+			if linkMentionShadowedByLongerCandidate(route, titleKey, candidates) {
+				continue
+			}
+			evidence := routeLinkEvidence(route, titleKey)
+			if len(evidence) == 0 {
+				continue
+			}
+			if index, ok := linkIndexes[candidate.PageID]; ok {
+				result[index].RelatedTo = mergeRelatedTitles(result[index].RelatedTo, []string{route.Title})
+				result[index].Evidence = mergeCandidateEvidence(result[index].Evidence, evidence)
+				continue
+			}
+			if len(result) >= 20 {
+				return result
+			}
+			pageID := candidate.PageID
+			linkIndexes[pageID] = len(result)
+			result = append(result, PageRoute{
+				Action: RouteLink, Title: candidate.Title, PageID: &pageID,
+				Reason:     "The source explicitly mentions this existing page subject in related article content.",
+				Confidence: 0.75, RelatedTo: []string{route.Title}, Evidence: evidence,
+				Blocks: []PlannedBlock{},
+			})
+		}
+	}
+	return result
+}
+
+func routeLinkEvidence(route PageRoute, titleKey string) []CandidateEvidence {
+	result := make([]CandidateEvidence, 0, 2)
+	for _, block := range route.Blocks {
+		for _, item := range block.Evidence {
+			if !planTextContainsIdentity(item.Quotation, titleKey) {
+				continue
+			}
+			result = mergeCandidateEvidence(result, []CandidateEvidence{item})
+			if len(result) == 2 {
+				return result
+			}
+		}
+	}
+	return result
+}
+
+func linkMentionShadowedByLongerCandidate(route PageRoute, titleKey string, candidates []PageCandidate) bool {
+	titleWords := strings.Fields(titleKey)
+	if len(titleWords) == 0 {
+		return false
+	}
+	for _, other := range candidates {
+		otherKey := normalizedIdentityText(other.Title)
+		otherWords := strings.Fields(otherKey)
+		if len(otherWords) <= len(titleWords) || !planWordsContainSequence(otherWords, titleWords) {
+			continue
+		}
+		if len(routeLinkEvidence(route, otherKey)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func planWordsContainSequence(value, wanted []string) bool {
+	for index := 0; index+len(wanted) <= len(value); index++ {
+		if planWordsMatchAt(value, wanted, index) {
+			return true
+		}
+	}
+	return false
 }
 
 func explicitlyRequestedLinkTitle(

@@ -22,7 +22,7 @@ import (
 
 const (
 	ExtractionSchemaURL = "https://anby.wiki/schemas/extraction/v1/candidates.schema.json"
-	ExtractionPromptKey = "source-extraction-v9"
+	ExtractionPromptKey = "source-extraction-v10"
 )
 
 //go:embed schema/candidates.schema.json

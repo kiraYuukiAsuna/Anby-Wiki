@@ -1315,6 +1315,32 @@ func TestEnsureRequestedPlanLinksRecoversGroundedExistingPages(t *testing.T) {
 	}
 }
 
+func TestEnsureMentionedPlanLinksAddsGroundedCandidateLinks(t *testing.T) {
+	jsonID, pointerID, unrelatedID := uuid.New(), uuid.New(), uuid.New()
+	evidenceItem := CandidateEvidence{
+		ChunkID:   uuid.New(),
+		Quotation: "JSON Pointer paths identify changed values.",
+		CharStart: 0, CharEnd: 59,
+	}
+	routes := ensureMentionedPlanLinks([]PageRoute{{
+		Action: RouteCreate, Title: "JSON Patch", Reason: "new subject", Confidence: 0.9,
+		Blocks: []PlannedBlock{{
+			Type: string(ast.BlockParagraph), Mode: BlockAppend,
+			Text: "JSON Patch uses JSON Pointer paths.", Evidence: []CandidateEvidence{evidenceItem},
+		}},
+	}}, []PageCandidate{
+		{PageID: jsonID, Title: "JSON"},
+		{PageID: pointerID, Title: "JSON Pointer"},
+		{PageID: unrelatedID, Title: "HTTP PATCH"},
+	})
+	routes = normalizePlanLinks(routes)
+	if len(routes) != 2 || routes[1].PageID == nil || *routes[1].PageID != pointerID ||
+		len(routes[1].RelatedTo) != 1 || routes[1].RelatedTo[0] != "JSON Patch" ||
+		len(routes[1].Evidence) != 1 {
+		t.Fatalf("unexpected mentioned links: %#v", routes)
+	}
+}
+
 func TestValidateImportPlanAcceptsGroundedExplicitLink(t *testing.T) {
 	sourceVersionID, chunkID, targetPageID := uuid.New(), uuid.New(), uuid.New()
 	text := "Alpha is related to Gamma."

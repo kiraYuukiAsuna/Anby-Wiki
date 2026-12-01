@@ -59,26 +59,26 @@ HTTP 产品入口同时支持受控公网 URL 与 multipart 文件上传，覆�
 
 DeepSeek 的 JSON Object 模式仅保证语法合法，因此 Semantic Kernel 会使用与 Gateway 相同的权威 JSON Schema 预校验并纠正非法输出；OpenAI-compatible 供应商则可使用原生 strict JSON Schema。抽取过程固定 `temperature=0`，DeepSeek 同时关闭 thinking，防止推理文本污染 JSON。
 
-`source-extraction-v9` Prompt 注入当前固定的 Entity type / Claim property 词表，明确要求模型分配临时 `candidate_id`、使用 `entity_candidate_id` 引用同批实体值、禁止猜测持久化 Entity ID，并对实体关系施加严格的 subject/value 类型与方向约束：作品与 RFC 可使用 `issued_by`、`document_identifier`、`document_category`、`document_status`、`updates` 与 `obsoletes`，不再把发布组织错压成 `part_of`。参考文献、致谢、样板及联系信息中的孤立名称不会仅因出现就被抽作候选。
+`source-extraction-v10` Prompt 注入当前固定的 Entity type / Claim property 词表，明确要求模型分配临时 `candidate_id`、使用 `entity_candidate_id` 引用同批实体值、禁止猜测持久化 Entity ID，并对实体关系施加严格的 subject/value 类型与方向约束：作品与 RFC 可使用 `issued_by`、`document_identifier`、`document_category`、`document_status`、`updates` 与 `obsoletes`，不再把发布组织错压成 `part_of`。抽取策略通用于规格、手册、设计文档、数据集和运维记录：除主主题外，正文中被至少一句或一行表格实质描述的命名概念、标准、软件、产品、组织、事件、地点或作品也可作为可复用 Entity 候选；参考文献、致谢、样板及联系信息中的孤立名称不会仅因出现就被抽作候选。
 
 跨批合并会归并缩写/全名及 label/alias 命中的同一 Entity，并确定性剔除方向错误、类型不符或主体指向自身值的自引用 Claim；相同规则在逐字证据核验、稳定 ID 分类与 Knowledge 写入边界多层兜底，复用旧 Extraction 时同样重跑。`instance_of` 仅保留引文中明确表达分类关系、且分类短语直接连接候选主体与值标签的条目，避免将「基于 JavaScript 语法」误抽为 `JSON instance_of JavaScript`。同一主体的单值属性若在单批中出现多个取值，分类器按「支持现有事实 > 置信度 > 证据覆盖 > 稳定 ID」保留唯一胜出项；Composer、Apply 前置校验与 Knowledge 写入约束继续兜底拦截不可应用的 Proposal。
 
 证据核验与容错规则如下：
 
-- 允许事实候选为空：来源仍可进入 `source-import-plan-v12`，由不受固定 Entity/Claim 词表约束的页面规划环节评估百科价值。
+- 允许事实候选为空：来源仍可进入 `source-import-plan-v13`，由不受固定 Entity/Claim 词表约束的页面规划环节评估百科价值。
 - 模型给出的引文必须在原文中逐字存在；服务端重新推导 rune 范围以修正模型常见的 Unicode/字节计数偏差。若引文在文本中多次出现，选取距离模型提示位置最近的精确匹配，仅在最近距离并列时拒绝；模糊匹配、翻译或改写均不能作为证据。
 - 当模型复制了正确的逐字引文但写错 Chunk UUID 时，仅当该引文能唯一定位到同一 `SourceVersion` 的某个 Chunk 时，领域层才自动纠正引用；其余无法核验的证据与候选直接丢弃，并按保留比例下调质量分，不再让单条坏证据拖垮整批有效候选（若完全没有可核验证据则严格失败）。
 - 模型回显错误的 `SourceVersion` 时按请求权威 ID 纠正；重复的临时候选 ID、悬空或歧义 Claim 引用以及非法有效期仅淘汰受影响的 Claim，不影响同批其余可核验候选。
 - 若淘汰比例导致整体质量分跌破阈值，仅在同时满足「整体分不低于半门槛、保留候选平均置信度达到完整门槛、且每个候选均具已核验证据」时允许继续；疑似提示注入仍须先经过前述拒绝或人工复核流程。
 - 来源标题与上传文件名仅作主体发现上下文，不可单独充当证据；需求、规格与技术报告中的候选仍须由 Chunk 内逐字引文支撑。
 
-页面规划完成后，仅与 `create`/`update` 路由标题直接匹配的 Entity 才进入实体匹配（来源主题概况只辅助发现与写作，不授权图谱写入）；有效 Claim 可沿已选主体顺带引入其依赖的 Entity 值，参考文献中的其余候选留在不可变抽取记录里，不会无差别转为 Proposal 写入。匹配完成后，服务端固化在 Extraction 中的 Entity `candidate_id` 直接作为新实体的最终预分配 UUID。一次 `ImportJob` 仅合成一个复合 Proposal：所有 `create_entity` Operation 排在 Claim Operation 之前，Claim 的主体与实体值在 Compose 时解析为既有或预分配的稳定 UUID。整组 Operation 在单个治理事务中冻结，审核通过后经由同一 ChangeBatch 原子应用；任一 Entity、Claim、Citation 绑定、Audit 或 Outbox 失败均整体回滚，杜绝部分落盘的中间态。使用未登记属性或值类型不匹配的单个 Claim 会被局部淘汰，不影响同批其余有效数据。新实体 canonical key 采用 `type_key:label`，防止不同类型的同名实体在整批应用时冲突。
+页面规划完成后，与 `create`/`update` 路由标题直接匹配的 Entity 会进入实体匹配；路由正文或证据中明确提及且自身具备证据的候选 Entity 也会被保留，用于正文 `entity_reference` 与后续 Claim 依赖。有效 Claim 可沿已选主体顺带引入其依赖的 Entity 值，参考文献中的其余候选留在不可变抽取记录里，不会无差别转为 Proposal 写入。匹配完成后，服务端固化在 Extraction 中的 Entity `candidate_id` 直接作为新实体的最终预分配 UUID。一次 `ImportJob` 仅合成一个复合 Proposal：所有 `create_entity` Operation 排在 Claim Operation 之前，Claim 的主体与实体值在 Compose 时解析为既有或预分配的稳定 UUID。整组 Operation 在单个治理事务中冻结，审核通过后经由同一 ChangeBatch 原子应用；任一 Entity、Claim、Citation 绑定、Audit 或 Outbox 失败均整体回滚，杜绝部分落盘的中间态。使用未登记属性或值类型不匹配的单个 Claim 会被局部淘汰，不影响同批其余有效数据。新实体 canonical key 采用 `type_key:label`，防止不同类型的同名实体在整批应用时冲突。
 
 身份归一化仅折叠大小写与空白，保留 `C++`、`C#` 等有语义符号。人员缩写仅在全量候选集中能唯一对应全名时合并，否则保持独立候选交由人工决断。Match 阶段持久化候选列表、备选项、匹配分数、跳过 Claim 原因与已做决定，任务详情支持明确选择已有 Entity、新建 Entity 或忽略，绝不在无法唯一匹配时静默制造重复实体。Claim 去重遍历同一主体与属性下的完整现有集合，仅当值与有效期完全一致时判定重复，避免多值属性因首条值不同而被误判冲突。
 
 ### 页面规划、保真审计与 Proposal 合成
 
-`source-import-plan-v12` 在事实抽取之后负责来源理解与页面路由。它首先按标题、来源名与 Entity/alias 召回已有页面及可替换 Block，允许单份来源同时规划多个 `create`、`update`、`link` 与 `ignore` 路由。`link.related_to` 显式指向同批 `create`/`update` 页面并附带原文证据，后续编译为稳定的 `page_reference` 并由投影生成反链。每个新增或改写 Block 均须绑定可逐字核验的 SourceChunk `evidence`；`update`/`replace` 仅能引用服务端提供的 Page/Block ID。模型只需输出页面语义、正文与 `chunk_id + quotation`，其余机械字段（SourceVersion、字符范围、页码、空集合、Block 模式与质量分）均由服务端补齐。遇到输出超长、结构非法或局部证据失败时，系统按临时模型窗口自适应二分；若窗口仍存语义错误，则携带校验反馈最多重试 3 次。候选页面按相关性裁剪而非字母序截断，显式目标与精确标题命中优先，同名碰撞时补回已有正文参与去重。
+`source-import-plan-v13` 在事实抽取之后负责来源理解与页面路由。它首先按标题、来源名与 Entity/alias 召回已有页面及可替换 Block，允许单份来源同时规划多个 `create`、`update`、`link` 与 `ignore` 路由。模型需要在来源明确提及候选页主题或同批多页面存在明确关系时生成 `link`；服务端还会从已采纳正文证据中确定性补齐命中的候选页链接。`link.related_to` 显式指向同批 `create`/`update` 页面并附带原文证据，后续编译为稳定的 `page_reference` 并由投影生成反链。每个新增或改写 Block 均须绑定可逐字核验的 SourceChunk `evidence`；`update`/`replace` 仅能引用服务端提供的 Page/Block ID。模型只需输出页面语义、正文与 `chunk_id + quotation`，其余机械字段（SourceVersion、字符范围、页码、空集合、Block 模式与质量分）均由服务端补齐。遇到输出超长、结构非法或局部证据失败时，系统按临时模型窗口自适应二分；若窗口仍存语义错误，则携带校验反馈最多重试 3 次。候选页面按相关性裁剪而非字母序截断，显式目标与精确标题命中优先，同名碰撞时补回已有正文参与去重。
 
 针对 RFC 等硬换行文本，仅允许将字母、标点与大小写完全一致的纯空白差异回填为不可变 Chunk 中的原始逐字引文。多个独立窗口并行规划后，直接经过确定性的路由/段落合并、空路由与薄 `create` 路由剔除、无内容标题清理以及仓库导航/非正文区段过滤，不再借助一次大输出 LLM 调用重写全盘计划，避免把可选的「收敛」步骤变成新的单点故障。页面计划支持标题、段落、无序/有序列表、引用、Todo、Toggle、Callout、表格、程序代码、块级公式与预格式内容，所有嵌套块由服务端分配稳定 Block ID。固定宽度流程图、ASCII 图、协议布局与多行公式文本使用 `preformatted` 块逐字保留，`code` 块专用于程序代码。单一 `create`/`update` 路由下，服务端还会从 SourceChunk 确定性提取布局片段并补齐模型遗漏；程序代码与预格式文本均须精确匹配一条 `evidence` 引文，最终固定宽度覆盖率直接影响 fidelity，防止遗漏布局内容的计划凭模型自报分蒙混过关。仅在文档头、署名、联系方式或元数据中出现的作者、编辑、贡献者、出版者或发布机构不会生成独立页面，只有来源包含独立的人物或机构正文时才保留对应路由。Composer 通过 Citation 领域服务按稳定 ID 去重，同一段不可变证据在重试、多窗口或多路由间只会生成一条 Citation 记录。
 

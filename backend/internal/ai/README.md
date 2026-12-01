@@ -6,8 +6,8 @@
 
 Worker 首次启用来源导入时，会幂等登记当前 Prompt 与版本规则：
 
-- **事实抽取（`source-extraction-v8`）**：明确区分临时候选 UUID 与持久化 Entity ID，提供运行时支持的 Entity type / Claim property 词表与关系方向约束；作品/RFC 属性具备独立语义，禁止用 `part_of` 替代发布组织，也禁止任何 Entity 关系指向自身；`instance_of` 仅允许存在明确分类措辞的单值候选，禁止退化为通用关联，同时支持 `text` / `table` / `chart` / `figure` / `page` 类型 Chunk。Extraction 输出 Schema 直接复用 `importer` 内嵌的权威副本。
-- **页面规划与保真审计（`source-import-plan-v10` / `source-import-plan-fidelity-v6`）**：多窗口规划结果由服务端确定性合并，再由保真审计对照原始 Chunk 执行证据化遗漏检查与章节级修复。规划契约允许使用 `code` 逐字保留固定宽度图与协议布局；单路由计划还会由服务端确定性补齐模型遗漏，并将布局逐字覆盖率纳入最终 fidelity。规划阶段采用仅含语义内容与 `chunk_id + quotation` 的轻量 Schema，完整 ImportPlan v1 由服务端补全；保真审计采用仅允许既有 `route_index` 与精确 evidence 的独立内部 Schema，最终质量分由服务端计算而非采信模型自评。保真 v6 明确禁止翻译 evidence 引文，并在三次语义纠正耗尽后隔离无法核验的可选修复、同步撤销对应覆盖率增益。
+- **事实抽取（`source-extraction-v10`）**：明确区分临时候选 UUID 与持久化 Entity ID，提供运行时支持的 Entity type / Claim property 词表与关系方向约束；作品/RFC 属性具备独立语义，禁止用 `part_of` 替代发布组织，也禁止任何 Entity 关系指向自身；`instance_of` 仅允许存在明确分类措辞的单值候选，禁止退化为通用关联，同时支持 `text` / `table` / `chart` / `figure` / `page` 类型 Chunk。抽取会保留正文中被实质描述的命名概念、标准、软件、产品、组织、事件、地点或作品，供后续正文实体引用使用；Extraction 输出 Schema 直接复用 `importer` 内嵌的权威副本。
+- **页面规划与保真审计（`source-import-plan-v13` / `source-import-plan-fidelity-v6`）**：多窗口规划结果由服务端确定性合并，再由保真审计对照原始 Chunk 执行证据化遗漏检查与章节级修复。规划契约允许使用 `code` 逐字保留固定宽度图与协议布局；单路由计划还会由服务端确定性补齐模型遗漏，并将布局逐字覆盖率纳入最终 fidelity。规划阶段采用仅含语义内容与 `chunk_id + quotation` 的轻量 Schema，完整 ImportPlan v1 由服务端补全；保真审计采用仅允许既有 `route_index` 与精确 evidence 的独立内部 Schema，最终质量分由服务端计算而非采信模型自评。规划与服务端补齐都会从有证据的正文提及中生成内部页面链接，保真 v6 明确禁止翻译 evidence 引文，并在三次语义纠正耗尽后隔离无法核验的可选修复、同步撤销对应覆盖率增益。
 - **多模态文档解析（`document-page-layout-v2` / `document-region-analysis-v2`）**：PDF 与 PNG/JPEG 通过同一 Gateway 发送布局图与区域裁图，共用 Prompt Registry、结构化 Schema 双重校验、重试与用量审计。两阶段的实际 Prompt 版本均参与解析身份计算，模型不生成页码、区域坐标、阅读序号或持久 ID。旧版 `document-page-analysis-v1` Schema 仅保留用于模型连接探针，Worker 不再调用整页转写 Prompt。
 - **全局约束与版本演进**：抽取与规划均将用户指定范围与块数上限视为跨窗口全局约束，要求每条正文陈述由引文直接支撑，导航标签、标题、孤立代码或示例值不能支撑宽泛说明。Prompt 升级一律使用新 key，避免覆盖或静默改写运维已激活的旧 Prompt。
 
