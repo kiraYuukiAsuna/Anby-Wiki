@@ -13,10 +13,9 @@ import { AuthShell } from "@/components/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { authApi } from "@/lib/api";
+import { authApi, readApiError } from "@/lib/api";
 import { AUTH_SESSION_KEY, useSession } from "@/lib/auth";
 import { persistSelectedWikiID } from "@/lib/wiki-context";
-import { securityErrorMessage } from "@/lib/account-security";
 
 const loginSchema = z.object({
   identifier: z.string().trim().min(1, "请输入用户名或邮箱").max(254),
@@ -81,7 +80,7 @@ export function LoginForm() {
       if (error instanceof ResponseError && error.response.status === 401) {
         toast.error("用户名、邮箱或密码错误");
       } else if (challenge) {
-        toast.error(await securityErrorMessage(error));
+        toast.error(await readApiError(error, "操作失败，请稍后重试"));
       } else {
         toast.error("登录失败，请稍后重试");
       }

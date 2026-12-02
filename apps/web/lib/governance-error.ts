@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ResponseError } from "../../../contracts/generated/typescript";
+import { readApiErrorBody } from "@/lib/api";
 
 const apiErrorSchema = z.object({
   code: z.string(),
@@ -21,17 +22,13 @@ export async function readGovernanceError(
   error: unknown,
 ): Promise<GovernanceErrorDetail | null> {
   if (!(error instanceof ResponseError)) return null;
-  try {
-    const parsed = apiErrorSchema.safeParse(await error.response.clone().json());
-    if (parsed.success) {
-      return {
-        status: error.response.status,
-        code: parsed.data.code,
-        message: humanizeDomainMessage(parsed.data.message),
-      };
-    }
-  } catch {
-    // Status-only fallback below also covers empty or non-JSON proxy errors.
+  const parsed = apiErrorSchema.safeParse(await readApiErrorBody(error));
+  if (parsed.success) {
+    return {
+      status: error.response.status,
+      code: parsed.data.code,
+      message: humanizeDomainMessage(parsed.data.message),
+    };
   }
   return { status: error.response.status, code: null, message: null };
 }

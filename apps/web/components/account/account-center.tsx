@@ -182,7 +182,7 @@ export function AccountCenter() {
       />
       <AccountSecurityPanel />
       <div id="document-understanding-model">
-        <AIConfigWorkspace mode="account" />
+        <AIConfigWorkspace />
       </div>
     </div>
   );

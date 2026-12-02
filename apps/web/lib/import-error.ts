@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ResponseError } from "../../../contracts/generated/typescript";
+import { readApiErrorBody } from "@/lib/api";
 
 const apiErrorSchema = z.object({
   code: z.string(),
@@ -10,14 +11,10 @@ const apiErrorSchema = z.object({
 
 export async function importRequestError(error: unknown, fallback: string): Promise<string> {
   if (!(error instanceof ResponseError)) return fallback;
-  try {
-    const parsed = apiErrorSchema.safeParse(await error.response.clone().json());
-    if (parsed.success) {
-      const message = parsed.data.message.replace(/^(importer|evidence):\s*/u, "").trim();
-      return parsed.data.request_id ? `${message}（请求 ID：${parsed.data.request_id}）` : message;
-    }
-  } catch {
-    // Empty and non-JSON proxy errors still have a useful HTTP status.
+  const parsed = apiErrorSchema.safeParse(await readApiErrorBody(error));
+  if (parsed.success) {
+    const message = parsed.data.message.replace(/^(importer|evidence):\s*/u, "").trim();
+    return parsed.data.request_id ? `${message}（请求 ID：${parsed.data.request_id}）` : message;
   }
   if (error.response.status === 413) return "来源文件超过上传大小上限，请拆分后重试。";
   if (error.response.status === 429) return "上传请求过多，请稍后重试。";

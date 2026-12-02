@@ -28,7 +28,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { pagesApi, readingApi, sourcesApi } from "@/lib/api";
+import { pagesApi, readApiError, readApiErrorBody, readingApi, sourcesApi } from "@/lib/api";
 import { parseDocument, type Document } from "@/lib/ast/schema";
 import { isUnauthorized, LOGIN_PATH, useSession } from "@/lib/auth";
 import type { EditorCursor } from "@/lib/collaboration/presence";
@@ -66,16 +66,6 @@ export interface EditorSessionViewProps {
   baseRevisionId: string | null;
   /** 服务端当前内容；未发布过为空文档。 */
   initialAst: Document;
-}
-
-/** 从 ResponseError 中尽力读取契约 Error.code。 */
-async function readErrorCode(error: ResponseError): Promise<string | null> {
-  try {
-    const body = (await error.response.json()) as { code?: string };
-    return body.code ?? null;
-  } catch {
-    return null;
-  }
 }
 
 export function EditorSessionView(props: EditorSessionViewProps) {
@@ -301,7 +291,7 @@ function EditorSessionContent({
         return;
       }
       if (error instanceof ResponseError && error.response.status === 409) {
-        const code = await readErrorCode(error);
+        const code = (await readApiErrorBody(error))?.code ?? null;
         if (code === "conflict" && collaborationRef.current) {
           collaborationRef.current.refresh();
           toast.warning("协作内容已在其他客户端更新", {
@@ -343,9 +333,12 @@ function EditorSessionContent({
         }
       }
       if (error instanceof ResponseError) {
-        toast.error(`发布失败（HTTP ${error.response.status}）`, {
-          description: "编辑内容已保留，可重试。",
-        });
+        toast.error(
+          await readApiError(error, `发布失败（HTTP ${error.response.status}）`),
+          {
+            description: "编辑内容已保留，可重试。",
+          },
+        );
       } else {
         toast.error("网络错误，发布未完成", {
           description: "编辑内容已保留，请检查网络后重试。",

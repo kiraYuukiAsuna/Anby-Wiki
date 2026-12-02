@@ -46,6 +46,28 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
+  async redirects() {
+    return [
+      { source: "/datasets", destination: "/explore", permanent: false },
+      { source: "/datasets/:id", destination: "/explore", permanent: false },
+      {
+        source: "/datasets/views/:id",
+        destination: "/explore",
+        permanent: false,
+      },
+      { source: "/forms/:id", destination: "/explore", permanent: false },
+      {
+        source: "/admin/users",
+        destination: "/admin/members",
+        permanent: false,
+      },
+      {
+        source: "/admin/ai",
+        destination: "/account#document-understanding-model",
+        permanent: false,
+      },
+    ];
+  },
   async rewrites() {
     // Next.js 会在构建期把外部 rewrite 写入 routes-manifest。生产宿主机
     // Nginx 会绕过该路径直连 API；开发环境与无此网关的部署仍依赖它。

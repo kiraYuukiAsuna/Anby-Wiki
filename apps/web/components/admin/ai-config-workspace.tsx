@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { accountApi, adminApi } from "@/lib/api";
+import { accountApi, readApiError, readApiErrorBody } from "@/lib/api";
 import { isUnauthorized, LOGIN_PATH, useSession } from "@/lib/auth";
 
 const configSchema = z
@@ -54,31 +54,6 @@ const configSchema = z
       });
     }
   });
-
-const aiConfigTestErrorSchema = z.object({
-  message: z.string().min(1),
-  details: z.object({
-    reason: z.string(),
-  }).optional(),
-});
-
-async function readAIConfigTestError(error: unknown) {
-  if (!(error instanceof ResponseError)) return null;
-  try {
-    const parsed = aiConfigTestErrorSchema.safeParse(
-      await error.response.clone().json(),
-    );
-    return parsed.success
-      ? {
-        status: error.response.status,
-        message: parsed.data.message,
-        reason: parsed.data.details?.reason,
-      }
-      : { status: error.response.status, message: null, reason: null };
-  } catch {
-    return { status: error.response.status, message: null, reason: null };
-  }
-}
 
 function ConfigForm({
   config,
@@ -171,17 +146,22 @@ function ConfigForm({
         description: `${result.provider} · ${result.model} · ${result.latencyMs} ms`,
       });
     } catch (error) {
-      const detail = await readAIConfigTestError(error);
-      if (detail?.status === 409) {
+      if (error instanceof ResponseError && error.response.status === 409) {
         toast.error("请先保存并启用 AI 配置");
-      } else if (detail?.status === 504) {
+      } else if (error instanceof ResponseError && error.response.status === 504) {
         toast.error("模型配置测试超时", {
           description: "请检查供应商地址、模型 ID、超时设置和上游状态。",
         });
       } else {
-        toast.error(detail?.message ?? "模型配置测试失败", {
-          description: detail?.reason
-            ? `诊断代码：${detail.reason}`
+        const [message, body] = await Promise.all([
+          readApiError(error, "模型配置测试失败"),
+          readApiErrorBody(error),
+        ]);
+        const reason =
+          typeof body?.details?.reason === "string" ? body.details.reason : null;
+        toast.error(message, {
+          description: reason
+            ? `诊断代码：${reason}`
             : "请重新填写密钥后保存。",
         });
       }
@@ -363,20 +343,14 @@ function ConfigForm({
   );
 }
 
-export function AIConfigWorkspace({
-  mode = "admin",
-}: {
-  mode?: "admin" | "account";
-}) {
+export function AIConfigWorkspace() {
   const session = useSession();
-  const personal = mode === "account";
   const actorId = session.session?.actorId;
-  const wikiId = personal ? null : session.session?.wikiId;
   const config = useSWR(
     session.isAuthenticated && actorId
-      ? [`${mode}:ai-config`, actorId, wikiId]
+      ? ["account:ai-config", actorId, null]
       : null,
-    () => personal ? accountApi().getAccountAIConfig() : adminApi().getAIConfig(),
+    () => accountApi().getAccountAIConfig(),
     {
       revalidateOnFocus: false,
       shouldRetryOnError: (error) => !isUnauthorized(error),
@@ -424,29 +398,17 @@ export function AIConfigWorkspace({
 
   return (
     <ConfigForm
-      key={`${actorId}:${wikiId}:${config.data.updatedAt?.toISOString() ?? "default"}:${config.data.apiKeyConfigured}`}
+      key={`${actorId}:${config.data.updatedAt?.toISOString() ?? "default"}:${config.data.apiKeyConfigured}`}
       config={config.data}
-      scopeDescription={
-        personal
-          ? "适用于我的 Wiki"
-          : "适用于当前 Wiki"
-      }
+      scopeDescription="适用于我的 Wiki"
       onSave={(request) =>
-        personal
-          ? accountApi().updateAccountAIConfig({ updateAIConfigRequest: request })
-          : adminApi().updateAIConfig({ updateAIConfigRequest: request })
+        accountApi().updateAccountAIConfig({ updateAIConfigRequest: request })
       }
-      onTest={() =>
-        personal ? accountApi().testAccountAIConfig() : adminApi().testAIConfig()
-      }
+      onTest={() => accountApi().testAccountAIConfig()}
       onSaved={async (value) => {
         await config.mutate(value, { revalidate: false });
       }}
-      forbiddenMessage={
-        personal
-          ? "当前账号不能修改模型配置"
-          : "只有管理员可以修改 AI 配置"
-      }
+      forbiddenMessage="当前账号不能修改模型配置"
     />
   );
 }

@@ -10,9 +10,9 @@ import { AuthShell } from "@/components/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { authApi } from "@/lib/api";
+import { authApi, readApiError } from "@/lib/api";
 import { AUTH_SESSION_KEY } from "@/lib/auth";
-import { newPasswordSchema, securityErrorMessage } from "@/lib/account-security";
+import { newPasswordSchema } from "@/lib/account-security";
 
 export function RecoveryForm({ mode }: { mode: "forgot" | "reset" | "verify" }) {
   const { mutate } = useSWRConfig();
@@ -73,7 +73,7 @@ export function RecoveryForm({ mode }: { mode: "forgot" | "reset" | "verify" }) 
       }
       setCompleted(true);
       setToken("");
-    } catch (error) { toast.error(await securityErrorMessage(error)); }
+    } catch (error) { toast.error(await readApiError(error, "操作失败，请稍后重试")); }
     finally { setBusy(false); }
   };
 

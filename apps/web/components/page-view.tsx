@@ -65,10 +65,15 @@ export async function PageView({ data, language }: { data: PageWithContent; lang
   // 生成客户端把 nullable content 标为非空类型，运行时仍可能为 null（未发布）。
   const content = data.content ?? null;
   const sectioned = content?.deliveryMode === "sections";
-  const document =
-    content && !sectioned && content.astJson
-      ? parseDocument(content.astJson)
-      : null;
+  let parsedDocument: ReturnType<typeof parseDocument> | null | undefined;
+  const getDocument = () => {
+    if (parsedDocument !== undefined) return parsedDocument;
+    parsedDocument =
+      content && !sectioned && content.astJson
+        ? parseDocument(content.astJson)
+        : null;
+    return parsedDocument;
+  };
   const redirect = data.redirect ?? null;
   const redirectSourceId = redirect?.fromPageId ?? page.id;
   const redirectSourceTitle = redirect?.fromTitle ?? page.displayTitle;
@@ -105,11 +110,14 @@ export async function PageView({ data, language }: { data: PageWithContent; lang
     text: item.title,
     positionKey: item.positionKey,
   }));
-  const toc = projectedToc.length > 0
-    ? projectedToc
-    : document
-      ? extractToc(document)
-      : [];
+  const toc = terminalRedirect
+    ? []
+    : projectedToc.length > 0
+      ? projectedToc
+      : (() => {
+          const doc = getDocument();
+          return doc ? extractToc(doc) : [];
+        })();
   const contentRevisionId = content?.revision.id;
   const rawReferences = fulfilled<PageReferenceList>(referencesResult);
   const references =
@@ -162,6 +170,12 @@ export async function PageView({ data, language }: { data: PageWithContent; lang
       positionKey: String(nextTopLevelNumber),
     });
   }
+
+  const renderServerHtml = Boolean(
+    !terminalRedirect && !sectioned && content?.astJson && content.html,
+  );
+  const fallbackDocument =
+    !terminalRedirect && !sectioned && !renderServerHtml ? getDocument() : null;
 
   return (
     <div className="mx-auto flex w-full max-w-5xl gap-8 px-4 py-8">
@@ -294,13 +308,13 @@ export async function PageView({ data, language }: { data: PageWithContent; lang
               revisionId={content.revision.id}
               initialBlockId={sectionTarget}
             />
-          ) : document && content?.html && !terminalRedirect ? (
+          ) : renderServerHtml && content?.html ? (
             <ServerRenderedDocument
               html={content.html}
               rendererVersion={content.rendererVersion}
             />
-          ) : document && !terminalRedirect ? (
-            <AstDocument document={document} />
+          ) : fallbackDocument ? (
+            <AstDocument document={fallbackDocument} />
           ) : !terminalRedirect ? (
             <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
               本页面已创建，但尚未发布任何内容。

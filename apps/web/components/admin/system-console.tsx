@@ -11,9 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { adminApi } from "@/lib/api";
+import { adminApi, readApiError } from "@/lib/api";
 import { AUTH_SESSION_KEY, useSession } from "@/lib/auth";
-import { SECURITY_ACTION_LABELS, securityErrorMessage } from "@/lib/account-security";
+import { SECURITY_ACTION_LABELS } from "@/lib/account-security";
 import { workspaceAccessNotice } from "@/lib/workspace-access";
 
 const mailSchema = z.object({
@@ -60,7 +60,7 @@ function MailSettings({ configuration, mfaEnabled, onSaved }: {
       setCode("");
       await onSaved(value);
       toast.success("邮件配置已保存");
-    } catch (error) { toast.error(await securityErrorMessage(error)); }
+    } catch (error) { toast.error(await readApiError(error, "操作失败，请稍后重试")); }
     finally { setBusy(false); }
   };
 
@@ -73,7 +73,7 @@ function MailSettings({ configuration, mfaEnabled, onSaved }: {
     try {
       await adminApi().testSystemMail({ testSystemMailRequest: { email: parsed.data } });
       toast.success("测试邮件已发送，请检查收件箱");
-    } catch (error) { toast.error(await securityErrorMessage(error)); }
+    } catch (error) { toast.error(await readApiError(error, "操作失败，请稍后重试")); }
     finally { setBusy(false); }
   };
 
@@ -129,7 +129,7 @@ function RuntimeSettings({ settings, mfaEnabled, onSaved }: {
       setCode("");
       await onSaved(value);
       toast.success("运行设置已保存");
-    } catch (error) { toast.error(await securityErrorMessage(error)); }
+    } catch (error) { toast.error(await readApiError(error, "操作失败，请稍后重试")); }
     finally { setBusy(false); }
   };
 
@@ -201,7 +201,7 @@ export function SystemConsole() {
       await mutate(AUTH_SESSION_KEY);
       if (!revokingSelf) await accounts.mutate();
       toast.success("系统管理员权限已更新");
-    } catch (error) { toast.error(await securityErrorMessage(error)); }
+    } catch (error) { toast.error(await readApiError(error, "操作失败，请稍后重试")); }
     finally { setBusy(false); }
   };
 

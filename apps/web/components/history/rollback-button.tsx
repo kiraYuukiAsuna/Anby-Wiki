@@ -24,20 +24,10 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { historyApi } from "@/lib/api";
+import { historyApi, readApiError, readApiErrorBody } from "@/lib/api";
 import { isUnauthorized, LOGIN_PATH } from "@/lib/auth";
 
 import { formatDateTime, revisionLabel } from "./utils";
-
-/** 从 ResponseError 中尽力读取契约 Error.code（与 editor-session-view 同款兜底）。 */
-async function readErrorCode(error: ResponseError): Promise<string | null> {
-  try {
-    const body = (await error.response.json()) as { code?: string };
-    return body.code ?? null;
-  } catch {
-    return null;
-  }
-}
 
 export function RollbackButton({
   pageId,
@@ -76,7 +66,7 @@ export function RollbackButton({
         toast.error("请先登录后再回滚");
         router.push(LOGIN_PATH);
       } else if (error instanceof ResponseError && error.response.status === 409) {
-        const code = await readErrorCode(error);
+        const code = (await readApiErrorBody(error))?.code ?? null;
         if (code === "stale_revision") {
           // 回滚与并发发布交错（行锁串行化后基线过期）：提示刷新重试。
           toast.warning("页面在你操作期间已有新版本", {
@@ -87,9 +77,12 @@ export function RollbackButton({
         }
       }
       if (error instanceof ResponseError) {
-        toast.error(`回滚失败（HTTP ${error.response.status}）`, {
-          description: "页面内容未受影响，可重试。",
-        });
+        toast.error(
+          await readApiError(error, `回滚失败（HTTP ${error.response.status}）`),
+          {
+            description: "页面内容未受影响，可重试。",
+          },
+        );
       } else {
         toast.error("网络错误，回滚未完成", {
           description: "页面内容未受影响，请检查网络后重试。",

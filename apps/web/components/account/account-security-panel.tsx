@@ -16,9 +16,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { accountApi } from "@/lib/api";
+import { accountApi, readApiError } from "@/lib/api";
 import { AUTH_SESSION_KEY, isUnauthorized, useSession } from "@/lib/auth";
-import { newPasswordSchema, SECURITY_ACTION_LABELS, securityErrorMessage } from "@/lib/account-security";
+import { newPasswordSchema, SECURITY_ACTION_LABELS } from "@/lib/account-security";
 
 export function AccountSecurityPanel() {
   const { session } = useSession();
@@ -60,7 +60,7 @@ export function AccountSecurityPanel() {
       toast.success(input.action === Action.VerifyEmail || input.action === Action.ChangeEmail
         ? "验证邮件已发送，请检查收件箱" : "安全设置已更新");
     } catch (error) {
-      toast.error(await securityErrorMessage(error));
+      toast.error(await readApiError(error, "操作失败，请稍后重试"));
     } finally {
       setBusy(false);
     }

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { ResponseError } from "../../../contracts/generated/typescript";
 
 export const SECURITY_ACTION_LABELS: Record<string, string> = {
   verify_email: "发送验证邮件",
@@ -29,13 +28,3 @@ export const newPasswordSchema = z.string().refine(
   (value) => [...value].length >= 12 && [...value].length <= 128,
   "密码须为 12–128 个字符",
 );
-
-export async function securityErrorMessage(error: unknown) {
-  if (error instanceof ResponseError) {
-    const parsed = z.object({ message: z.string() }).safeParse(
-      await error.response.clone().json().catch(() => null),
-    );
-    if (parsed.success) return parsed.data.message;
-  }
-  return "操作失败，请稍后重试";
-}

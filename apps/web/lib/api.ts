@@ -19,10 +19,10 @@ import {
   HistoryApi,
   ImportsApi,
   KnowledgeApi,
-  MetaApi,
   PagesApi,
   ProjectionApi,
   ReadingApi,
+  ResponseError,
   SearchApi,
   SourcesApi,
   WikiApi,
@@ -60,6 +60,39 @@ export function getBaseUrl(): string {
 /** 生成请求 ID，用于全链路追踪（trace/log 关联）。 */
 export function makeRequestId(): string {
   return clientUUID();
+}
+
+export interface ApiErrorBody {
+  code?: string;
+  message?: string;
+  request_id?: string;
+  details?: Record<string, unknown>;
+}
+
+/** 从生成的 ResponseError 克隆并读取 JSON 错误载荷；非 ResponseError 或非 JSON 返回 null。 */
+export async function readApiErrorBody(
+  error: unknown,
+): Promise<ApiErrorBody | null> {
+  if (!(error instanceof ResponseError)) return null;
+  try {
+    const body: unknown = await error.response.clone().json();
+    return body !== null && typeof body === "object" && !Array.isArray(body)
+      ? (body as ApiErrorBody)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 从生成的 ResponseError 中提取服务端契约错误描述；缺失或非 JSON 时回退到 fallback。 */
+export async function readApiError(
+  error: unknown,
+  fallback: string,
+): Promise<string> {
+  const body = await readApiErrorBody(error);
+  const message =
+    typeof body?.message === "string" ? body.message.trim() : "";
+  return message || fallback;
 }
 
 const rateLimitDeadlines = new WeakMap<Response, number>();
@@ -150,11 +183,6 @@ export function sourcesApi(
   overrides: ConfigurationParameters = {},
 ): SourcesApi {
   return new SourcesApi(makeConfig(overrides));
-}
-
-/** 元信息与健康检查客户端。 */
-export function metaApi(overrides: ConfigurationParameters = {}): MetaApi {
-  return new MetaApi(makeConfig(overrides));
 }
 
 /** 页面写 API 客户端（创建/改名/发布 Revision）。 */

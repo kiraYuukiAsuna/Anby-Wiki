@@ -6,10 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "postinstall": "node scripts/patch-minimatch-brace-expansion.mjs",
-    "prelint": "node scripts/patch-minimatch-brace-expansion.mjs",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "test": "node --test lib/reading-language.test.mjs",
     "gen:client": "openapi-generator-cli generate -i ../../contracts/openapi/openapi.yaml -g typescript-fetch -o ../../contracts/generated/typescript && node scripts/normalize-generated-client.mjs"
   },
   "dependencies": {
@@ -65,6 +64,9 @@
     "@tiptap/pm": "3.31.3",
     "@tiptap/react": "3.31.3",
     "brace-expansion": "5.0.9",
+    "minimatch@^3": {
+      "brace-expansion": "1.1.12"
+    },
     "nanoid": "3.3.18",
     "postcss": "8.5.25",
     "sharp": "0.35.5",
