@@ -241,7 +241,7 @@ func (s *AuditService) validateTagTarget(
 		if err != nil {
 			return nil, err
 		}
-		if wikiIDForProposal(ctx, tx, s.repo, proposal) != wikiID {
+		if wikiIDForProposal(proposal) != wikiID {
 			return nil, ErrProposalNotFound
 		}
 		if proposal.TargetType == TargetPage {
@@ -331,7 +331,7 @@ func (s *AuditService) auditEventBelongsToWiki(
 			if proposalErr != nil {
 				return false, nil
 			}
-			return wikiIDForProposal(ctx, tx, s.repo, proposal) == wikiID, nil
+			return wikiIDForProposal(proposal) == wikiID, nil
 		case "audit_event":
 			eventID = aggregateID
 			continue

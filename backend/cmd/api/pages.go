@@ -116,14 +116,12 @@ func (a *WriteAPI) executeButtonWebhook(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	pageID, ok := datasetPathID(w, r, "id")
+	pageID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
-	blockID, err := uuid.Parse(chi.URLParam(r, "block_id"))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest,
-			"block_id 不是合法 UUID")
+	blockID, ok := pathUUIDFrom(w, r, "block_id")
+	if !ok {
 		return
 	}
 	if !a.authorize(w, r, actorID, governance.ActionEdit, &pageID) {
@@ -472,12 +470,8 @@ func (a *WriteAPI) upsertBlockRedirect(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	blockID, err := uuid.Parse(chi.URLParam(r, "block_id"))
-	if err != nil {
-		httpx.WriteError(
-			w, r, http.StatusBadRequest, httpx.CodeBadRequest,
-			"block_id 不是合法 UUID",
-		)
+	blockID, ok := pathUUIDFrom(w, r, "block_id")
+	if !ok {
 		return
 	}
 	if !a.authorize(w, r, actorID, governance.ActionEdit, &pageID) {
@@ -507,12 +501,8 @@ func (a *WriteAPI) deleteBlockRedirect(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	blockID, err := uuid.Parse(chi.URLParam(r, "block_id"))
-	if err != nil {
-		httpx.WriteError(
-			w, r, http.StatusBadRequest, httpx.CodeBadRequest,
-			"block_id 不是合法 UUID",
-		)
+	blockID, ok := pathUUIDFrom(w, r, "block_id")
+	if !ok {
 		return
 	}
 	if !a.authorize(w, r, actorID, governance.ActionEdit, &pageID) {
@@ -611,14 +601,19 @@ func wikiIDFromRequest(r *http.Request) uuid.UUID {
 	return principal.WikiID
 }
 
-// pageIDFrom 解析路径参数 {id}；非法时写 400 并返回 false。
-func pageIDFrom(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
+// pathUUIDFrom 解析路径参数 {name}；非法时写 400 并返回 false。
+func pathUUIDFrom(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, bool) {
+	id, err := uuid.Parse(chi.URLParam(r, name))
 	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "路径 id 不是合法 UUID")
+		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "路径 "+name+" 不是合法 UUID")
 		return uuid.Nil, false
 	}
 	return id, true
+}
+
+// pageIDFrom 解析路径参数 {id}；非法时写 400 并返回 false。
+func pageIDFrom(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	return pathUUIDFrom(w, r, "id")
 }
 
 // getPageInWiki scopes opaque Page IDs to the configured site. Foreign-Wiki

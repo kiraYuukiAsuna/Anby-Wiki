@@ -87,7 +87,7 @@ func (s *ApplyService) Apply(ctx context.Context, proposalID, actorID uuid.UUID)
 		return nil, err
 	}
 	if s.auth != nil {
-		if err := s.auth.Check(ctx, actorID, wikiIDForProposal(ctx, nil, s.repo, p), ActionApply, p.TargetID); err != nil {
+		if err := s.auth.Check(ctx, actorID, wikiIDForProposal(p), ActionApply, p.TargetID); err != nil {
 			return nil, err
 		}
 	}
@@ -114,9 +114,6 @@ func (s *ApplyService) Apply(ctx context.Context, proposalID, actorID uuid.UUID)
 		ops[i] = *op
 	}
 	if err := s.validateSingleValueClaimOperations(ctx, nil, ops); err != nil {
-		return nil, err
-	}
-	if err := s.validateWikiOperationTargets(ctx, nil, p, ops); err != nil {
 		return nil, err
 	}
 	if s.conflicts != nil {
@@ -267,7 +264,7 @@ func (s *ApplyService) Apply(ctx context.Context, proposalID, actorID uuid.UUID)
 				if ops[i].OperationType == OpMergeEntity && s.auth != nil {
 					if err := s.auth.CheckTx(
 						ctx, tx, actorID,
-						wikiIDForProposal(ctx, tx, s.repo, locked),
+						wikiIDForProposal(locked),
 						ActionEntityMerge, nil,
 					); err != nil {
 						return err
@@ -580,6 +577,28 @@ func (s *ApplyService) validateWikiOperationTargets(
 	wikiID := *proposal.TargetID
 	plannedEntityIDs := make(map[uuid.UUID]struct{})
 	plannedPageIDs := make(map[uuid.UUID]struct{})
+	validatedPageIDs := make(map[uuid.UUID]struct{})
+	validatedCollectionIDs := make(map[uuid.UUID]struct{})
+	requireLiveWikiPage := func(pageID uuid.UUID, detail bool) error {
+		if _, ok := validatedPageIDs[pageID]; ok {
+			return nil
+		}
+		targetPage, err := s.pages.GetPageInTx(ctx, tx, pageID)
+		if err != nil {
+			return err
+		}
+		if targetPage.WikiID != wikiID || targetPage.DeletedAt != nil {
+			if detail {
+				return fmt.Errorf(
+					"%w: page=%s 不属于 Proposal wiki=%s",
+					ErrInvalidOperation, pageID, wikiID,
+				)
+			}
+			return ErrInvalidOperation
+		}
+		validatedPageIDs[pageID] = struct{}{}
+		return nil
+	}
 	for i := range ops {
 		switch ops[i].OperationType {
 		case OpCreateEntity:
@@ -619,15 +638,8 @@ func (s *ApplyService) validateWikiOperationTargets(
 			if op.Target.PageID == nil || *op.Target.PageID == uuid.Nil {
 				return ErrInvalidOperation
 			}
-			targetPage, err := s.pages.GetPageInTx(ctx, tx, *op.Target.PageID)
-			if err != nil {
+			if err := requireLiveWikiPage(*op.Target.PageID, true); err != nil {
 				return err
-			}
-			if targetPage.WikiID != wikiID || targetPage.DeletedAt != nil {
-				return fmt.Errorf(
-					"%w: page=%s 不属于 Proposal wiki=%s",
-					ErrInvalidOperation, *op.Target.PageID, wikiID,
-				)
 			}
 		case isKnowledgeOperation(op.OperationType):
 			if op.OperationType == OpSetPageEntityBinding {
@@ -636,12 +648,8 @@ func (s *ApplyService) validateWikiOperationTargets(
 					return ErrInvalidOperation
 				}
 				if _, planned := plannedPageIDs[*op.Target.PageID]; !planned {
-					targetPage, err := s.pages.GetPageInTx(ctx, tx, *op.Target.PageID)
-					if err != nil {
+					if err := requireLiveWikiPage(*op.Target.PageID, false); err != nil {
 						return err
-					}
-					if targetPage.WikiID != wikiID || targetPage.DeletedAt != nil {
-						return ErrInvalidOperation
 					}
 				}
 			}
@@ -656,20 +664,19 @@ func (s *ApplyService) validateWikiOperationTargets(
 				op.Target.PageID == nil || *op.Target.PageID == uuid.Nil || op.Target.EntityID != nil {
 				return ErrInvalidOperation
 			}
-			value, err := s.collections.GetInTx(ctx, tx, wikiID, *op.Target.CollectionID)
-			if err != nil {
-				return err
-			}
-			if value.CollectionType != collection.TypeManual {
-				return ErrInvalidOperation
-			}
-			if _, planned := plannedPageIDs[*op.Target.PageID]; !planned {
-				target, err := s.pages.GetPageInTx(ctx, tx, *op.Target.PageID)
+			if _, ok := validatedCollectionIDs[*op.Target.CollectionID]; !ok {
+				value, err := s.collections.GetInTx(ctx, tx, wikiID, *op.Target.CollectionID)
 				if err != nil {
 					return err
 				}
-				if target.WikiID != wikiID || target.DeletedAt != nil {
+				if value.CollectionType != collection.TypeManual {
 					return ErrInvalidOperation
+				}
+				validatedCollectionIDs[*op.Target.CollectionID] = struct{}{}
+			}
+			if _, planned := plannedPageIDs[*op.Target.PageID]; !planned {
+				if err := requireLiveWikiPage(*op.Target.PageID, false); err != nil {
+					return err
 				}
 			}
 		default:
@@ -857,12 +864,5 @@ func (s *ApplyService) emitKnowledgeEvents(
 	if err != nil {
 		return err
 	}
-	if err := s.repo.InsertAudit(ctx, tx, auditID, actorID, "claim.changed", "claim", claimID, batchID, payload); err != nil {
-		return err
-	}
-	outboxID, err := s.ids.New()
-	if err != nil {
-		return err
-	}
-	return s.repo.InsertOutbox(ctx, tx, outboxID, "claim", claimID, "claim.changed", payload)
+	return s.repo.InsertAudit(ctx, tx, auditID, actorID, "claim.changed", "claim", claimID, batchID, payload)
 }

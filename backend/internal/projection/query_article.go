@@ -54,16 +54,22 @@ func (q *Queries) References(
 	ctx context.Context,
 	pageID uuid.UUID,
 ) (*PageReferences, error) {
-	if err := q.ensurePageExists(ctx, pageID); err != nil {
-		return nil, err
-	}
-	result := &PageReferences{Items: []PageReference{}}
+	var revisionID *uuid.UUID
 	if err := q.pool.QueryRow(ctx, `
 		SELECT current_revision_id
 		FROM page
-		WHERE id=$1 AND deleted_at IS NULL`, pageID).Scan(&result.RevisionID); err != nil {
+		WHERE id=$1 AND deleted_at IS NULL`, pageID).Scan(&revisionID); err != nil {
 		return nil, fmt.Errorf("projection: query reference revision: %w", err)
 	}
+	return q.ReferencesForRevision(ctx, pageID, revisionID)
+}
+
+func (q *Queries) ReferencesForRevision(
+	ctx context.Context,
+	pageID uuid.UUID,
+	revisionID *uuid.UUID,
+) (*PageReferences, error) {
+	result := &PageReferences{RevisionID: revisionID, Items: []PageReference{}}
 	if result.RevisionID == nil {
 		return result, nil
 	}
@@ -156,16 +162,22 @@ func (q *Queries) RelatedPages(
 	ctx context.Context,
 	pageID uuid.UUID,
 ) (*RelatedPageList, error) {
-	if err := q.ensurePageExists(ctx, pageID); err != nil {
-		return nil, err
-	}
-	result := &RelatedPageList{Items: []RelatedPage{}}
+	var revisionID *uuid.UUID
 	if err := q.pool.QueryRow(ctx, `
 		SELECT current_revision_id
 		FROM page
-		WHERE id=$1 AND deleted_at IS NULL`, pageID).Scan(&result.RevisionID); err != nil {
+		WHERE id=$1 AND deleted_at IS NULL`, pageID).Scan(&revisionID); err != nil {
 		return nil, fmt.Errorf("projection: query related-page revision: %w", err)
 	}
+	return q.RelatedPagesForRevision(ctx, pageID, revisionID)
+}
+
+func (q *Queries) RelatedPagesForRevision(
+	ctx context.Context,
+	pageID uuid.UUID,
+	revisionID *uuid.UUID,
+) (*RelatedPageList, error) {
+	result := &RelatedPageList{RevisionID: revisionID, Items: []RelatedPage{}}
 	if result.RevisionID == nil {
 		return result, nil
 	}

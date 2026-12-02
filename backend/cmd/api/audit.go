@@ -55,7 +55,7 @@ func (a *GovernanceAPI) assignChangeTag(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	tagID, ok := governancePathID(w, r, "id")
+	tagID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}

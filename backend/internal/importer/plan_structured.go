@@ -34,32 +34,127 @@ func sourceBlockHintJSON(hint sourceBlockHint) json.RawMessage {
 	return raw
 }
 
-func ensurePlanStructuredBlocks(plan *ImportPlan, chunks []evidence.SourceChunk) int {
-	if plan == nil || actionablePageRouteCount(plan.Routes) != 1 {
-		return 0
+type chunkRouteOwners struct {
+	actionableIndexes []int
+	chunkOrder        map[uuid.UUID]int
+	chunkOwners       map[uuid.UUID][]int
+	chunks            []evidence.SourceChunk
+	routes            []PageRoute
+}
+
+func newChunkRouteOwners(plan *ImportPlan, chunks []evidence.SourceChunk) *chunkRouteOwners {
+	if plan == nil || actionablePageRouteCount(plan.Routes) == 0 {
+		return nil
 	}
-	routeIndex := -1
+	actionableIndexes := make([]int, 0, len(plan.Routes))
+	chunkOwners := map[uuid.UUID][]int{}
 	for index := range plan.Routes {
-		if plan.Routes[index].Action == RouteCreate ||
-			plan.Routes[index].Action == RouteUpdate {
-			routeIndex = index
+		route := &plan.Routes[index]
+		if route.Action != RouteCreate && route.Action != RouteUpdate {
+			continue
+		}
+		actionableIndexes = append(actionableIndexes, index)
+		seen := map[uuid.UUID]bool{}
+		for _, block := range route.Blocks {
+			for _, item := range plannedBlockEvidence(block) {
+				if item.ChunkID != uuid.Nil && !seen[item.ChunkID] {
+					seen[item.ChunkID] = true
+					chunkOwners[item.ChunkID] = append(chunkOwners[item.ChunkID], index)
+				}
+			}
+		}
+	}
+	if len(actionableIndexes) == 0 {
+		return nil
+	}
+	chunkOrder := make(map[uuid.UUID]int, len(chunks))
+	for index := range chunks {
+		chunkOrder[chunks[index].ID] = index
+	}
+	return &chunkRouteOwners{
+		actionableIndexes: actionableIndexes,
+		chunkOrder:        chunkOrder,
+		chunkOwners:       chunkOwners,
+		chunks:            chunks,
+		routes:            plan.Routes,
+	}
+}
+
+func (r *chunkRouteOwners) resolveChunkID(chunkID uuid.UUID) (int, bool) {
+	if len(r.actionableIndexes) == 1 {
+		return r.actionableIndexes[0], true
+	}
+	if owners := r.chunkOwners[chunkID]; len(owners) == 1 {
+		return owners[0], true
+	} else if len(owners) > 1 {
+		return 0, false
+	}
+	chunkIdx, ok := r.chunkOrder[chunkID]
+	if !ok {
+		return 0, false
+	}
+	return r.resolveIndex(chunkIdx)
+}
+
+func (r *chunkRouteOwners) resolveIndex(chunkIdx int) (int, bool) {
+	if len(r.actionableIndexes) == 1 {
+		return r.actionableIndexes[0], true
+	}
+	if owners := r.chunkOwners[r.chunks[chunkIdx].ID]; len(owners) == 1 {
+		return owners[0], true
+	} else if len(owners) > 1 {
+		return 0, false
+	}
+	if sectionOwner, ok := uniqueChunkSectionRouteOwner(r.chunks[chunkIdx], r.routes, r.actionableIndexes); ok {
+		return sectionOwner, true
+	}
+	prevOwner, prevDist, nextOwner := -1, 0, -1
+	for i := chunkIdx - 1; i >= 0; i-- {
+		if owners := r.chunkOwners[r.chunks[i].ID]; len(owners) == 1 {
+			prevOwner, prevDist = owners[0], chunkIdx-i
+			break
+		} else if len(owners) > 1 {
 			break
 		}
 	}
-	if routeIndex < 0 {
+	for i := chunkIdx + 1; i < len(r.chunks); i++ {
+		if owners := r.chunkOwners[r.chunks[i].ID]; len(owners) == 1 {
+			nextOwner = owners[0]
+			break
+		} else if len(owners) > 1 {
+			break
+		}
+	}
+	if prevOwner >= 0 && (nextOwner < 0 || nextOwner == prevOwner || prevDist == 1) {
+		return prevOwner, true
+	}
+	if nextOwner >= 0 && prevOwner < 0 {
+		return nextOwner, true
+	}
+	return 0, false
+}
+
+func ensurePlanStructuredBlocks(plan *ImportPlan, chunks []evidence.SourceChunk) int {
+	owners := newChunkRouteOwners(plan, chunks)
+	if owners == nil {
 		return 0
 	}
+	actionableIndexes := owners.actionableIndexes
+	chunkOrder := owners.chunkOrder
 
-	chunkOrder := make(map[uuid.UUID]int, len(chunks))
-	hintedChunks := make(map[uuid.UUID]bool)
-	structured := make([]PlannedBlock, 0)
+	byRoute := map[int][]PlannedBlock{}
+	hintedByRoute := map[int]map[uuid.UUID]bool{}
+	totalAdded := 0
 	for index := range chunks {
 		chunk := &chunks[index]
-		chunkOrder[chunk.ID] = index
 		var hint sourceBlockHint
 		if len(chunk.ContentJSON) == 0 ||
 			json.Unmarshal(chunk.ContentJSON, &hint) != nil ||
 			strings.TrimSpace(hint.BlockType) == "" {
+			continue
+		}
+		routeIndex, ok := owners.resolveIndex(index)
+		if !ok {
 			continue
 		}
 		evidenceItem := CandidateEvidence{
@@ -71,47 +166,58 @@ func ensurePlanStructuredBlocks(plan *ImportPlan, chunks []evidence.SourceChunk)
 		if !ok {
 			continue
 		}
-		hintedChunks[chunk.ID] = true
-		structured = append(structured, block)
+		if hintedByRoute[routeIndex] == nil {
+			hintedByRoute[routeIndex] = map[uuid.UUID]bool{}
+		}
+		hintedByRoute[routeIndex][chunk.ID] = true
+		byRoute[routeIndex] = append(byRoute[routeIndex], block)
+		totalAdded++
 	}
-	if len(structured) == 0 {
+	if totalAdded == 0 {
 		return 0
 	}
 
-	blocks := make([]PlannedBlock, 0, len(plan.Routes[routeIndex].Blocks)+len(structured))
-	for _, block := range plan.Routes[routeIndex].Blocks {
-		overlaps := false
-		for _, item := range block.Evidence {
-			if hintedChunks[item.ChunkID] {
-				overlaps = true
-				break
+	for _, routeIndex := range actionableIndexes {
+		structured := byRoute[routeIndex]
+		if len(structured) == 0 {
+			continue
+		}
+		hintedChunks := hintedByRoute[routeIndex]
+		blocks := make([]PlannedBlock, 0, len(plan.Routes[routeIndex].Blocks)+len(structured))
+		for _, block := range plan.Routes[routeIndex].Blocks {
+			overlaps := false
+			for _, item := range block.Evidence {
+				if hintedChunks[item.ChunkID] {
+					overlaps = true
+					break
+				}
+			}
+			if !overlaps {
+				blocks = append(blocks, block)
 			}
 		}
-		if !overlaps {
-			blocks = append(blocks, block)
-		}
+		blocks = append(blocks, structured...)
+		sort.SliceStable(blocks, func(left, right int) bool {
+			leftChunk, leftStart, leftOK := plannedBlockEvidencePosition(
+				blocks[left], chunkOrder,
+			)
+			rightChunk, rightStart, rightOK := plannedBlockEvidencePosition(
+				blocks[right], chunkOrder,
+			)
+			if leftOK != rightOK {
+				return leftOK
+			}
+			if !leftOK {
+				return false
+			}
+			if leftChunk != rightChunk {
+				return leftChunk < rightChunk
+			}
+			return leftStart < rightStart
+		})
+		plan.Routes[routeIndex].Blocks = refinePlannedBlocks(blocks)
 	}
-	blocks = append(blocks, structured...)
-	sort.SliceStable(blocks, func(left, right int) bool {
-		leftChunk, leftStart, leftOK := plannedBlockEvidencePosition(
-			blocks[left], chunkOrder,
-		)
-		rightChunk, rightStart, rightOK := plannedBlockEvidencePosition(
-			blocks[right], chunkOrder,
-		)
-		if leftOK != rightOK {
-			return leftOK
-		}
-		if !leftOK {
-			return false
-		}
-		if leftChunk != rightChunk {
-			return leftChunk < rightChunk
-		}
-		return leftStart < rightStart
-	})
-	plan.Routes[routeIndex].Blocks = refinePlannedBlocks(blocks)
-	return len(structured)
+	return totalAdded
 }
 
 func plannedBlockFromSourceHint(
@@ -153,4 +259,42 @@ func cloneRows(rows [][]string) [][]string {
 		result[index] = append([]string(nil), rows[index]...)
 	}
 	return result
+}
+
+func uniqueChunkSectionRouteOwner(
+	chunk evidence.SourceChunk,
+	routes []PageRoute,
+	actionableIndexes []int,
+) (int, bool) {
+	var locator struct {
+		SectionPath []string `json:"section_path"`
+	}
+	if len(chunk.LocatorJSON) == 0 || json.Unmarshal(chunk.LocatorJSON, &locator) != nil ||
+		len(locator.SectionPath) == 0 {
+		return 0, false
+	}
+	sectionKeys := map[string]bool{}
+	for _, part := range locator.SectionPath {
+		addPlanIdentityKeys(sectionKeys, part)
+	}
+	matched := -1
+	for _, idx := range actionableIndexes {
+		routeKeys := map[string]bool{}
+		addPlanIdentityKeys(routeKeys, routes[idx].Title)
+		hit := false
+		for key := range routeKeys {
+			if sectionKeys[key] {
+				hit = true
+				break
+			}
+		}
+		if !hit {
+			continue
+		}
+		if matched >= 0 && matched != idx {
+			return 0, false
+		}
+		matched = idx
+	}
+	return matched, matched >= 0
 }

@@ -419,53 +419,6 @@ func (s *Service) PublishClaimInTx(ctx context.Context, tx pgx.Tx, claimID uuid.
 	return s.transitionClaimInTx(ctx, tx, claimID, ClaimStatusPublished)
 }
 
-// RollbackClaimInTx 以状态流转/新 Supersede 补偿由 ChangeBatch 创建的 Claim，
-// 不删除或回写历史 Claim。返回补偿后代表当前语义的 Claim；新建 Claim 的撤销
-// 返回已 deprecated/rejected 的原 Claim。
-func (s *Service) RollbackClaimInTx(ctx context.Context, tx pgx.Tx, claimID, actorID uuid.UUID, batchID *uuid.UUID) (*Claim, error) {
-	current, err := s.repo.GetClaimByIDForUpdate(ctx, tx, claimID)
-	if err != nil {
-		return nil, err
-	}
-	predecessor, err := s.repo.GetClaimPredecessor(ctx, tx, claimID)
-	if err != nil {
-		return nil, err
-	}
-	if predecessor == nil {
-		switch current.Status {
-		case ClaimStatusPublished:
-			return s.transitionClaimInTx(ctx, tx, claimID, ClaimStatusDeprecated)
-		case ClaimStatusProposed:
-			return s.transitionClaimInTx(ctx, tx, claimID, ClaimStatusRejected)
-		default:
-			return nil, fmt.Errorf("%w: rollback claim=%s status=%s", ErrInvalidClaimTransition, claimID, current.Status)
-		}
-	}
-	prop, err := s.repo.GetPropertyByID(ctx, tx, predecessor.PropertyID)
-	if err != nil {
-		return nil, err
-	}
-	value, err := storedClaimValue(predecessor)
-	if err != nil {
-		return nil, err
-	}
-	restored, err := s.SupersedeClaimInTx(ctx, tx, SupersedeClaimParams{
-		ClaimID: current.ID, SubjectEntityID: current.SubjectEntityID,
-		PropertyKey: prop.PropertyKey, Value: value, Qualifiers: predecessor.QualifiersJSON,
-		Rank: predecessor.Rank, ValidFrom: predecessor.ValidFrom, ValidTo: predecessor.ValidTo,
-		OriginType: OriginHuman, ActorID: actorID, ChangeBatchID: batchID,
-	})
-	if err != nil {
-		return nil, err
-	}
-	if err := s.copyClaimSourcesForCompensation(
-		ctx, tx, predecessor.ID, restored.ID,
-	); err != nil {
-		return nil, err
-	}
-	return s.PublishClaimInTx(ctx, tx, restored.ID)
-}
-
 // RollbackClaimBatchInTx collapses every contiguous Claim in one ChangeBatch
 // into a single compensation. This correctly handles A→B→C where B and C were
 // both created by the batch: the current C is compensated directly back to A

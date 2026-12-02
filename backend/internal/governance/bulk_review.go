@@ -201,7 +201,7 @@ func (s *BulkReviewService) Create(ctx context.Context, in CreateBulkReviewParam
 			if proposal.Status != ProposalInReview {
 				return fmt.Errorf("%w: proposal=%s status=%s", ErrInvalidTransition, proposalID, proposal.Status)
 			}
-			if wikiIDForProposal(ctx, tx, s.repo, proposal) != in.WikiID {
+			if wikiIDForProposal(proposal) != in.WikiID {
 				return ErrPermissionDenied
 			}
 			if err := s.checkReviewAuthorization(ctx, tx, in.CreatedBy, proposal); err != nil {
@@ -586,6 +586,7 @@ func (s *BulkReviewService) ApplyNextWave(
 		return nil, errors.New("governance: 批量审核 Apply 服务未配置")
 	}
 	var wave int
+	var candidates []BulkReviewItem
 	err := s.txm.InTx(ctx, func(tx pgx.Tx) error {
 		batch, err := s.getTx(ctx, tx, batchID, true)
 		if err != nil {
@@ -614,30 +615,29 @@ func (s *BulkReviewService) ApplyNextWave(
 		if _, err := tx.Exec(ctx, `UPDATE bulk_review_batch SET status='applying',current_wave=$2 WHERE id=$1`, batchID, wave); err != nil {
 			return err
 		}
+		candidates = make([]BulkReviewItem, 0, batch.WaveSize)
+		for i := range batch.Items {
+			item := batch.Items[i]
+			if item.Wave == wave && item.Decision == BulkDecisionApproved &&
+				(item.ApplyStatus == BulkApplyPending || item.ApplyStatus == BulkApplyFailed) {
+				candidates = append(candidates, item)
+			}
+		}
 		return s.audit(ctx, tx, batchID, actorID, "bulk_review.wave_started", nil, &wave, map[string]any{"wave": wave})
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	batch, err := s.getTx(ctx, nil, batchID, false)
-	if err != nil {
-		return nil, err
-	}
 	var waveItems []BulkReviewItem
 	failed := false
-	for i := range batch.Items {
-		item := batch.Items[i]
-		if item.Wave != wave || item.Decision != BulkDecisionApproved ||
-			(item.ApplyStatus != BulkApplyPending && item.ApplyStatus != BulkApplyFailed) {
-			continue
-		}
-		current, getErr := s.getTx(ctx, nil, batchID, false)
+	for _, item := range candidates {
+		currentStatus, getErr := s.getBatchStatus(ctx, nil, batchID, false)
 		if getErr != nil {
 			return nil, getErr
 		}
-		if current.Status == BulkReviewPaused {
-			return &BulkReviewWaveResult{BatchID: batchID, Wave: wave, Status: current.Status, Items: waveItems}, nil
+		if currentStatus == BulkReviewPaused {
+			return &BulkReviewWaveResult{BatchID: batchID, Wave: wave, Status: currentStatus, Items: waveItems}, nil
 		}
 		applied, applyErr := s.apply.Apply(ctx, item.ProposalID, actorID)
 		if applyErr != nil {
@@ -654,16 +654,18 @@ func (s *BulkReviewService) ApplyNextWave(
 		}
 	}
 
+	var finalStatus string
 	err = s.txm.InTx(ctx, func(tx pgx.Tx) error {
-		batch, err := s.getTx(ctx, tx, batchID, true)
+		batchStatus, err := s.getBatchStatus(ctx, tx, batchID, true)
 		if err != nil {
 			return err
 		}
-		if batch.Status == BulkReviewPaused {
+		if batchStatus == BulkReviewPaused {
+			finalStatus = BulkReviewPaused
 			return s.audit(ctx, tx, batchID, actorID, "bulk_review.wave_finished", nil, &wave,
 				map[string]any{"wave": wave, "status": BulkReviewPaused})
 		}
-		if batch.Status != BulkReviewApplying {
+		if batchStatus != BulkReviewApplying {
 			return ErrInvalidTransition
 		}
 		status := BulkReviewReady
@@ -685,22 +687,18 @@ func (s *BulkReviewService) ApplyNextWave(
 			WHERE id=$1`, batchID, status); err != nil {
 			return err
 		}
+		finalStatus = status
 		return s.audit(ctx, tx, batchID, actorID, "bulk_review.wave_finished", nil, &wave,
 			map[string]any{"wave": wave, "status": status})
 	})
 	if err != nil {
 		return nil, err
 	}
-	final, err := s.getTx(ctx, nil, batchID, false)
+	waveItems, err = s.listWaveItems(ctx, nil, batchID, wave)
 	if err != nil {
 		return nil, err
 	}
-	for _, item := range final.Items {
-		if item.Wave == wave {
-			waveItems = append(waveItems, item)
-		}
-	}
-	return &BulkReviewWaveResult{BatchID: batchID, Wave: wave, Status: final.Status, Items: waveItems}, nil
+	return &BulkReviewWaveResult{BatchID: batchID, Wave: wave, Status: finalStatus, Items: waveItems}, nil
 }
 
 func bulkApplyErrorCode(err error) string {
@@ -823,6 +821,41 @@ func (s *BulkReviewService) getTx(ctx context.Context, tx pgx.Tx, batchID uuid.U
 	return &batch, rows.Err()
 }
 
+func (s *BulkReviewService) getBatchStatus(ctx context.Context, tx pgx.Tx, batchID uuid.UUID, forUpdate bool) (string, error) {
+	query := `SELECT status FROM bulk_review_batch WHERE id=$1`
+	if forUpdate {
+		query += ` FOR UPDATE`
+	}
+	var status string
+	err := s.repo.q(tx).QueryRow(ctx, query, batchID).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrBulkReviewNotFound
+	}
+	return status, err
+}
+
+func (s *BulkReviewService) listWaveItems(ctx context.Context, tx pgx.Tx, batchID uuid.UUID, wave int) ([]BulkReviewItem, error) {
+	rows, err := s.repo.q(tx).Query(ctx, `SELECT batch_id,proposal_id,position,wave,selected_for_review,
+		decision,decision_reason,reviewed_by,reviewed_at,apply_status,change_batch_id,apply_error_code,applied_at
+		FROM bulk_review_batch_item WHERE batch_id=$1 AND wave=$2 ORDER BY position`, batchID, wave)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BulkReviewItem
+	for rows.Next() {
+		var item BulkReviewItem
+		if err := rows.Scan(&item.BatchID, &item.ProposalID, &item.Position, &item.Wave,
+			&item.SelectedForReview, &item.Decision, &item.DecisionReason, &item.ReviewedBy,
+			&item.ReviewedAt, &item.ApplyStatus, &item.ChangeBatchID, &item.ApplyErrorCode,
+			&item.AppliedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 func (s *BulkReviewService) decideProposalTx(ctx context.Context, tx pgx.Tx, proposalID, reviewerID uuid.UUID, decision, reason string) error {
 	taskID, err := s.pendingTaskID(ctx, tx, proposalID)
 	if err != nil {
@@ -893,7 +926,7 @@ func (s *BulkReviewService) checkProposalAuthorization(ctx context.Context, tx p
 	if s.auth == nil {
 		return nil
 	}
-	return s.auth.CheckTx(ctx, tx, actorID, wikiIDForProposal(ctx, tx, s.repo, proposal), action, proposal.TargetID)
+	return s.auth.CheckTx(ctx, tx, actorID, wikiIDForProposal(proposal), action, proposal.TargetID)
 }
 
 func (s *BulkReviewService) audit(ctx context.Context, tx pgx.Tx, batchID, actorID uuid.UUID,

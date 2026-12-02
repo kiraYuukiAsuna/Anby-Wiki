@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/anby/wiki/backend/internal/collaboration"
@@ -252,17 +251,12 @@ func (a *GovernanceAPI) getProposal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, ok := governancePathID(w, r, "id")
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
-	p, err := a.repo.GetProposal(r.Context(), nil, id)
-	if err != nil {
-		governanceError(w, r, err)
-		return
-	}
-	if p.WikiID != wikiIDFromRequest(r) {
-		governanceError(w, r, governance.ErrProposalNotFound)
+	p, ok := a.proposalInWiki(w, r, id)
+	if !ok {
 		return
 	}
 	if err := a.authorizeProposalRead(
@@ -298,11 +292,11 @@ func (a *GovernanceAPI) addOperation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, ok := governancePathID(w, r, "id")
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
-	if !a.requireProposalInWiki(w, r, id) {
+	if _, ok := a.proposalInWiki(w, r, id); !ok {
 		return
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
@@ -324,11 +318,11 @@ func (a *GovernanceAPI) submitProposal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, ok := governancePathID(w, r, "id")
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
-	if !a.requireProposalInWiki(w, r, id) {
+	if _, ok := a.proposalInWiki(w, r, id); !ok {
 		return
 	}
 	result, err := a.reviews.SubmitAs(r.Context(), id, actorID)
@@ -351,17 +345,12 @@ func (a *GovernanceAPI) previewProposal(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	id, ok := governancePathID(w, r, "id")
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
-	proposal, err := a.repo.GetProposal(r.Context(), nil, id)
-	if err != nil {
-		governanceError(w, r, err)
-		return
-	}
-	if proposal.WikiID != wikiIDFromRequest(r) {
-		governanceError(w, r, governance.ErrProposalNotFound)
+	proposal, ok := a.proposalInWiki(w, r, id)
+	if !ok {
 		return
 	}
 	if err := a.authorizeProposalRead(
@@ -414,7 +403,7 @@ func (a *GovernanceAPI) decideReview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, ok := governancePathID(w, r, "id")
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -438,11 +427,11 @@ func (a *GovernanceAPI) applyProposal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, ok := governancePathID(w, r, "id")
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
-	if !a.requireProposalInWiki(w, r, id) {
+	if _, ok := a.proposalInWiki(w, r, id); !ok {
 		return
 	}
 	result, err := a.apply.Apply(r.Context(), id, actorID)
@@ -468,11 +457,11 @@ func (a *GovernanceAPI) mergeToWorkingDocument(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	proposalID, ok := governancePathID(w, r, "id")
+	proposalID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
-	if !a.requireProposalInWiki(w, r, proposalID) {
+	if _, ok := a.proposalInWiki(w, r, proposalID); !ok {
 		return
 	}
 	if a.merge == nil {
@@ -522,14 +511,14 @@ func (a *GovernanceAPI) resolveConflict(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	proposalID, ok := governancePathID(w, r, "id")
+	proposalID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
-	if !a.requireProposalInWiki(w, r, proposalID) {
+	if _, ok := a.proposalInWiki(w, r, proposalID); !ok {
 		return
 	}
-	conflictID, ok := governancePathID(w, r, "conflict_id")
+	conflictID, ok := pathUUIDFrom(w, r, "conflict_id")
 	if !ok {
 		return
 	}
@@ -557,7 +546,7 @@ func (a *GovernanceAPI) rollbackBatch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, ok := governancePathID(w, r, "id")
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -631,7 +620,7 @@ func (a *GovernanceAPI) getBulkReview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, ok := governancePathID(w, r, "id")
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -655,11 +644,11 @@ func (a *GovernanceAPI) decideBulkReview(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	batchID, ok := governancePathID(w, r, "id")
+	batchID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
-	proposalID, ok := governancePathID(w, r, "proposal_id")
+	proposalID, ok := pathUUIDFrom(w, r, "proposal_id")
 	if !ok {
 		return
 	}
@@ -701,7 +690,7 @@ func (a *GovernanceAPI) bulkReviewActorAction(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	batchID, ok := governancePathID(w, r, "id")
+	batchID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -720,7 +709,7 @@ func (a *GovernanceAPI) applyBulkReviewWave(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	batchID, ok := governancePathID(w, r, "id")
+	batchID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -739,7 +728,7 @@ func (a *GovernanceAPI) bulkReviewAudit(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	batchID, ok := governancePathID(w, r, "id")
+	batchID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -821,7 +810,7 @@ func (a *GovernanceAPI) deletePageProtection(
 	if !ok {
 		return
 	}
-	id, ok := governancePathID(w, r, "id")
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -878,7 +867,7 @@ func (a *GovernanceAPI) updateAITrustProfile(
 	if !ok {
 		return
 	}
-	actorID, ok := governancePathID(w, r, "actor_id")
+	actorID, ok := pathUUIDFrom(w, r, "actor_id")
 	if !ok {
 		return
 	}
@@ -929,30 +918,21 @@ func (a *GovernanceAPI) authorizeProposalRead(
 	return governance.ErrPermissionDenied
 }
 
-func (a *GovernanceAPI) requireProposalInWiki(
+func (a *GovernanceAPI) proposalInWiki(
 	w http.ResponseWriter,
 	r *http.Request,
 	proposalID uuid.UUID,
-) bool {
+) (*governance.Proposal, bool) {
 	proposal, err := a.repo.GetProposal(r.Context(), nil, proposalID)
 	if err != nil {
 		governanceError(w, r, err)
-		return false
+		return nil, false
 	}
 	if proposal.WikiID != wikiIDFromRequest(r) {
 		governanceError(w, r, governance.ErrProposalNotFound)
-		return false
+		return nil, false
 	}
-	return true
-}
-
-func governancePathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, bool) {
-	id, err := uuid.Parse(chi.URLParam(r, name))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "路径 id 不是合法 UUID")
-		return uuid.Nil, false
-	}
-	return id, true
+	return proposal, true
 }
 
 func toProposalResponse(p *governance.Proposal, operations []operationRecordResponse, conflicts []governance.MergeConflict) proposalResponse {

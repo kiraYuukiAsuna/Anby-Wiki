@@ -3,7 +3,6 @@ package importer
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,37 +18,50 @@ import (
 	"github.com/anby/wiki/backend/internal/ai"
 	"github.com/anby/wiki/backend/internal/ast"
 	"github.com/anby/wiki/backend/internal/evidence"
+	"github.com/anby/wiki/contracts"
 )
 
 const (
 	ImportPlanFidelitySchemaURL = "https://anby.wiki/schemas/import-plan-fidelity/v1/audit.schema.json"
-	ImportPlanFidelityPromptKey = "source-import-plan-fidelity-v6"
+	ImportPlanFidelityPromptKey = "source-import-plan-fidelity-v7"
 
 	planFidelityValidationAttempts = 3
 	minimumPlanBlockGrounding      = 0.90
 )
 
-//go:embed schema/import-plan-fidelity.schema.json
-var importPlanFidelitySchemaJSON []byte
-
-var compiledImportPlanFidelitySchema = mustCompileImportPlanFidelitySchema()
+var compiledImportPlanFidelitySchema = mustCompileJSONSchema(
+	ImportPlanFidelitySchemaURL,
+	contracts.ImportPlanFidelitySchemaJSON,
+)
 
 func ImportPlanFidelitySchemaJSON() json.RawMessage {
-	return append(json.RawMessage(nil), importPlanFidelitySchemaJSON...)
+	return append(json.RawMessage(nil), contracts.ImportPlanFidelitySchemaJSON...)
 }
 
 type PlanFidelityMissingBlock struct {
-	RouteIndex   int                 `json:"route_index"`
-	AfterHeading string              `json:"after_heading"`
-	Text         string              `json:"text"`
-	Evidence     []CandidateEvidence `json:"evidence"`
+	RouteIndex      int                 `json:"route_index"`
+	AfterHeading    string              `json:"after_heading"`
+	Type            string              `json:"type,omitempty"`
+	Text            string              `json:"text,omitempty"`
+	Kind            string              `json:"kind,omitempty"`
+	Caption         string              `json:"caption,omitempty"`
+	HasColumnHeader bool                `json:"has_column_header,omitempty"`
+	Items           []string            `json:"items,omitempty"`
+	Rows            [][]string          `json:"rows,omitempty"`
+	Evidence        []CandidateEvidence `json:"evidence"`
 }
 
 type generatedPlanFidelityMissingBlock struct {
-	RouteIndex   int                     `json:"route_index"`
-	AfterHeading string                  `json:"after_heading"`
-	Text         string                  `json:"text"`
-	Evidence     []generatedPlanEvidence `json:"evidence"`
+	RouteIndex      int                     `json:"route_index"`
+	AfterHeading    string                  `json:"after_heading"`
+	Type            string                  `json:"type,omitempty"`
+	Text            string                  `json:"text,omitempty"`
+	Kind            string                  `json:"kind,omitempty"`
+	Caption         string                  `json:"caption,omitempty"`
+	HasColumnHeader bool                    `json:"has_column_header,omitempty"`
+	Items           []string                `json:"items,omitempty"`
+	Rows            [][]string              `json:"rows,omitempty"`
+	Evidence        []generatedPlanEvidence `json:"evidence"`
 }
 
 type generatedPlanFidelityAudit struct {
@@ -242,7 +254,7 @@ func (p *PagePlanner) auditPlanFidelityWindow(ctx context.Context, params PlanPa
 		if err == nil {
 			lastOutput = append(lastOutput[:0], result.JSON...)
 			var audit *PlanFidelityAudit
-			audit, err = ValidatePlanFidelityAudit(result.JSON, params.SourceVersionID, modelSourceChunkViews(chunks), plan)
+			audit, _, err = parseAndGroundPlanFidelityAudit(result.JSON, params.SourceVersionID, modelSourceChunkViews(chunks), plan, false)
 			if err == nil {
 				remapPlanFidelityEvidence(audit, chunks)
 				return audit, nil
@@ -287,7 +299,11 @@ func planFidelityValidationFeedback(err error) string {
 
 func ValidatePlanFidelityAudit(raw []byte, sourceVersionID uuid.UUID, chunks []evidence.SourceChunk,
 	plan *ImportPlan) (*PlanFidelityAudit, error) {
-	audit, _, err := validatePlanFidelityAudit(raw, sourceVersionID, chunks, plan, false)
+	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil || compiledImportPlanFidelitySchema.Validate(instance) != nil {
+		return nil, fmt.Errorf("%w: import plan fidelity schema", ai.ErrInvalidOutput)
+	}
+	audit, _, err := parseAndGroundPlanFidelityAudit(raw, sourceVersionID, chunks, plan, false)
 	return audit, err
 }
 
@@ -296,15 +312,11 @@ func ValidatePlanFidelityAudit(raw []byte, sourceVersionID uuid.UUID, chunks []e
 // blocks, but it can never manufacture or broaden evidence.
 func salvagePlanFidelityAudit(raw []byte, sourceVersionID uuid.UUID, chunks []evidence.SourceChunk,
 	plan *ImportPlan) (*PlanFidelityAudit, int, error) {
-	return validatePlanFidelityAudit(raw, sourceVersionID, chunks, plan, true)
+	return parseAndGroundPlanFidelityAudit(raw, sourceVersionID, chunks, plan, true)
 }
 
-func validatePlanFidelityAudit(raw []byte, sourceVersionID uuid.UUID, chunks []evidence.SourceChunk,
+func parseAndGroundPlanFidelityAudit(raw []byte, sourceVersionID uuid.UUID, chunks []evidence.SourceChunk,
 	plan *ImportPlan, discardInvalidRepairs bool) (*PlanFidelityAudit, int, error) {
-	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-	if err != nil || compiledImportPlanFidelitySchema.Validate(instance) != nil {
-		return nil, 0, fmt.Errorf("%w: import plan fidelity schema", ai.ErrInvalidOutput)
-	}
 	var generated generatedPlanFidelityAudit
 	if err := json.Unmarshal(raw, &generated); err != nil {
 		return nil, 0, fmt.Errorf("%w: import plan fidelity document", ai.ErrInvalidOutput)
@@ -315,7 +327,10 @@ func validatePlanFidelityAudit(raw []byte, sourceVersionID uuid.UUID, chunks []e
 	}
 	for _, block := range generated.MissingBlocks {
 		audit.MissingBlocks = append(audit.MissingBlocks, PlanFidelityMissingBlock{
-			RouteIndex: block.RouteIndex, AfterHeading: block.AfterHeading, Text: block.Text,
+			RouteIndex: block.RouteIndex, AfterHeading: block.AfterHeading,
+			Type: block.Type, Text: block.Text, Kind: block.Kind,
+			Caption: block.Caption, HasColumnHeader: block.HasColumnHeader,
+			Items: normalizedGeneratedItems(block.Items), Rows: normalizedGeneratedRows(block.Rows),
 			Evidence: generatedEvidenceCandidates(block.Evidence),
 		})
 	}
@@ -346,9 +361,15 @@ func validatePlanFidelityAudit(raw []byte, sourceVersionID uuid.UUID, chunks []e
 	rejectedRepairs := 0
 	for index := range audit.MissingBlocks {
 		block := audit.MissingBlocks[index]
+		block.Type = strings.TrimSpace(block.Type)
+		if block.Type == "" {
+			block.Type = string(ast.BlockParagraph)
+		}
 		block.Text = strings.TrimSpace(block.Text)
+		block.Kind = strings.TrimSpace(block.Kind)
+		block.Caption = strings.TrimSpace(block.Caption)
 		block.AfterHeading = strings.TrimSpace(block.AfterHeading)
-		if block.RouteIndex < 0 || block.RouteIndex >= len(plan.Routes) || block.Text == "" {
+		if block.RouteIndex < 0 || block.RouteIndex >= len(plan.Routes) {
 			if discardInvalidRepairs {
 				rejectedRepairs++
 				continue
@@ -370,6 +391,13 @@ func validatePlanFidelityAudit(raw []byte, sourceVersionID uuid.UUID, chunks []e
 				continue
 			}
 			return nil, 0, ErrEvidenceRequired
+		}
+		if _, ok := missingBlockToPlannedBlock(block); !ok {
+			if discardInvalidRepairs {
+				rejectedRepairs++
+				continue
+			}
+			return nil, 0, fmt.Errorf("%w: import plan fidelity block content", ai.ErrInvalidOutput)
 		}
 		if block.AfterHeading != "" && !routeHasHeading(route, block.AfterHeading) {
 			// A valid fact is more important than a guessed section label. Append
@@ -483,19 +511,46 @@ func applyPlanFidelityAudits(plan *ImportPlan, audits []*PlanFidelityAudit) int 
 			if missing.RouteIndex < 0 || missing.RouteIndex >= len(plan.Routes) {
 				continue
 			}
-			route := &plan.Routes[missing.RouteIndex]
-			if routeContainsEquivalentProse(*route, missing.Text) {
+			block, ok := missingBlockToPlannedBlock(missing)
+			if !ok {
 				continue
 			}
-			block := PlannedBlock{
-				Type: string(ast.BlockParagraph), Mode: BlockAppend, TargetBlockID: nil,
-				Text: strings.TrimSpace(missing.Text), Evidence: missing.Evidence,
+			route := &plan.Routes[missing.RouteIndex]
+			if routeContainsEquivalentProse(*route, plannedBlockText(block)) {
+				continue
 			}
 			route.Blocks = insertPlanBlockAfterSection(route.Blocks, block, missing.AfterHeading)
 			applied++
 		}
 	}
 	return applied
+}
+
+func missingBlockToPlannedBlock(missing PlanFidelityMissingBlock) (PlannedBlock, bool) {
+	blockType := strings.TrimSpace(missing.Type)
+	if blockType == "" {
+		blockType = string(ast.BlockParagraph)
+	}
+	block := PlannedBlock{
+		Type:            blockType,
+		Mode:            BlockAppend,
+		TargetBlockID:   nil,
+		Text:            strings.TrimSpace(missing.Text),
+		Kind:            strings.TrimSpace(missing.Kind),
+		Caption:         strings.TrimSpace(missing.Caption),
+		HasColumnHeader: missing.HasColumnHeader,
+		Items:           append([]string(nil), missing.Items...),
+		Rows:            cloneRows(missing.Rows),
+		Children:        []PlannedBlock{},
+		Evidence:        missing.Evidence,
+	}
+	if block.Type == string(ast.BlockCallout) && block.Kind == "" {
+		block.Kind = string(ast.CalloutInfo)
+	}
+	if !validPlannedBlockContent(block) {
+		return PlannedBlock{}, false
+	}
+	return block, true
 }
 
 func insertPlanBlockAfterSection(blocks []PlannedBlock, block PlannedBlock, afterHeading string) []PlannedBlock {
@@ -728,9 +783,13 @@ func plannedBlockGroundingScore(block PlannedBlock) float64 {
 		return 0
 	}
 	statements := splitPlanSentences(plannedBlockText(block))
-	if block.Type == string(ast.BlockBulletList) ||
-		block.Type == string(ast.BlockOrderedList) {
+	switch block.Type {
+	case string(ast.BlockBulletList), string(ast.BlockOrderedList):
 		statements = block.Items
+	case string(ast.BlockTable):
+		if tableText := strings.TrimSpace(plannedBlockText(block)); tableText != "" {
+			statements = []string{tableText}
+		}
 	}
 	if len(statements) == 0 {
 		return 0
@@ -757,7 +816,7 @@ func plannedBlockGroundingScore(block PlannedBlock) float64 {
 		case ratio >= 0.12:
 			lengthScore = 0.70
 		}
-		minimum = min(minimum, lengthScore*planEvidenceTokenSupport(statement, block.Evidence))
+		minimum = min(minimum, lengthScore*planEvidenceTokenSupport(statement, evidence))
 	}
 	return minimum
 }
@@ -931,21 +990,4 @@ func planRoutingScore(plan *ImportPlan) float64 {
 
 func clampUnit(value float64) float64 {
 	return max(0, min(1, value))
-}
-
-func mustCompileImportPlanFidelitySchema() *jsonschema.Schema {
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(importPlanFidelitySchemaJSON))
-	if err != nil {
-		panic(err)
-	}
-	compiler := jsonschema.NewCompiler()
-	compiler.AssertFormat()
-	if err := compiler.AddResource(ImportPlanFidelitySchemaURL, doc); err != nil {
-		panic(err)
-	}
-	schema, err := compiler.Compile(ImportPlanFidelitySchemaURL)
-	if err != nil {
-		panic(err)
-	}
-	return schema
 }

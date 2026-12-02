@@ -355,11 +355,6 @@ func (s *Service) SaveSnapshot(
 	return result, nil
 }
 
-// LoadRecovery returns the latest snapshot plus all subsequent updates.
-func (s *Service) LoadRecovery(ctx context.Context, documentID uuid.UUID) (Recovery, error) {
-	return s.LoadSince(ctx, documentID, 0)
-}
-
 // LoadSince returns updates after a reconnect cursor. If the cursor predates
 // compacted updates, the latest snapshot is returned before its subsequent
 // updates.

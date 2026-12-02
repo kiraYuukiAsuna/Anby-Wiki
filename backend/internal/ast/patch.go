@@ -5,8 +5,8 @@
 package ast
 
 import (
-	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // PatchOpType 是 v1 支持的 Patch 操作。
@@ -64,31 +64,51 @@ func ApplyPatch(doc *Document, p Patch) (*Document, error) {
 	if doc == nil {
 		return nil, patchErrorf(p.Op, "输入文档为 nil")
 	}
-	out, err := cloneDocument(doc)
-	if err != nil {
-		return nil, &PatchError{Op: p.Op, Reason: "深拷贝输入文档失败", Err: err}
-	}
+	return ApplyPatches(doc, []Patch{p})
+}
 
-	switch p.Op {
-	case OpReplaceBlock:
-		err = applyReplace(out, p)
-	case OpInsertBlock:
-		err = applyInsert(out, p)
-	case OpDeleteBlock:
-		err = applyDelete(out, p)
-	case OpMoveBlock:
-		err = applyMove(out, p)
-	default:
-		err = patchErrorf(p.Op, "未知操作 %q", string(p.Op))
+// ApplyPatches 将一组有序 Patch 依次应用到 doc 的单次深拷贝上，并在末尾统一执行一次
+// AST v1 Schema 校验；doc 本身不被修改，任一步失败都不返回部分结果。
+func ApplyPatches(doc *Document, patches []Patch) (*Document, error) {
+	var firstOp PatchOpType
+	if len(patches) > 0 {
+		firstOp = patches[0].Op
 	}
-	if err != nil {
-		return nil, err
+	if doc == nil {
+		return nil, patchErrorf(firstOp, "输入文档为 nil")
 	}
-
+	out := CloneDocument(doc)
+	lastOp := firstOp
+	for _, p := range patches {
+		lastOp = p.Op
+		if err := ApplyPatchInPlace(out, p); err != nil {
+			return nil, err
+		}
+	}
 	if err := Validate(out); err != nil {
-		return nil, &PatchError{Op: p.Op, Reason: "结果未通过 AST v1 Schema 校验", Err: err}
+		return nil, &PatchError{Op: lastOp, Reason: "结果未通过 AST v1 Schema 校验", Err: err}
 	}
 	return out, nil
+}
+
+// ApplyPatchInPlace 在调用方已独占持有的 doc 副本上原地执行单个结构 Patch（会深拷贝
+// 新插入/替换的 Block 以隔离入参别名），不做整篇文档的 JSON Schema 校验。
+func ApplyPatchInPlace(doc *Document, p Patch) error {
+	if doc == nil {
+		return patchErrorf(p.Op, "输入文档为 nil")
+	}
+	switch p.Op {
+	case OpReplaceBlock:
+		return applyReplace(doc, p)
+	case OpInsertBlock:
+		return applyInsert(doc, p)
+	case OpDeleteBlock:
+		return applyDelete(doc, p)
+	case OpMoveBlock:
+		return applyMove(doc, p)
+	default:
+		return patchErrorf(p.Op, "未知操作 %q", string(p.Op))
+	}
 }
 
 func applyReplace(doc *Document, p Patch) error {
@@ -99,11 +119,7 @@ func applyReplace(doc *Document, p Patch) error {
 	if !ok {
 		return patchErrorf(p.Op, "目标 Block 不存在: %s", p.ID)
 	}
-	nb, err := cloneBlock(p.Block)
-	if err != nil {
-		return &PatchError{Op: p.Op, Reason: "深拷贝替换 Block 失败", Err: err}
-	}
-	(*siblingsOf(doc, loc))[loc.Index] = nb
+	(*siblingsOf(doc, loc))[loc.Index] = CloneBlock(p.Block)
 	return nil
 }
 
@@ -119,11 +135,7 @@ func applyInsert(doc *Document, p Patch) error {
 	if p.Index < 0 || p.Index > len(*children) {
 		return patchErrorf(p.Op, "索引越界: index=%d, children 长度=%d", p.Index, len(*children))
 	}
-	nb, err := cloneBlock(p.Block)
-	if err != nil {
-		return &PatchError{Op: p.Op, Reason: "深拷贝插入 Block 失败", Err: err}
-	}
-	*children = insertAt(*children, p.Index, nb)
+	*children = insertAt(*children, p.Index, CloneBlock(p.Block))
 	return nil
 }
 
@@ -191,26 +203,60 @@ func insertAt(s []*Block, i int, b *Block) []*Block {
 	return s
 }
 
-func cloneDocument(doc *Document) (*Document, error) {
-	raw, err := json.Marshal(doc)
-	if err != nil {
-		return nil, fmt.Errorf("ast: 序列化文档失败: %w", err)
+// CloneDocument 在内存中深拷贝 Document，不经过 JSON 编解码往返。
+func CloneDocument(doc *Document) *Document {
+	if doc == nil {
+		return nil
 	}
-	var out Document
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("ast: 解码文档失败: %w", err)
-	}
-	return &out, nil
+	out := *doc
+	out.Children = cloneBlocks(doc.Children)
+	return &out
 }
 
-func cloneBlock(b *Block) (*Block, error) {
-	raw, err := json.Marshal(b)
-	if err != nil {
-		return nil, fmt.Errorf("ast: 序列化 Block 失败: %w", err)
+// CloneBlock 在内存中深拷贝单个 Block 及其子树。
+func CloneBlock(b *Block) *Block {
+	if b == nil {
+		return nil
 	}
-	var out Block
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("ast: 解码 Block 失败: %w", err)
+	out := *b
+	if b.Checked != nil {
+		v := *b.Checked
+		out.Checked = &v
 	}
-	return &out, nil
+	if b.DurationSeconds != nil {
+		v := *b.DurationSeconds
+		out.DurationSeconds = &v
+	}
+	if b.Items != nil {
+		out.Items = slices.Clone(b.Items)
+	}
+	if b.Actions != nil {
+		out.Actions = make([]ButtonAction, len(b.Actions))
+		for i, a := range b.Actions {
+			ac := a
+			if a.EntityID != nil {
+				id := *a.EntityID
+				ac.EntityID = &id
+			}
+			ac.Blocks = cloneBlocks(a.Blocks)
+			ac.Values = slices.Clone(a.Values)
+			ac.Payload = slices.Clone(a.Payload)
+			out.Actions[i] = ac
+		}
+	}
+	out.DisplayConfig = slices.Clone(b.DisplayConfig)
+	out.Content = slices.Clone(b.Content)
+	out.Children = cloneBlocks(b.Children)
+	return &out
+}
+
+func cloneBlocks(blocks []*Block) []*Block {
+	if blocks == nil {
+		return nil
+	}
+	out := make([]*Block, len(blocks))
+	for i, b := range blocks {
+		out[i] = CloneBlock(b)
+	}
+	return out
 }

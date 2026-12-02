@@ -150,14 +150,9 @@ func (s *ExtractionService) generateBatch(ctx context.Context, params ExtractPar
 		return nil, 0, err
 	}
 
-	var candidates *Candidates
-	if len(chunks) > 0 {
-		candidates, _, err = ValidateCandidatesFromChunks(result.JSON, params.SourceVersionID, modelSourceChunkViews(chunks))
-		if err == nil {
-			remapCandidatesEvidence(candidates, chunks)
-		}
-	} else {
-		candidates, _, err = ValidateCandidates(ctx, result.JSON, params.SourceVersionID, s.chunks)
+	candidates, _, err := parseAndGroundCandidates(result.JSON, params.SourceVersionID, modelSourceChunkViews(chunks))
+	if err == nil {
+		remapCandidatesEvidence(candidates, chunks)
 	}
 	if errors.Is(err, ErrEvidenceRequired) {
 		return s.splitBatch(ctx, params, chunks)
@@ -266,6 +261,10 @@ func (s *ExtractionService) mergeCandidateBatches(sourceVersionID uuid.UUID,
 			if index, ok := entityByKey[key]; ok {
 				existing := &merged.Entities[index]
 				entityIDs[originalID] = existing.CandidateID
+				if utf8.RuneCountInString(strings.TrimSpace(candidate.Description)) >
+					utf8.RuneCountInString(strings.TrimSpace(existing.Description)) {
+					existing.Description = strings.TrimSpace(candidate.Description)
+				}
 				existing.Aliases = mergeAliases(existing.Aliases, candidate.Aliases)
 				existing.Evidence = mergeCandidateEvidence(existing.Evidence, candidate.Evidence)
 				existing.Confidence = max(existing.Confidence, candidate.Confidence)
@@ -280,6 +279,7 @@ func (s *ExtractionService) mergeCandidateBatches(sourceVersionID uuid.UUID,
 				return nil, err
 			}
 			candidate.CandidateID = candidateID
+			candidate.Description = strings.TrimSpace(candidate.Description)
 			candidate.Aliases = mergeAliases(nil, candidate.Aliases)
 			candidate.Evidence = mergeCandidateEvidence(nil, candidate.Evidence)
 			entityIDs[originalID] = candidateID

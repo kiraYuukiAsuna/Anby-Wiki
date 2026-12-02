@@ -749,13 +749,6 @@ func (a *App) invoke(
 	if err != nil {
 		return remoteResponse{}, err
 	}
-	if isJSONContentType(actualContentType) && len(raw) > 0 {
-		if err := a.contract.ValidateResponse(
-			input.OperationID, response.StatusCode, actualContentType, decoded,
-		); err != nil {
-			return remoteResponse{}, fmt.Errorf("response validation failed: %w", err)
-		}
-	}
 	return remoteResponse{
 		Status: response.StatusCode, ContentType: actualContentType,
 		RequestID: response.Header.Get("X-Request-ID"),

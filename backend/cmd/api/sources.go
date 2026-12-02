@@ -4,10 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/anby/wiki/backend/internal/evidence"
@@ -223,7 +221,7 @@ func (a *SourceAPI) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *SourceAPI) get(w http.ResponseWriter, r *http.Request) {
-	id, ok := sourcePathID(w, r, "id")
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -249,7 +247,7 @@ func (a *SourceAPI) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *SourceAPI) versions(w http.ResponseWriter, r *http.Request) {
-	id, ok := sourcePathID(w, r, "id")
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -275,7 +273,7 @@ func (a *SourceAPI) versions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *SourceAPI) chunks(w http.ResponseWriter, r *http.Request) {
-	id, ok := sourcePathID(w, r, "id")
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -352,16 +350,6 @@ func (a *SourceAPI) createCitation(w http.ResponseWriter, r *http.Request) {
 		"quotation": value.Quotation, "quotation_hash": value.QuotationHash,
 		"created_by": value.CreatedBy, "created_at": value.CreatedAt,
 	})
-}
-
-func sourcePathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, bool) {
-	id, err := uuid.Parse(chi.URLParam(r, name))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest,
-			strings.ReplaceAll(name, "_", " ")+" 不是合法 UUID")
-		return uuid.Nil, false
-	}
-	return id, true
 }
 
 func sourceError(w http.ResponseWriter, r *http.Request, err error) {

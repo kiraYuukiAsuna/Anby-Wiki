@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/anby/wiki/backend/internal/dataset"
@@ -60,7 +59,7 @@ func (a *DatasetAPI) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *DatasetAPI) get(w http.ResponseWriter, r *http.Request) {
-	id, ok := datasetPathID(w, r, "id")
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -78,7 +77,7 @@ type recordRequest struct {
 }
 
 func (a *DatasetAPI) listRecords(w http.ResponseWriter, r *http.Request) {
-	datasetID, ok := datasetPathID(w, r, "id")
+	datasetID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -101,7 +100,7 @@ func (a *DatasetAPI) createRecord(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	datasetID, ok := datasetPathID(w, r, "id")
+	datasetID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -125,7 +124,7 @@ func (a *DatasetAPI) updateRecord(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	recordID, ok := datasetPathID(w, r, "id")
+	recordID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -150,7 +149,7 @@ type createViewRequest struct {
 }
 
 func (a *DatasetAPI) listViews(w http.ResponseWriter, r *http.Request) {
-	datasetID, ok := datasetPathID(w, r, "id")
+	datasetID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -167,7 +166,7 @@ func (a *DatasetAPI) createView(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	datasetID, ok := datasetPathID(w, r, "id")
+	datasetID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -187,7 +186,7 @@ func (a *DatasetAPI) createView(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *DatasetAPI) getView(w http.ResponseWriter, r *http.Request) {
-	viewID, ok := datasetPathID(w, r, "id")
+	viewID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -200,7 +199,7 @@ func (a *DatasetAPI) getView(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *DatasetAPI) queryView(w http.ResponseWriter, r *http.Request) {
-	viewID, ok := datasetPathID(w, r, "id")
+	viewID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -223,7 +222,7 @@ type queryViewRequest struct {
 }
 
 func (a *DatasetAPI) queryViewWithFilter(w http.ResponseWriter, r *http.Request) {
-	viewID, ok := datasetPathID(w, r, "id")
+	viewID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -247,7 +246,7 @@ func (a *DatasetAPI) queryViewWithFilter(w http.ResponseWriter, r *http.Request)
 }
 
 func (a *DatasetAPI) getPublicForm(w http.ResponseWriter, r *http.Request) {
-	viewID, ok := datasetPathID(w, r, "id")
+	viewID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -264,7 +263,7 @@ type publicFormSubmissionRequest struct {
 }
 
 func (a *DatasetAPI) submitPublicForm(w http.ResponseWriter, r *http.Request) {
-	viewID, ok := datasetPathID(w, r, "id")
+	viewID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -280,16 +279,6 @@ func (a *DatasetAPI) submitPublicForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, result)
-}
-
-func datasetPathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, bool) {
-	value, err := uuid.Parse(chi.URLParam(r, name))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest,
-			"id 不是合法 UUID")
-		return uuid.Nil, false
-	}
-	return value, true
 }
 
 func datasetError(w http.ResponseWriter, r *http.Request, err error) {

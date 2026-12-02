@@ -152,7 +152,7 @@ func (s *ApplyService) applyPageLifecycleInTx(
 		}
 		if s.auth != nil {
 			if err := s.auth.CheckTx(
-				ctx, tx, actorID, wikiIDForProposal(ctx, tx, s.repo, proposal),
+				ctx, tx, actorID, wikiIDForProposal(proposal),
 				ActionRename, op.Target.PageID,
 			); err != nil {
 				return nil, err
@@ -184,7 +184,7 @@ func (s *ApplyService) applyPageLifecycleInTx(
 		}
 		if s.auth != nil {
 			if err := s.auth.CheckTx(
-				ctx, tx, actorID, wikiIDForProposal(ctx, tx, s.repo, proposal),
+				ctx, tx, actorID, wikiIDForProposal(proposal),
 				ActionEdit, op.Target.PageID,
 			); err != nil {
 				return nil, err

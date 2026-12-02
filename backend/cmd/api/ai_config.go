@@ -43,8 +43,8 @@ func aiConfigProbePrompts() []ai.Prompt {
 		{
 			Key: aiConfigVisionProbeKey, Version: 1,
 			System:       "Analyze the attached rendered page. Return only JSON conforming exactly to the supplied schema.",
-			User:         "This is page 1 of a one-page diagnostic document. Return schema_version 1 and page 1. The page may contain no meaningful elements.",
-			OutputSchema: importer.DocumentPageAnalysisSchemaJSON(),
+			User:         "This is page 1 of a one-page diagnostic document. Return schema_version 1 and empty section_path, elements, and warnings arrays.",
+			OutputSchema: importer.DocumentPageLayoutSchemaJSON(),
 		},
 	}
 }
@@ -209,12 +209,11 @@ func (a *AIConfigAPI) test(w http.ResponseWriter, r *http.Request, wikiID uuid.U
 		aiConfigError(w, r, err)
 		return
 	}
-	var pageAnalysis struct {
+	var pageLayout struct {
 		SchemaVersion int `json:"schema_version"`
-		Page          int `json:"page"`
 	}
-	if json.Unmarshal(visionResult.JSON, &pageAnalysis) != nil ||
-		pageAnalysis.SchemaVersion != 1 || pageAnalysis.Page != 1 {
+	if json.Unmarshal(visionResult.JSON, &pageLayout) != nil ||
+		pageLayout.SchemaVersion != 1 {
 		aiConfigError(w, r, ai.ErrInvalidOutput)
 		return
 	}

@@ -3,7 +3,6 @@ package importer
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -21,12 +21,12 @@ import (
 	"github.com/anby/wiki/backend/internal/evidence"
 	"github.com/anby/wiki/backend/internal/page"
 	"github.com/anby/wiki/backend/internal/platform/id"
+	"github.com/anby/wiki/contracts"
 )
 
 const (
-	ImportPlanSchemaURL           = "https://anby.wiki/schemas/import-plan/v1/plan.schema.json"
 	ImportPlanGenerationSchemaURL = "https://anby.wiki/schemas/import-plan-generation/v1/plan.schema.json"
-	ImportPlanPromptKey           = "source-import-plan-v13"
+	ImportPlanPromptKey           = "source-import-plan-v14"
 	planBatchConcurrency          = 3
 	planLeafValidationAttempts    = 3
 
@@ -49,28 +49,16 @@ var (
 	ErrPlanTargetConflict = errors.New("importer: 页面规划目标冲突")
 )
 
-//go:embed schema/import-plan.schema.json
-var importPlanSchemaJSON []byte
-
-var compiledImportPlanSchema = mustCompileImportPlanSchema()
-
-//go:embed schema/import-plan-generation.schema.json
-var importPlanGenerationSchemaJSON []byte
-
 var compiledImportPlanGenerationSchema = mustCompileJSONSchema(
 	ImportPlanGenerationSchemaURL,
-	importPlanGenerationSchemaJSON,
+	contracts.ImportPlanGenerationSchemaJSON,
 )
-
-func ImportPlanSchemaJSON() json.RawMessage {
-	return append(json.RawMessage(nil), importPlanSchemaJSON...)
-}
 
 // ImportPlanGenerationSchemaJSON is deliberately smaller than the persisted
 // ImportPlan contract. The model supplies semantic choices and exact quotes;
 // the service owns immutable IDs, offsets, page metadata, defaults, and score.
 func ImportPlanGenerationSchemaJSON() json.RawMessage {
-	return append(json.RawMessage(nil), importPlanGenerationSchemaJSON...)
+	return append(json.RawMessage(nil), contracts.ImportPlanGenerationSchemaJSON...)
 }
 
 type SourceProfile struct {
@@ -337,6 +325,9 @@ func (p *PagePlanner) Plan(ctx context.Context, params PlanParams) (*PlanResult,
 	plan.Routes = normalizePlanLinks(plan.Routes)
 	plan.Routes = ensureRequestedPlanLinks(plan.Routes, candidatePages, params.Instructions)
 	plan.Routes = ensureMentionedPlanLinks(plan.Routes, candidatePages)
+	plan.Routes = ensureSiblingPlanLinks(plan.Routes)
+	plan.Routes = mergePageRoutes(plan.Routes)
+	plan.Routes = normalizePlanLinks(plan.Routes)
 	refineImportPlan(plan)
 	ensurePlanPreformattedBlocks(plan, params.Chunks, params.Instructions)
 	ensurePlanStructuredBlocks(plan, params.Chunks)
@@ -572,7 +563,7 @@ func (p *PagePlanner) generateValidatedPlanBatch(ctx context.Context, params Pla
 		if err != nil {
 			return nil, nil, err
 		}
-		plan, _, err := DecodeGeneratedImportPlan(result.JSON, params.SourceVersionID, modelSourceChunkViews(chunks),
+		plan, _, err := parseAndGroundImportPlan(result.JSON, params.SourceVersionID, modelSourceChunkViews(chunks),
 			candidates, params.collectionCandidates, params.RouteMode)
 		if err == nil {
 			remapImportPlanEvidence(plan, chunks)
@@ -646,138 +637,6 @@ func (p *PagePlanner) generatePlanOnce(ctx context.Context, params PlanParams, c
 		},
 		ImportJobID: params.ImportJobID, ImportRunID: params.ImportRunID,
 	})
-}
-
-func ValidateImportPlan(raw []byte, sourceVersionID uuid.UUID, chunks []evidence.SourceChunk,
-	candidates []PageCandidate, routeMode, preferredTitle string) (*ImportPlan, json.RawMessage, error) {
-	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-	if err != nil || compiledImportPlanSchema.Validate(instance) != nil {
-		return nil, nil, fmt.Errorf("%w: import plan schema", ai.ErrInvalidOutput)
-	}
-	var plan ImportPlan
-	if err := json.Unmarshal(raw, &plan); err != nil {
-		return nil, nil, fmt.Errorf("%w: import plan document", ai.ErrInvalidOutput)
-	}
-	if plan.SourceVersionID != sourceVersionID {
-		plan.SourceVersionID = sourceVersionID
-		plan.QualityScore *= 0.9
-	}
-	candidateByID := make(map[uuid.UUID]PageCandidate, len(candidates))
-	blockOwner := map[string]uuid.UUID{}
-	blockByID := map[string]PageCandidateBlock{}
-	for _, candidate := range candidates {
-		candidateByID[candidate.PageID] = candidate
-		for _, block := range candidate.Blocks {
-			blockOwner[block.ID] = candidate.PageID
-			blockByID[block.ID] = block
-		}
-	}
-	catalog := newEvidenceCatalog(sourceVersionID, chunks)
-	originalBlocks, retainedBlocks := 0, 0
-	routes := make([]PageRoute, 0, len(plan.Routes))
-	for _, route := range plan.Routes {
-		route.Title = strings.TrimSpace(route.Title)
-		route.Reason = strings.TrimSpace(route.Reason)
-		if route.Title == "" || route.Reason == "" {
-			continue
-		}
-		if route.Action == RouteUpdate || route.Action == RouteLink {
-			if route.PageID == nil {
-				if route.Action == RouteUpdate {
-					continue
-				}
-			} else {
-				candidate, ok := candidateByID[*route.PageID]
-				if !ok {
-					continue
-				}
-				route.Title = candidate.Title
-				if route.PlannedRevisionID == nil {
-					route.PlannedRevisionID = candidate.CurrentRevisionID
-				}
-			}
-		}
-		if route.Action == RouteLink {
-			route.Evidence = catalog.normalize(route.Evidence)
-			if len(route.Evidence) == 0 {
-				continue
-			}
-			route.RelatedTo = normalizedRelatedTitles(route.RelatedTo)
-			if len(route.RelatedTo) == 0 {
-				continue
-			}
-		}
-		if routeMode == RouteModeForceCreate && route.Action != RouteCreate && route.Action != RouteIgnore {
-			continue
-		}
-		if routeMode == RouteModeForceUpdate && route.Action != RouteUpdate && route.Action != RouteIgnore {
-			continue
-		}
-		blocks := make([]PlannedBlock, 0, len(route.Blocks))
-		for _, block := range route.Blocks {
-			originalBlocks++
-			block.Evidence = catalog.normalize(block.Evidence)
-			if len(block.Evidence) == 0 {
-				continue
-			}
-			if route.Action == RouteCreate && (block.Mode != BlockAppend || block.TargetBlockID != nil) {
-				continue
-			}
-			if route.Action == RouteUpdate && block.Mode == BlockReplace {
-				if block.TargetBlockID == nil || blockOwner[*block.TargetBlockID] != *route.PageID {
-					continue
-				}
-				if block.TargetBlockHash == nil {
-					if candidateBlock, ok := blockByID[*block.TargetBlockID]; ok {
-						hash := candidateBlock.Hash
-						block.TargetBlockHash = &hash
-					}
-				}
-			}
-			if route.Action == RouteUpdate && block.Mode == BlockAppend && block.TargetBlockID != nil {
-				continue
-			}
-			if !validPlannedBlockContent(block) {
-				continue
-			}
-			retainedBlocks++
-			blocks = append(blocks, block)
-		}
-		route.Blocks = blocks
-		if (route.Action == RouteCreate || route.Action == RouteUpdate) && len(route.Blocks) == 0 {
-			continue
-		}
-		routes = append(routes, route)
-	}
-	plan.Routes = routes
-	if routeMode == RouteModeForceCreate {
-		wanted, err := page.NormalizeTitle(preferredTitle)
-		if err != nil {
-			return nil, nil, err
-		}
-		found := false
-		for index := range plan.Routes {
-			if plan.Routes[index].Action != RouteCreate {
-				continue
-			}
-			title, titleErr := page.NormalizeTitle(plan.Routes[index].Title)
-			if titleErr == nil && title == wanted {
-				plan.Routes[index].Title = strings.TrimSpace(preferredTitle)
-				found = true
-			}
-		}
-		if !found {
-			return nil, nil, ErrNoPagePlan
-		}
-	}
-	if originalBlocks > 0 && retainedBlocks == 0 && plan.Profile.Useful {
-		return nil, nil, ErrEvidenceRequired
-	}
-	if originalBlocks > 0 && retainedBlocks < originalBlocks {
-		plan.QualityScore *= float64(retainedBlocks) / float64(originalBlocks)
-	}
-	canonical, _ := json.Marshal(&plan)
-	return &plan, canonical, nil
 }
 
 func validPlannedBlockContent(block PlannedBlock) bool {
@@ -1382,11 +1241,16 @@ func mergePlannedCollections(left, right []PlannedCollectionMembership) []Planne
 
 func normalizePlanLinks(routes []PageRoute) []PageRoute {
 	actionableTitles := map[string]string{}
+	createTitles := map[string]string{}
 	for _, route := range routes {
 		if route.Action != RouteCreate && route.Action != RouteUpdate {
 			continue
 		}
-		actionableTitles[normalizedPlanText(route.Title)] = route.Title
+		key := normalizedPlanText(route.Title)
+		actionableTitles[key] = route.Title
+		if route.Action == RouteCreate {
+			createTitles[key] = route.Title
+		}
 	}
 	result := make([]PageRoute, 0, len(routes))
 	for _, route := range routes {
@@ -1394,12 +1258,20 @@ func normalizePlanLinks(routes []PageRoute) []PageRoute {
 			result = append(result, route)
 			continue
 		}
+		if route.PageID == nil {
+			canonicalTitle, ok := createTitles[normalizedPlanText(route.Title)]
+			if !ok {
+				continue
+			}
+			route.Title = canonicalTitle
+		}
 		resolved := make([]string, 0, len(route.RelatedTo))
 		seen := map[string]bool{}
+		targetKey := normalizedPlanText(route.Title)
 		for _, rawTitle := range route.RelatedTo {
 			key := normalizedPlanText(rawTitle)
 			title, ok := actionableTitles[key]
-			if !ok || seen[key] {
+			if !ok || key == targetKey || seen[key] {
 				continue
 			}
 			seen[key] = true
@@ -1410,6 +1282,90 @@ func normalizePlanLinks(routes []PageRoute) []PageRoute {
 		}
 		route.RelatedTo = resolved
 		result = append(result, route)
+	}
+	return result
+}
+
+func ensureSiblingPlanLinks(routes []PageRoute) []PageRoute {
+	actionable := make([]PageRoute, 0, len(routes))
+	for _, route := range routes {
+		if route.Action == RouteCreate || route.Action == RouteUpdate {
+			actionable = append(actionable, route)
+		}
+	}
+	if len(actionable) < 2 {
+		return routes
+	}
+	for _, source := range actionable {
+		sourceKey := normalizedIdentityText(source.Title)
+		for _, target := range actionable {
+			targetKey := normalizedIdentityText(target.Title)
+			if sourceKey == "" || targetKey == "" || sourceKey == targetKey {
+				continue
+			}
+			linkEvidence := siblingMentionEvidence(source, target.Title)
+			if len(linkEvidence) == 0 && len(actionable) <= 6 {
+				linkEvidence = firstRouteBlockEvidence(target, 2)
+			}
+			if len(linkEvidence) == 0 {
+				continue
+			}
+			var targetPageID *uuid.UUID
+			if target.PageID != nil {
+				idCopy := *target.PageID
+				targetPageID = &idCopy
+			}
+			routes = append(routes, PageRoute{
+				Action:     RouteLink,
+				Title:      target.Title,
+				PageID:     targetPageID,
+				Reason:     "Co-routed encyclopedia pages from the same source are cross-linked.",
+				Confidence: min(source.Confidence, target.Confidence),
+				RelatedTo:  []string{source.Title},
+				Evidence:   linkEvidence,
+				Blocks:     []PlannedBlock{},
+			})
+		}
+	}
+	return routes
+}
+
+func siblingMentionEvidence(source PageRoute, targetTitle string) []CandidateEvidence {
+	keys := map[string]bool{}
+	addPlanIdentityKeys(keys, targetTitle)
+	result := make([]CandidateEvidence, 0, 2)
+	for _, block := range source.Blocks {
+		blockText := plannedBlockText(block)
+		mentioned := false
+		for key := range keys {
+			if utf8.RuneCountInString(key) >= 2 &&
+				strings.Contains(" "+normalizedIdentityText(blockText)+" ", " "+key+" ") {
+				mentioned = true
+				break
+			}
+		}
+		if !mentioned {
+			continue
+		}
+		for _, item := range plannedBlockEvidence(block) {
+			result = mergeCandidateEvidence(result, []CandidateEvidence{item})
+			if len(result) >= 2 {
+				return result[:2]
+			}
+		}
+	}
+	return result
+}
+
+func firstRouteBlockEvidence(route PageRoute, limit int) []CandidateEvidence {
+	result := make([]CandidateEvidence, 0, limit)
+	for _, block := range route.Blocks {
+		for _, item := range plannedBlockEvidence(block) {
+			result = mergeCandidateEvidence(result, []CandidateEvidence{item})
+			if len(result) >= limit {
+				return result[:limit]
+			}
+		}
 	}
 	return result
 }
@@ -1747,10 +1703,6 @@ func chunkTexts(chunks []evidence.SourceChunk) []string {
 		result[index] = chunks[index].TextContent
 	}
 	return result
-}
-
-func mustCompileImportPlanSchema() *jsonschema.Schema {
-	return mustCompileJSONSchema(ImportPlanSchemaURL, importPlanSchemaJSON)
 }
 
 func mustCompileJSONSchema(schemaURL string, raw []byte) *jsonschema.Schema {

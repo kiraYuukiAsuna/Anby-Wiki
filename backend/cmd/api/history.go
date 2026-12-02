@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/anby/wiki/backend/internal/ast"
@@ -98,9 +97,8 @@ func (a *HistoryAPI) getRevision(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	revisionID, err := uuid.Parse(chi.URLParam(r, "rid"))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "路径 rid 不是合法 UUID")
+	revisionID, ok := pathUUIDFrom(w, r, "rid")
+	if !ok {
 		return
 	}
 	includeRender := r.URL.Query().Get("include_render")

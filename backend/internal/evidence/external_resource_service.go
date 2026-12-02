@@ -71,16 +71,6 @@ func (s *ExternalResourceService) Upsert(ctx context.Context, rawURL string) (*E
 	return s.UpsertInTx(ctx, nil, rawURL)
 }
 
-// UpdateExternalResourceStatusParams 是健康检查结果的可变字段。
-// nil 可选字段表示把对应数据库列清为 NULL；Status 必填且须为合法枚举。
-type UpdateExternalResourceStatusParams struct {
-	Status           string
-	HTTPStatus       *int32
-	ContentHash      *string
-	CanonicalURL     *string
-	RedirectTargetID *uuid.UUID
-}
-
 // ExternalResourceCheckResult is one health probe result. The service derives
 // retry state so callers cannot persist an unbounded or negative schedule.
 type ExternalResourceCheckResult struct {
@@ -100,34 +90,6 @@ const (
 	maxFailureBackoff   = 7 * 24 * time.Hour
 )
 
-// UpdateExternalResourceStatus 只更新 external_resource 自身状态，不触碰 Page、
-// Revision 或 Outbox。它供后续 M9-T05 健康检查任务调用，是 INV-12 的写入基础。
-func (s *ExternalResourceService) UpdateExternalResourceStatus(ctx context.Context, resourceID uuid.UUID, params UpdateExternalResourceStatusParams) (*ExternalResource, error) {
-	if !IsValidExternalResourceStatus(params.Status) {
-		return nil, fmt.Errorf("%w: external_resource status=%q", ErrInvalidSourceInput, params.Status)
-	}
-	if params.HTTPStatus != nil && (*params.HTTPStatus < 100 || *params.HTTPStatus > 599) {
-		return nil, fmt.Errorf("%w: http_status=%d", ErrInvalidSourceInput, *params.HTTPStatus)
-	}
-
-	canonicalURL := params.CanonicalURL
-	if canonicalURL != nil {
-		normalized, err := NormalizeURL(*canonicalURL)
-		if err != nil {
-			return nil, fmt.Errorf("evidence: canonical_url 非法: %w", err)
-		}
-		canonicalURL = &normalized
-	}
-	contentHash := params.ContentHash
-	if contentHash != nil {
-		trimmed := strings.TrimSpace(*contentHash)
-		contentHash = &trimmed
-	}
-
-	return s.repo.UpdateExternalResourceStatus(ctx, resourceID, params.Status,
-		params.HTTPStatus, contentHash, canonicalURL, params.RedirectTargetID)
-}
-
 // ClaimDue leases a bounded batch of resources for probing.
 func (s *ExternalResourceService) ClaimDue(ctx context.Context, limit int) ([]ExternalResource, error) {
 	if limit <= 0 || limit > 100 {
@@ -140,11 +102,7 @@ func (s *ExternalResourceService) ClaimDue(ctx context.Context, limit int) ([]Ex
 // backoff: success resets failures; broken/blocked doubles from one hour to
 // seven days.
 func (s *ExternalResourceService) CompleteCheck(ctx context.Context, resource ExternalResource, result ExternalResourceCheckResult) (*ExternalResource, error) {
-	params := UpdateExternalResourceStatusParams{
-		Status: result.Status, HTTPStatus: result.HTTPStatus, ContentHash: result.ContentHash,
-		CanonicalURL: result.CanonicalURL, RedirectTargetID: result.RedirectTargetID,
-	}
-	if err := validateExternalResourceStatusParams(&params); err != nil {
+	if err := validateExternalResourceCheckResult(&result); err != nil {
 		return nil, err
 	}
 
@@ -166,7 +124,7 @@ func (s *ExternalResourceService) CompleteCheck(ctx context.Context, resource Ex
 		return nil, fmt.Errorf("%w: id=%s token 为空", ErrExternalResourceLeaseLost, resource.ID)
 	}
 	return s.repo.CompleteExternalResourceCheck(ctx, resource.ID, result.Status, result.HTTPStatus,
-		params.ContentHash, params.CanonicalURL, result.RedirectTargetID, failures, int64(next/time.Second),
+		result.ContentHash, result.CanonicalURL, result.RedirectTargetID, failures, int64(next/time.Second),
 		*resource.LeaseToken)
 }
 
@@ -194,23 +152,23 @@ func failureBackoff(failures int) time.Duration {
 	return backoff
 }
 
-func validateExternalResourceStatusParams(params *UpdateExternalResourceStatusParams) error {
-	if !IsValidExternalResourceStatus(params.Status) {
-		return fmt.Errorf("%w: external_resource status=%q", ErrInvalidSourceInput, params.Status)
+func validateExternalResourceCheckResult(result *ExternalResourceCheckResult) error {
+	if !IsValidExternalResourceStatus(result.Status) {
+		return fmt.Errorf("%w: external_resource status=%q", ErrInvalidSourceInput, result.Status)
 	}
-	if params.HTTPStatus != nil && (*params.HTTPStatus < 100 || *params.HTTPStatus > 599) {
-		return fmt.Errorf("%w: http_status=%d", ErrInvalidSourceInput, *params.HTTPStatus)
+	if result.HTTPStatus != nil && (*result.HTTPStatus < 100 || *result.HTTPStatus > 599) {
+		return fmt.Errorf("%w: http_status=%d", ErrInvalidSourceInput, *result.HTTPStatus)
 	}
-	if params.CanonicalURL != nil {
-		normalized, err := NormalizeURL(*params.CanonicalURL)
+	if result.CanonicalURL != nil {
+		normalized, err := NormalizeURL(*result.CanonicalURL)
 		if err != nil {
 			return fmt.Errorf("evidence: canonical_url 非法: %w", err)
 		}
-		params.CanonicalURL = &normalized
+		result.CanonicalURL = &normalized
 	}
-	if params.ContentHash != nil {
-		trimmed := strings.TrimSpace(*params.ContentHash)
-		params.ContentHash = &trimmed
+	if result.ContentHash != nil {
+		trimmed := strings.TrimSpace(*result.ContentHash)
+		result.ContentHash = &trimmed
 	}
 	return nil
 }
@@ -218,9 +176,4 @@ func validateExternalResourceStatusParams(params *UpdateExternalResourceStatusPa
 // UpsertExternalResource 保持 Evidence 聚合服务的既有公开入口。
 func (s *Service) UpsertExternalResource(ctx context.Context, rawURL string) (*ExternalResource, error) {
 	return NewExternalResourceService(s.repo, s.ids).Upsert(ctx, rawURL)
-}
-
-// UpdateExternalResourceStatus 由 Evidence 聚合服务转发到系统级资源服务。
-func (s *Service) UpdateExternalResourceStatus(ctx context.Context, resourceID uuid.UUID, params UpdateExternalResourceStatusParams) (*ExternalResource, error) {
-	return NewExternalResourceService(s.repo, s.ids).UpdateExternalResourceStatus(ctx, resourceID, params)
 }

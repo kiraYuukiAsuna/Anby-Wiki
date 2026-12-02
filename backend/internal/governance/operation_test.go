@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/anby/wiki/backend/internal/ast"
 )
 
 func TestCreateEntityOperationRequiresPreallocatedEntityID(t *testing.T) {
@@ -107,5 +109,30 @@ func TestSetPageEntityBindingOperationRequiresPrimaryRoleAndLanguage(t *testing.
 	raw, _ = json.Marshal(op)
 	if err := ValidateOperationJSON(raw); err == nil {
 		t.Fatal("binding without language must be rejected")
+	}
+}
+
+func TestPagePatchEngineBatchApplyPreservesInputAndValidatesOnce(t *testing.T) {
+	pageID := uuid.New()
+	entityID := uuid.New()
+	blockID := uuid.NewString()
+	engine := NewPagePatchEngine()
+	base := ast.NewDocument()
+	insertPayload := json.RawMessage(`{"index":0,"block":{"id":"` + blockID + `","type":"paragraph","content":[{"type":"text","text":"lead"}]}}`)
+	refPayload := json.RawMessage(`{"index":1,"display_text":"Anby"}`)
+
+	out, err := engine.Apply(base, pageID, []OperationV1{
+		{OperationType: OpInsertBlock, Target: OperationTarget{PageID: &pageID}, Payload: insertPayload},
+		{OperationType: OpInsertEntityReference, Target: OperationTarget{PageID: &pageID, BlockID: &blockID, EntityID: &entityID}, Payload: refPayload},
+	})
+	if err != nil {
+		t.Fatalf("batch apply failed: %v", err)
+	}
+	if len(base.Children) != 0 || len(out.Children) != 1 {
+		t.Fatalf("unexpected children counts: base=%d out=%d", len(base.Children), len(out.Children))
+	}
+	nodes, err := out.Children[0].InlineContent()
+	if err != nil || len(nodes) != 2 || nodes[1].EntityID != entityID.String() {
+		t.Fatalf("unexpected inline content: %+v err=%v", nodes, err)
 	}
 }

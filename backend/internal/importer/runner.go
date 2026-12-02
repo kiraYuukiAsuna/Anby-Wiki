@@ -18,14 +18,19 @@ import (
 	"github.com/anby/wiki/backend/internal/platform/storage"
 )
 
+type UploadMetadata struct {
+	StorageKey  string     `json:"storage_key,omitempty"`
+	Filename    string     `json:"filename,omitempty"`
+	MIMEType    string     `json:"mime_type,omitempty"`
+	ContentHash string     `json:"content_hash,omitempty"`
+	AssetID     *uuid.UUID `json:"asset_id,omitempty"`
+}
+
 type SourceImportConfig struct {
 	Source struct {
-		Kind        string `json:"kind"`
-		URL         string `json:"url,omitempty"`
-		StorageKey  string `json:"storage_key,omitempty"`
-		Filename    string `json:"filename,omitempty"`
-		MIMEType    string `json:"mime_type,omitempty"`
-		ContentHash string `json:"content_hash,omitempty"`
+		Kind string `json:"kind"`
+		URL  string `json:"url,omitempty"`
+		UploadMetadata
 	} `json:"source"`
 	IngestionMode    string     `json:"ingestion_mode,omitempty"`
 	AuthorActorID    *uuid.UUID `json:"author_actor_id,omitempty"`
@@ -41,7 +46,6 @@ type RunnerConfig struct {
 	Provider     string
 	Model        string
 	Runtime      func(context.Context, uuid.UUID) (RunnerRuntime, error)
-	Availability func(context.Context) (bool, error)
 	PollInterval time.Duration
 	JobTimeout   time.Duration
 	Logger       *slog.Logger
@@ -155,18 +159,6 @@ func (r *Runner) ProcessOne(ctx context.Context) (bool, error) {
 			span.SetAttributes(attribute.Bool("import.ai_available", false))
 			return false, nil
 		}
-	} else if errors.Is(err, ErrNoQueuedJob) && r.config.Availability != nil {
-		available, availabilityErr := r.config.Availability(ctx)
-		if availabilityErr != nil {
-			span.RecordError(availabilityErr)
-			span.SetStatus(codes.Error, "ai_configuration_unavailable")
-			return false, availabilityErr
-		}
-		if !available {
-			span.SetAttributes(attribute.Bool("import.ai_available", false))
-			return false, nil
-		}
-		job, run, err = r.jobs.ClaimNext(ctx)
 	} else if errors.Is(err, ErrNoQueuedJob) {
 		job, run, err = r.jobs.ClaimNext(ctx)
 	}
@@ -211,8 +203,7 @@ func (r *Runner) ProcessOne(ctx context.Context) (bool, error) {
 	case "url":
 		_, err = r.pipeline.RunURL(ctx, request, config.Source.URL)
 	case "upload":
-		_, err = r.pipeline.RunStoredUpload(ctx, request, r.config.UploadStore, config.Source.StorageKey,
-			config.Source.Filename, config.Source.MIMEType, config.Source.ContentHash)
+		_, err = r.pipeline.RunStoredUpload(ctx, request, r.config.UploadStore, config.Source.UploadMetadata)
 	default:
 		err = ErrInvalidJob
 	}
@@ -245,7 +236,8 @@ func decodeSourceImportConfig(raw json.RawMessage) (*SourceImportConfig, error) 
 	validSource := config.Source.Kind == "url" && strings.TrimSpace(config.Source.URL) != ""
 	if config.Source.Kind == "upload" {
 		validSource = strings.TrimSpace(config.Source.StorageKey) != "" && strings.TrimSpace(config.Source.Filename) != "" &&
-			strings.TrimSpace(config.Source.MIMEType) != "" && validSHA256(config.Source.ContentHash)
+			strings.TrimSpace(config.Source.MIMEType) != "" && validSHA256(config.Source.ContentHash) &&
+			(config.Source.AssetID == nil || *config.Source.AssetID != uuid.Nil)
 	}
 	if config.IngestionMode == "" {
 		config.IngestionMode = IngestionModeWiki

@@ -14,6 +14,7 @@ import (
 	"github.com/anby/wiki/backend/internal/evidence"
 	"github.com/anby/wiki/backend/internal/platform/db"
 	"github.com/anby/wiki/backend/internal/platform/id"
+	"github.com/anby/wiki/backend/internal/platform/testmigrate"
 )
 
 func TestImportFailureLifecycleE2E(t *testing.T) {
@@ -47,11 +48,7 @@ func TestImportFailureLifecycleE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	schema, err := os.ReadFile("../../migrations/000001_initial_schema.up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, string(schema), pgx.QueryExecModeSimpleProtocol); err != nil {
+	if err := testmigrate.Up(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
 	wikiID, actorID := uuid.New(), uuid.New()
@@ -142,76 +139,6 @@ func TestImportFailureLifecycleE2E(t *testing.T) {
 		detail, err = jobs.Detail(ctx, job.ID)
 		if err != nil || detail.Job.Status != JobCancelled || decode(detail.Job.Error).Code != ErrorCancelled {
 			t.Fatal("late failure overwrote cancellation")
-		}
-	})
-	t.Run("legacy diagnostics belong to their own immutable extraction", func(t *testing.T) {
-		job := newJob()
-		sourceID := uuid.New()
-		if _, err := pool.Exec(ctx, `INSERT INTO source (id,wiki_id,source_type,title)
-			VALUES ($1,$2,'book','Private source')`, sourceID, wikiID); err != nil {
-			t.Fatal(err)
-		}
-		for attempt := 1; attempt <= 2; attempt++ {
-			versionID := uuid.New()
-			if _, err := pool.Exec(ctx, `INSERT INTO source_version
-				(id,source_id,version_hash,parse_track,parser_name,parser_version,parser_fingerprint,fetched_at)
-				VALUES ($1,$2,$3,'text','test','1',$3,now())`, versionID, sourceID, HashBytes([]byte(versionID.String()))); err != nil {
-				t.Fatal(err)
-			}
-			run, stage := begin(job.ID, &versionID)
-			candidates := &Candidates{QualityScore: float64(attempt) / 3, PromptInjectionDetected: true}
-			raw, _ := json.Marshal(candidates)
-			record := &Extraction{ID: uuid.New(), SourceVersionID: versionID, SchemaVersion: 1,
-				PromptKey: ExtractionPromptKey, PromptVersion: 1, Model: "test-model", CandidatesJSON: raw,
-				QualityScore: candidates.QualityScore}
-			if _, err := repo.InsertExtractionIfAbsent(ctx, record); err != nil {
-				t.Fatal(err)
-			}
-			failure := extractionFailure(&ExtractResult{Extraction: record, Candidates: candidates}, 0.7)
-			if err := jobs.Fail(ctx, job.ID, run.ID, failure); err != nil {
-				t.Fatal(err)
-			}
-			legacy := `{"stage":"extract","code":"quality_gate"}`
-			if err := txm.InTx(ctx, func(tx pgx.Tx) error {
-				for _, query := range []string{
-					`UPDATE import_stage_run SET error_json=$2::jsonb WHERE import_run_id=$1`,
-					`UPDATE import_run SET error_json=$2::jsonb WHERE id=$1`,
-				} {
-					if _, err := tx.Exec(ctx, query, run.ID, legacy); err != nil {
-						return err
-					}
-				}
-				_, err := tx.Exec(ctx, `UPDATE import_job SET error_json=$2::jsonb WHERE id=$1`, job.ID, legacy)
-				return err
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if stage.InputHash == nil {
-				t.Fatal("missing immutable checkpoint")
-			}
-			if attempt == 1 {
-				if err := jobs.Retry(ctx, job.ID); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-		detail, err := jobs.Detail(ctx, job.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for index, run := range detail.Runs {
-			failure := decode(run.Error)
-			if failure.Details == nil || *failure.Details.QualityScore != float64(index+1)/3 ||
-				!*failure.Details.PromptInjectionDetected || failure.Details.QualityThreshold != nil {
-				t.Fatalf("wrong historical diagnostics: %s", run.Error)
-			}
-		}
-		if !jsonEqual(detail.Job.Error, detail.Runs[1].Error) {
-			t.Fatal("job did not expose the latest run failure")
-		}
-		persisted, err := jobs.DetailJob(ctx, job.ID)
-		if err != nil || !legacyFailure(persisted.Error) {
-			t.Fatal("read enrichment mutated historical records")
 		}
 	})
 	t.Run("pipeline finishes after context cancellation", func(t *testing.T) {

@@ -76,7 +76,7 @@ func (s *ConflictResolutionService) Resolve(
 	}
 	if s.auth != nil {
 		if err := s.auth.Check(
-			ctx, params.ActorID, wikiIDForProposal(ctx, nil, s.repo, proposal),
+			ctx, params.ActorID, wikiIDForProposal(proposal),
 			ActionApply, proposal.TargetID,
 		); err != nil {
 			return nil, err

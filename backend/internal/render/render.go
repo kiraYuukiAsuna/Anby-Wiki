@@ -96,14 +96,6 @@ func RenderHTML(doc *ast.Document) (string, error) {
 	return RenderHTMLWithResolvers(context.Background(), doc, nil, nil)
 }
 
-// RenderHTMLWithComponents 渲染动态 ComponentBlock；resolver 缺失时输出安全占位，
-// 保证阅读路径的受控降级不执行不可信模板或返回陈旧 Claim 值。
-func RenderHTMLWithComponents(
-	ctx context.Context, doc *ast.Document, components ComponentRenderer,
-) (string, error) {
-	return RenderHTMLWithResolvers(ctx, doc, components, nil)
-}
-
 // RenderHTMLWithResolvers resolves both ComponentBlock and ClaimReference
 // nodes. Resolvers are trusted server-side implementations; every other text
 // and attribute continues to be escaped by this package.

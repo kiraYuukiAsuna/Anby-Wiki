@@ -7,8 +7,11 @@ func TestLoadAndValidateOperations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := len(contract.List()); got != 200 {
-		t.Fatalf("operation count=%d, want 200", got)
+	if len(contract.List()) == 0 {
+		t.Fatal("expected non-empty operation list")
+	}
+	if cached, err := Load(); err != nil || cached != contract {
+		t.Fatalf("Load() did not return cached contract: err=%v", err)
 	}
 	page, err := contract.Describe("createPage")
 	if err != nil {

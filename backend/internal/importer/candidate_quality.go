@@ -8,6 +8,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"github.com/anby/wiki/backend/internal/ast"
 )
 
 func rankedEntityCandidates(candidates *Candidates, limit int) []EntityCandidate {
@@ -50,7 +52,8 @@ func normalizeCandidatesForUse(input *Candidates) *Candidates {
 			continue
 		}
 		candidate := raw
-		candidate.Aliases = mergeAliases(nil, candidate.Aliases)
+		candidate.Description = strings.TrimSpace(candidate.Description)
+		candidate.Aliases = expandParentheticalAliases(candidate.Label, mergeAliases(nil, candidate.Aliases))
 		candidate.Evidence = mergeCandidateEvidence(nil, candidate.Evidence)
 		prepared = append(prepared, candidate)
 	}
@@ -507,11 +510,19 @@ func mergeEntityCandidate(existing *EntityCandidate, incoming EntityCandidate) {
 		}
 	}
 	existing.Aliases = filtered
+	if utf8.RuneCountInString(strings.TrimSpace(incoming.Description)) >
+		utf8.RuneCountInString(strings.TrimSpace(existing.Description)) {
+		existing.Description = strings.TrimSpace(incoming.Description)
+	}
 	existing.Evidence = mergeCandidateEvidence(existing.Evidence, incoming.Evidence)
 	existing.Confidence = max(existing.Confidence, incoming.Confidence)
 }
 
 func preferEntityLabel(typeKey, incoming, existing string) bool {
+	if base, _, ok := splitParentheticalAlias(existing); ok &&
+		normalizedIdentityText(incoming) == normalizedIdentityText(base) {
+		return true
+	}
 	typeKey = normalizedPlanText(typeKey)
 	if typeKey == "person" {
 		existingParts := strings.Fields(normalizedIdentityText(existing))
@@ -637,9 +648,125 @@ func claimCandidateTypeSafe(candidate ClaimCandidate, types map[uuid.UUID]string
 		return valueType == "" || oneOf(valueType, "concept", "species")
 	case "release_date":
 		return subjectType == "" || oneOf(subjectType, "work", "product", "software")
+	case "affiliated_with":
+		return (subjectType == "" || oneOf(subjectType, "person", "character", "organization")) &&
+			(valueType == "" || valueType == "organization")
+	case "founder":
+		return (subjectType == "" || oneOf(subjectType, "organization", "product", "event")) &&
+			(valueType == "" || oneOf(valueType, "person", "organization"))
+	case "creator":
+		return (subjectType == "" || oneOf(subjectType, "character", "concept", "software", "product", "work")) &&
+			(valueType == "" || oneOf(valueType, "person", "organization"))
+	case "inception_date":
+		return subjectType == "" || oneOf(subjectType, "organization", "event", "place", "concept")
+	case "role_or_occupation":
+		return (subjectType == "" || oneOf(subjectType, "person", "character")) &&
+			validShortStringClaimValue(candidate.Value)
+	case "programming_language":
+		return (subjectType == "" || subjectType == "software") &&
+			validShortStringClaimValue(candidate.Value)
+	case "license", "version", "platform":
+		return (subjectType == "" || oneOf(subjectType, "software", "work", "product")) &&
+			validShortStringClaimValue(candidate.Value)
+	case "depends_on":
+		return (subjectType == "" || oneOf(subjectType, "software", "product", "work", "concept")) &&
+			(valueType == "" || oneOf(valueType, "software", "product", "work", "concept"))
+	case "participant":
+		return (subjectType == "" || subjectType == "event") &&
+			(valueType == "" || oneOf(valueType, "person", "organization", "character"))
+	case "official_url":
+		return (subjectType == "" || oneOf(subjectType, "organization", "software", "product", "work", "event")) &&
+			validHTTPURLClaimValue(candidate.Value)
 	default:
 		return true
 	}
+}
+
+func validShortStringClaimValue(raw json.RawMessage) bool {
+	var value struct {
+		String *string `json:"string"`
+	}
+	if json.Unmarshal(raw, &value) != nil || value.String == nil {
+		return false
+	}
+	trimmed := strings.TrimSpace(*value.String)
+	return trimmed != "" && utf8.RuneCountInString(trimmed) <= 200
+}
+
+func validHTTPURLClaimValue(raw json.RawMessage) bool {
+	var value struct {
+		String *string `json:"string"`
+	}
+	if json.Unmarshal(raw, &value) != nil || value.String == nil {
+		return false
+	}
+	trimmed := strings.TrimSpace(*value.String)
+	lower := strings.ToLower(trimmed)
+	return (strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://")) &&
+		!strings.ContainsAny(trimmed, " \t\r\n") && len(trimmed) <= 2048
+}
+
+func expandParentheticalAliases(label string, aliases []string) []string {
+	base, inner, ok := splitParentheticalAlias(label)
+	if !ok {
+		return aliases
+	}
+	extra := []string{base}
+	if !isDisambiguationQualifier(inner) {
+		extra = append(extra, inner)
+	}
+	merged := mergeAliases(aliases, extra)
+	filtered := merged[:0]
+	for _, alias := range merged {
+		if !strings.EqualFold(strings.TrimSpace(alias), strings.TrimSpace(label)) {
+			filtered = append(filtered, alias)
+		}
+	}
+	return filtered
+}
+
+func splitParentheticalAlias(label string) (string, string, bool) {
+	trimmed := strings.TrimSpace(label)
+	pairs := [][2]string{{"(", ")"}, {"（", "）"}}
+	for _, pair := range pairs {
+		if !strings.HasSuffix(trimmed, pair[1]) {
+			continue
+		}
+		openIdx := strings.LastIndex(trimmed, pair[0])
+		if openIdx <= 0 {
+			continue
+		}
+		base := strings.TrimSpace(trimmed[:openIdx])
+		inner := strings.TrimSpace(trimmed[openIdx+len(pair[0]) : len(trimmed)-len(pair[1])])
+		if utf8.RuneCountInString(base) < 2 || utf8.RuneCountInString(inner) < 2 ||
+			utf8.RuneCountInString(inner) > 80 || strings.ContainsAny(inner, "()（）") {
+			continue
+		}
+		return base, inner, true
+	}
+	return "", "", false
+}
+
+func isDisambiguationQualifier(value string) bool {
+	key := normalizedIdentityText(value)
+	if key == "" {
+		return true
+	}
+	switch key {
+	case "person", "organization", "place", "work", "character", "event", "product",
+		"concept", "species", "software", "topic", "other", "disambiguation",
+		"optional", "draft", "deprecated", "experimental",
+		"人物", "组织", "地点", "作品", "角色", "事件", "产品", "概念", "物种", "软件", "消歧义":
+		return true
+	}
+	allDigitsOrPunct := true
+	for _, r := range strings.TrimSpace(value) {
+		if !unicode.IsDigit(r) && r != '-' && r != '/' && r != '.' && !unicode.IsSpace(r) {
+			allDigitsOrPunct = false
+			break
+		}
+	}
+	return allDigitsOrPunct
 }
 
 func oneOf(value string, candidates ...string) bool {
@@ -673,8 +800,18 @@ func selectCandidatesForPlan(candidates *Candidates, plan *ImportPlan) *Candidat
 		return result
 	}
 	selected := map[uuid.UUID]bool{}
+	ambiguousLabels := map[string]bool{}
+	labelCounts := map[string]int{}
+	for _, candidate := range candidates.Entities {
+		if key := normalizedIdentityText(candidate.Label); key != "" {
+			labelCounts[key]++
+			if labelCounts[key] > 1 {
+				ambiguousLabels[key] = true
+			}
+		}
+	}
 	for _, route := range plan.Routes {
-		if route.Action != RouteCreate && route.Action != RouteUpdate {
+		if route.Action != RouteCreate && route.Action != RouteUpdate && route.Action != RouteLink {
 			continue
 		}
 		title := normalizedIdentityText(route.Title)
@@ -713,9 +850,73 @@ func selectCandidatesForPlan(candidates *Candidates, plan *ImportPlan) *Candidat
 			selected[candidate.CandidateID] = true
 		}
 	}
+
+	// Retain verified co-subjects and Claim-bearing entities that are explicitly
+	// discussed in drafted page prose, while still excluding profile-only or
+	// bibliographic names that never entered any actionable page body.
+	bodyProse := actionablePlanProse(plan)
+	if bodyProse != "" {
+		subjectKeys := map[string]bool{}
+		for _, subject := range plan.Profile.Subjects {
+			addPlanIdentityKeys(subjectKeys, subject.Title)
+		}
+		claimParticipants := map[uuid.UUID]bool{}
+		for _, claim := range candidates.Claims {
+			if len(claim.Evidence) == 0 {
+				continue
+			}
+			if claim.Subject.CandidateID != nil {
+				claimParticipants[*claim.Subject.CandidateID] = true
+			}
+		}
+		for _, candidate := range candidates.Entities {
+			if selected[candidate.CandidateID] || len(candidate.Evidence) == 0 ||
+				candidate.Confidence < 0.70 || ambiguousLabels[normalizedIdentityText(candidate.Label)] {
+				continue
+			}
+			inSubjects := false
+			for name := range entityCandidateNames(candidate) {
+				if subjectKeys[name] {
+					inSubjects = true
+					break
+				}
+			}
+			if !inSubjects && (!claimParticipants[candidate.CandidateID] || candidate.Confidence < 0.75) {
+				continue
+			}
+			if proseMentionsEntityCandidate(bodyProse, candidate) {
+				selected[candidate.CandidateID] = true
+			}
+		}
+	}
+
 	byID := make(map[uuid.UUID]EntityCandidate, len(candidates.Entities))
 	for _, candidate := range candidates.Entities {
 		byID[candidate.CandidateID] = candidate
+	}
+	// Two passes allow secondary prose-grounded entities to pull in their valid
+	// Entity-valued Claims without unbounded graph expansion.
+	for pass := 0; pass < 2; pass++ {
+		added := false
+		for _, candidate := range candidates.Claims {
+			if candidate.Subject.CandidateID == nil || !selected[*candidate.Subject.CandidateID] {
+				continue
+			}
+			if valueID, referencesCandidate, valid := claimValueCandidateReference(candidate.Value); !valid {
+				continue
+			} else if referencesCandidate {
+				if _, ok := byID[valueID]; !ok {
+					continue
+				}
+				if !selected[valueID] {
+					selected[valueID] = true
+					added = true
+				}
+			}
+		}
+		if !added {
+			break
+		}
 	}
 	for _, candidate := range candidates.Claims {
 		if candidate.Subject.CandidateID == nil || !selected[*candidate.Subject.CandidateID] {
@@ -727,7 +928,6 @@ func selectCandidatesForPlan(candidates *Candidates, plan *ImportPlan) *Candidat
 			if _, ok := byID[valueID]; !ok {
 				continue
 			}
-			selected[valueID] = true
 		}
 		result.Claims = append(result.Claims, candidate)
 	}
@@ -737,6 +937,51 @@ func selectCandidatesForPlan(candidates *Candidates, plan *ImportPlan) *Candidat
 		}
 	}
 	return result
+}
+
+func actionablePlanProse(plan *ImportPlan) string {
+	if plan == nil {
+		return ""
+	}
+	var builder strings.Builder
+	for _, route := range plan.Routes {
+		if route.Action != RouteCreate && route.Action != RouteUpdate {
+			continue
+		}
+		for _, block := range route.Blocks {
+			if block.Type == string(ast.BlockHeading) {
+				continue
+			}
+			if text := plannedBlockText(block); text != "" {
+				if builder.Len() > 0 {
+					builder.WriteByte('\n')
+				}
+				builder.WriteString(text)
+			}
+		}
+	}
+	return builder.String()
+}
+
+func proseMentionsEntityCandidate(prose string, candidate EntityCandidate) bool {
+	runes := []rune(prose)
+	if len(runes) == 0 {
+		return false
+	}
+	for _, rawName := range append([]string{candidate.Label}, candidate.Aliases...) {
+		name := strings.TrimSpace(rawName)
+		labelRunes := []rune(name)
+		if len(labelRunes) < 2 || len(labelRunes) > len(runes) {
+			continue
+		}
+		for idx := 0; idx+len(labelRunes) <= len(runes); idx++ {
+			if runesEqualFold(runes[idx:idx+len(labelRunes)], labelRunes) &&
+				entityReferenceBoundary(runes, idx, idx+len(labelRunes)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func addPlanIdentityKeys(destination map[string]bool, value string) {

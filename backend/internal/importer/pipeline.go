@@ -3,6 +3,8 @@ package importer
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -115,44 +117,61 @@ func (p *Pipeline) RunUpload(ctx context.Context, request UploadRequest) (*Pipel
 }
 
 // RunStoredUpload acquires a previously validated upload from private object
-// storage inside the fetch stage, then repeats all size/MIME/magic/malware/hash
-// checks before the model can observe it.
-func (p *Pipeline) RunStoredUpload(ctx context.Context, request PipelineRequest, store storage.Store,
-	storageKey, filename, mimeType, expectedHash string) (*PipelineResult, error) {
-	request.ExpectedContentHash = expectedHash
+// storage inside the fetch stage. When AssetID is present, the API already ran
+// ValidateUploadReader + malware scanning and persisted the immutable AssetRevision,
+// so verifying SHA-256 against ExpectedContentHash proves integrity in one pass.
+func (p *Pipeline) RunStoredUpload(
+	ctx context.Context,
+	request PipelineRequest,
+	store storage.Store,
+	upload UploadMetadata,
+) (*PipelineResult, error) {
+	request.ExpectedContentHash = upload.ContentHash
 	return p.run(ctx, request, func(ctx context.Context) (*AcquiredSource, error) {
-		if store == nil || strings.TrimSpace(storageKey) == "" || strings.TrimSpace(expectedHash) == "" {
+		if store == nil || strings.TrimSpace(upload.StorageKey) == "" || strings.TrimSpace(upload.ContentHash) == "" {
 			return nil, ErrFetchFailed
 		}
-		limit := DefaultURLPolicy().MaxBytes
-		meta, err := store.Head(ctx, storageKey)
+		policy := DefaultURLPolicy()
+		meta, err := store.Head(ctx, upload.StorageKey)
 		if err != nil {
 			return nil, ErrFetchFailed
 		}
-		if meta.Size < 0 || meta.Size > limit {
+		if meta.Size < 0 || meta.Size > policy.MaxBytes {
 			return nil, ErrSourceTooLarge
 		}
-		reader, err := store.Get(ctx, storageKey)
+		reader, err := store.Get(ctx, upload.StorageKey)
 		if err != nil {
 			return nil, ErrFetchFailed
 		}
 		defer reader.Close()
+		hash := sha256.New()
 		content := make([]byte, int(meta.Size))
-		if _, err := io.ReadFull(reader, content); err != nil {
+		if _, err := io.ReadFull(io.TeeReader(reader, hash), content); err != nil {
 			return nil, ErrFetchFailed
 		}
 		var extra [1]byte
 		if read, err := io.ReadFull(reader, extra[:]); read != 0 || !errors.Is(err, io.EOF) {
 			return nil, ErrFetchFailed
 		}
-		acquired, err := ValidateUpload(ctx, DefaultURLPolicy(), p.scanner, filename, mimeType, content)
-		if err != nil {
-			return nil, err
-		}
-		if acquired.ContentHash != expectedHash {
+		actualHash := hex.EncodeToString(hash.Sum(nil))
+		if actualHash != upload.ContentHash {
 			return nil, ErrFetchFailed
 		}
-		return acquired, nil
+		if upload.AssetID != nil && *upload.AssetID != uuid.Nil {
+			mimeType := normalizedMIME(upload.MIMEType)
+			if !policy.AllowedMIMEs[mimeType] {
+				return nil, ErrUnsupportedMIME
+			}
+			assetID := *upload.AssetID
+			return &AcquiredSource{
+				Filename:    normalizeUploadFilename(upload.Filename),
+				MIMEType:    mimeType,
+				Content:     content,
+				ContentHash: actualHash,
+				AssetID:     &assetID,
+			}, nil
+		}
+		return ValidateUpload(ctx, policy, p.scanner, upload.Filename, upload.MIMEType, content)
 	})
 }
 
@@ -357,7 +376,7 @@ func (p *Pipeline) run(ctx context.Context, request PipelineRequest, acquire acq
 	if err != nil {
 		return nil, err
 	}
-	resolutions, err := p.matcher.Match(ctx, request.WikiID, request.PageID, selectedCandidates.Entities)
+	resolutions, err := p.matcher.MatchForPlan(ctx, request.WikiID, request.PageID, planned.Plan, selectedCandidates.Entities)
 	if err != nil {
 		return fail(current, ErrorEntityMatchFailed, err)
 	}
@@ -397,6 +416,7 @@ func (p *Pipeline) run(ctx context.Context, request PipelineRequest, acquire acq
 	}
 	composed, err := p.composer.Compose(ctx, ComposeParams{ImportJobID: request.JobID, WikiID: request.WikiID,
 		SourceVersionID: version.Version.ID, ActorID: request.ActorID, Candidates: selectedCandidates,
+		AllCandidates: extracted.Candidates,
 		AuthorActorID: job.AuthorActorID,
 		Plan:          planned.Plan, Resolutions: resolutions, Decisions: decisions})
 	if err != nil {
@@ -627,11 +647,27 @@ func (p *Pipeline) prepareParsedSource(
 		}
 	}
 	inputHash := acquired.ContentHash
-	asset, err := p.evidence.StoreAsset(ctx, evidence.StoreAssetParams{WikiID: request.WikiID,
-		Name: acquired.Filename, Content: bytes.NewReader(acquired.Content), MimeType: acquired.MIMEType, ActorID: request.ActorID})
-	if err != nil {
-		_, failed := fail(fetchStage, ErrorAssetStoreFailed, err)
-		return nil, "", failed
+	var asset *evidence.StoreAssetResult
+	if acquired.AssetID != nil {
+		if existing, getErr := p.evidence.GetAssetRevision(ctx, request.WikiID, *acquired.AssetID); getErr == nil &&
+			existing.Revision.ContentHash == acquired.ContentHash {
+			asset = &evidence.StoreAssetResult{
+				Asset:    &existing.Asset,
+				Revision: &existing.Revision,
+				Reused:   true,
+			}
+		} else if getErr != nil && !errors.Is(getErr, evidence.ErrAssetRevisionNotFound) {
+			_, failed := fail(fetchStage, ErrorAssetStoreFailed, getErr)
+			return nil, "", failed
+		}
+	}
+	if asset == nil {
+		asset, err = p.evidence.StoreAsset(ctx, evidence.StoreAssetParams{WikiID: request.WikiID,
+			Name: acquired.Filename, Content: bytes.NewReader(acquired.Content), MimeType: acquired.MIMEType, ActorID: request.ActorID})
+		if err != nil {
+			_, failed := fail(fetchStage, ErrorAssetStoreFailed, err)
+			return nil, "", failed
+		}
 	}
 	sourceID := request.SourceID
 	bibliography := inferSourceMetadata(acquired)
@@ -784,16 +820,8 @@ func parseErrorCode(err error) string {
 		return ErrorAdvancedParserUnavailable
 	case errors.Is(err, ErrVisionPageAnalysisFailed):
 		return ErrorVisionPageAnalysisFailed
-	case errors.Is(err, ErrOCRUnavailable):
-		return ErrorOCRUnavailable
 	case errors.Is(err, ErrOCRImageTooLarge):
 		return ErrorOCRImageTooLarge
-	case errors.Is(err, ErrOCRTextTooLarge):
-		return ErrorOCRTextTooLarge
-	case errors.Is(err, ErrOCRNoText):
-		return ErrorOCRNoText
-	case errors.Is(err, ErrOCRFailed):
-		return ErrorOCRFailed
 	default:
 		return ErrorParseFailed
 	}

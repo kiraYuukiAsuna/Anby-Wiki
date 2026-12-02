@@ -26,28 +26,51 @@ type PagePatchEngine struct{}
 func NewPagePatchEngine() *PagePatchEngine { return &PagePatchEngine{} }
 
 // Apply 按 sequence 顺序应用页面 Operation。输入 doc 始终不被修改；任一操作失败
-// 都不返回部分结果。
+// 都不返回部分结果。批量应用只在起始深拷贝一次并在末尾统一执行一次整篇 AST Schema 校验。
 func (e *PagePatchEngine) Apply(doc *ast.Document, pageID uuid.UUID, operations []OperationV1) (*ast.Document, error) {
 	if doc == nil {
 		return nil, fmt.Errorf("%w: document=nil", ErrInvalidOperation)
 	}
-	current := doc
+	if len(operations) == 0 {
+		return ast.CloneDocument(doc), nil
+	}
+	current := ast.CloneDocument(doc)
 	for i := range operations {
-		next, err := e.applyOne(current, pageID, &operations[i])
-		if err != nil {
+		if err := e.applyOneInPlace(current, pageID, &operations[i]); err != nil {
 			return nil, fmt.Errorf("operation[%d] %s: %w", i, operations[i].OperationType, err)
 		}
-		current = next
+	}
+	if err := ast.Validate(current); err != nil {
+		last := &operations[len(operations)-1]
+		patchErr := &ast.PatchError{
+			Op:     patchOpForOperation(last.OperationType),
+			Reason: "结果未通过 AST v1 Schema 校验",
+			Err:    err,
+		}
+		return nil, fmt.Errorf("operation[%d] %s: %w", len(operations)-1, last.OperationType, patchErr)
 	}
 	return current, nil
 }
 
-func (e *PagePatchEngine) applyOne(doc *ast.Document, pageID uuid.UUID, op *OperationV1) (*ast.Document, error) {
+func patchOpForOperation(opType string) ast.PatchOpType {
+	switch opType {
+	case OpInsertBlock:
+		return ast.OpInsertBlock
+	case OpDeleteBlock:
+		return ast.OpDeleteBlock
+	case OpMoveBlock:
+		return ast.OpMoveBlock
+	default:
+		return ast.OpReplaceBlock
+	}
+}
+
+func (e *PagePatchEngine) applyOneInPlace(doc *ast.Document, pageID uuid.UUID, op *OperationV1) error {
 	if op.Target.PageID == nil || *op.Target.PageID != pageID {
-		return nil, ErrPatchTargetMismatch
+		return ErrPatchTargetMismatch
 	}
 	if err := checkExpectedHash(doc, op); err != nil {
-		return nil, err
+		return err
 	}
 
 	switch op.OperationType {
@@ -58,60 +81,60 @@ func (e *PagePatchEngine) applyOne(doc *ast.Document, pageID uuid.UUID, op *Oper
 			Block         *ast.Block `json:"block"`
 		}
 		if err := decodePayload(op, &p); err != nil || p.Block == nil {
-			return nil, invalidPayload(err)
+			return invalidPayload(err)
 		}
 		parent := ""
 		if p.ParentBlockID != nil {
 			parent = *p.ParentBlockID
 		}
-		return ast.ApplyPatch(doc, ast.Patch{Op: ast.OpInsertBlock, ParentID: parent, Index: p.Index, Block: p.Block})
+		return ast.ApplyPatchInPlace(doc, ast.Patch{Op: ast.OpInsertBlock, ParentID: parent, Index: p.Index, Block: p.Block})
 
 	case OpDeleteBlock:
 		blockID, err := requiredBlockID(op)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		return ast.ApplyPatch(doc, ast.Patch{Op: ast.OpDeleteBlock, ID: blockID})
+		return ast.ApplyPatchInPlace(doc, ast.Patch{Op: ast.OpDeleteBlock, ID: blockID})
 
 	case OpMoveBlock:
 		blockID, err := requiredBlockID(op)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		var p struct {
 			ParentBlockID *string `json:"parent_block_id"`
 			Index         int     `json:"index"`
 		}
 		if err := decodePayload(op, &p); err != nil {
-			return nil, err
+			return err
 		}
 		parent := ""
 		if p.ParentBlockID != nil {
 			parent = *p.ParentBlockID
 		}
-		return ast.ApplyPatch(doc, ast.Patch{Op: ast.OpMoveBlock, ID: blockID, ParentID: parent, Index: p.Index})
+		return ast.ApplyPatchInPlace(doc, ast.Patch{Op: ast.OpMoveBlock, ID: blockID, ParentID: parent, Index: p.Index})
 
 	case OpReplaceBlock:
 		blockID, err := requiredBlockID(op)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		var p struct {
 			Block *ast.Block `json:"block"`
 		}
 		if err := decodePayload(op, &p); err != nil || p.Block == nil {
-			return nil, invalidPayload(err)
+			return invalidPayload(err)
 		}
-		return ast.ApplyPatch(doc, ast.Patch{Op: ast.OpReplaceBlock, ID: blockID, Block: p.Block})
+		return ast.ApplyPatchInPlace(doc, ast.Patch{Op: ast.OpReplaceBlock, ID: blockID, Block: p.Block})
 
 	case OpInsertPageReference, OpInsertEntityReference, OpInsertClaimReference, OpInsertCitationReference:
-		return insertReference(doc, op)
+		return insertReferenceInPlace(doc, op)
 
 	case OpRetargetPageReference, OpRetargetEntityReference, OpRetargetClaimReference,
 		OpRetargetCitationReference, OpRetargetExternalLink:
-		return retargetReference(doc, op)
+		return retargetReferenceInPlace(doc, op)
 	default:
-		return nil, fmt.Errorf("%w: %s", ErrUnsupportedOperation, op.OperationType)
+		return fmt.Errorf("%w: %s", ErrUnsupportedOperation, op.OperationType)
 	}
 }
 
@@ -164,10 +187,10 @@ func BlockHash(block *ast.Block) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func insertReference(doc *ast.Document, op *OperationV1) (*ast.Document, error) {
+func insertReferenceInPlace(doc *ast.Document, op *OperationV1) error {
 	blockID, err := requiredBlockID(op)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var payload struct {
 		Index                int        `json:"index"`
@@ -179,7 +202,7 @@ func insertReference(doc *ast.Document, op *OperationV1) (*ast.Document, error) 
 		DisplayText          string     `json:"display_text"`
 	}
 	if err := decodePayload(op, &payload); err != nil {
-		return nil, err
+		return err
 	}
 	var node *ast.InlineNode
 	switch op.OperationType {
@@ -192,41 +215,41 @@ func insertReference(doc *ast.Document, op *OperationV1) (*ast.Document, error) 
 				TargetNamespace: payload.TargetNamespace, NormalizedTitle: payload.NormalizedTitle,
 				ExpectedEntityType: payload.ExpectedEntityType}
 		} else {
-			return nil, ErrInvalidOperation
+			return ErrInvalidOperation
 		}
 	case OpInsertEntityReference:
 		if op.Target.EntityID == nil {
-			return nil, ErrInvalidOperation
+			return ErrInvalidOperation
 		}
 		node, err = ast.NewEntityRefNode(op.Target.EntityID.String(), payload.DisplayText)
 	case OpInsertClaimReference:
 		if op.Target.ClaimID == nil {
-			return nil, ErrInvalidOperation
+			return ErrInvalidOperation
 		}
 		node, err = ast.NewClaimRefNode(op.Target.ClaimID.String(), payload.DisplayText)
 	case OpInsertCitationReference:
 		if op.Target.CitationID == nil {
-			return nil, ErrInvalidOperation
+			return ErrInvalidOperation
 		}
 		node, err = ast.NewCitationRefNode(op.Target.CitationID.String(), payload.DisplayText)
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return mutateInline(doc, blockID, payload.Index, false, "", node)
+	return mutateInlineInPlace(doc, blockID, payload.Index, false, "", node)
 }
 
-func retargetReference(doc *ast.Document, op *OperationV1) (*ast.Document, error) {
+func retargetReferenceInPlace(doc *ast.Document, op *OperationV1) error {
 	blockID, err := requiredBlockID(op)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if op.Target.NodeID == nil {
-		return nil, ErrPatchTargetNotFound
+		return ErrPatchTargetNotFound
 	}
 	index, err := strconv.Atoi(*op.Target.NodeID)
 	if err != nil || index < 0 {
-		return nil, fmt.Errorf("%w: node_id=%q", ErrInvalidOperation, *op.Target.NodeID)
+		return fmt.Errorf("%w: node_id=%q", ErrInvalidOperation, *op.Target.NodeID)
 	}
 	var p struct {
 		TargetPageID         *uuid.UUID `json:"target_page_id"`
@@ -235,7 +258,7 @@ func retargetReference(doc *ast.Document, op *OperationV1) (*ast.Document, error
 		URL                  string     `json:"url"`
 	}
 	if err := decodePayload(op, &p); err != nil {
-		return nil, err
+		return err
 	}
 	var want ast.InlineType
 	var replacement *ast.InlineNode
@@ -243,61 +266,61 @@ func retargetReference(doc *ast.Document, op *OperationV1) (*ast.Document, error
 	case OpRetargetPageReference:
 		want = ast.InlinePageReference
 		if p.TargetPageID == nil {
-			return nil, ErrInvalidOperation
+			return ErrInvalidOperation
 		}
 		replacement = &ast.InlineNode{Type: want, TargetPageID: p.TargetPageID.String(),
 			TargetHeadingBlockID: p.TargetHeadingBlockID, DisplayText: p.DisplayText}
 	case OpRetargetEntityReference:
 		want = ast.InlineEntityReference
 		if op.Target.EntityID == nil {
-			return nil, ErrInvalidOperation
+			return ErrInvalidOperation
 		}
 		replacement, err = ast.NewEntityRefNode(op.Target.EntityID.String(), p.DisplayText)
 	case OpRetargetClaimReference:
 		want = ast.InlineClaimReference
 		if op.Target.ClaimID == nil {
-			return nil, ErrInvalidOperation
+			return ErrInvalidOperation
 		}
 		replacement, err = ast.NewClaimRefNode(op.Target.ClaimID.String(), p.DisplayText)
 	case OpRetargetCitationReference:
 		want = ast.InlineCitationReference
 		if op.Target.CitationID == nil {
-			return nil, ErrInvalidOperation
+			return ErrInvalidOperation
 		}
 		replacement, err = ast.NewCitationRefNode(op.Target.CitationID.String(), p.DisplayText)
 	case OpRetargetExternalLink:
 		want = ast.InlineExternalLink
 		if p.URL == "" {
-			return nil, ErrInvalidOperation
+			return ErrInvalidOperation
 		}
 		replacement = &ast.InlineNode{Type: want, URL: p.URL, DisplayText: p.DisplayText}
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return mutateInline(doc, blockID, index, true, want, replacement)
+	return mutateInlineInPlace(doc, blockID, index, true, want, replacement)
 }
 
-func mutateInline(doc *ast.Document, blockID string, index int, replace bool, want ast.InlineType, node *ast.InlineNode) (*ast.Document, error) {
+func mutateInlineInPlace(doc *ast.Document, blockID string, index int, replace bool, want ast.InlineType, node *ast.InlineNode) error {
 	loc, ok := ast.FindBlock(doc, blockID)
 	if !ok {
-		return nil, fmt.Errorf("%w: block_id=%s", ErrPatchTargetNotFound, blockID)
+		return fmt.Errorf("%w: block_id=%s", ErrPatchTargetNotFound, blockID)
 	}
 	nodes, err := loc.Block.InlineContent()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if replace {
 		if index < 0 || index >= len(nodes) {
-			return nil, fmt.Errorf("%w: node_id=%d", ErrPatchTargetNotFound, index)
+			return fmt.Errorf("%w: node_id=%d", ErrPatchTargetNotFound, index)
 		}
 		if nodes[index].Type != want {
-			return nil, fmt.Errorf("%w: node type=%s want=%s", ErrPatchTargetModified, nodes[index].Type, want)
+			return fmt.Errorf("%w: node type=%s want=%s", ErrPatchTargetModified, nodes[index].Type, want)
 		}
 		nodes[index] = node
 	} else {
 		if index < 0 || index > len(nodes) {
-			return nil, fmt.Errorf("%w: node index=%d", ErrPatchTargetNotFound, index)
+			return fmt.Errorf("%w: node index=%d", ErrPatchTargetNotFound, index)
 		}
 		nodes = append(nodes, nil)
 		copy(nodes[index+1:], nodes[index:])
@@ -305,18 +328,10 @@ func mutateInline(doc *ast.Document, blockID string, index int, replace bool, wa
 	}
 	content, err := json.Marshal(nodes)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	raw, err := json.Marshal(loc.Block)
-	if err != nil {
-		return nil, err
-	}
-	var block ast.Block
-	if err := json.Unmarshal(raw, &block); err != nil {
-		return nil, err
-	}
-	block.Content = content
-	return ast.ApplyPatch(doc, ast.Patch{Op: ast.OpReplaceBlock, ID: blockID, Block: &block})
+	loc.Block.Content = content
+	return nil
 }
 
 func decodePayload(op *OperationV1, out any) error {

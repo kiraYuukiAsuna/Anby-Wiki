@@ -326,8 +326,3 @@ func sameTime(a, b *time.Time) bool {
 	}
 	return a.Equal(*b)
 }
-
-func timeRangesOverlap(aFrom, aTo, bFrom, bTo *time.Time) bool {
-	return (aTo == nil || bFrom == nil || aTo.After(*bFrom)) &&
-		(bTo == nil || aFrom == nil || bTo.After(*aFrom))
-}

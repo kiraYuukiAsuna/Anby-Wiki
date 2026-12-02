@@ -318,9 +318,8 @@ func (s *Service) migrateMergeLabels(
 			MergeID: merge.ID, Language: label.Language, SourceLabel: label.Label,
 			TargetLabel: label.Label, TargetIsPrimary: label.IsPrimary,
 		}
-		if _, err := s.repo.GetLabel(ctx, tx, merge.TargetEntityID, label.Language, label.Label); err == nil {
+		if existing, err := s.repo.GetLabel(ctx, tx, merge.TargetEntityID, label.Language, label.Label); err == nil {
 			mapping.Action = MergeLabelExisting
-			existing, _ := s.repo.GetLabel(ctx, tx, merge.TargetEntityID, label.Language, label.Label)
 			mapping.TargetIsPrimary = existing.IsPrimary
 		} else if !errors.Is(err, ErrLabelNotFound) {
 			return nil, err

@@ -32,6 +32,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/anby/wiki/backend/internal/platform/db"
 )
 
 // 页面生命周期事件类型（与 backend/internal/page 的 Outbox 事件常量字符串一致；
@@ -85,25 +87,21 @@ func (r *LinkResolver) Handle(ctx context.Context, event Event) error {
 	return r.ResolveTitle(ctx, namespaceID, p.NormalizedTitle)
 }
 
-// WrapPublishedHandler 把 page.revision_published 的 Builder 分发 Handler 与
-// 「发布后对该页未解析链接尝试解析」组合为一个 Handler：先分发重建投影，
-// 成功后对该页执行 ResolvePageLinks。乱序场景（page.created 先于引用所在
-// Revision 的发布事件到达，created 处理时无匹配投影行属正常）由本 hook 兜底，
-// 保证无论事件顺序如何最终一致。
-func (r *LinkResolver) WrapPublishedHandler(inner Handler) Handler {
-	return HandlerFunc(func(ctx context.Context, event Event) error {
-		if err := inner.Handle(ctx, event); err != nil {
-			return err
-		}
-		return r.ResolvePageLinks(ctx, event.AggregateID)
-	})
-}
-
 // ResolveTitle 尝试解析 (namespaceID, normalizedTitle) 下的全部未解析投影行：
 // 候选恰好一个时置 resolved，多个候选（歧义）保持 unresolved 并记日志。
 // 无匹配投影行（引用投影尚未生成）或无候选均属正常，直接返回 nil。
 func (r *LinkResolver) ResolveTitle(ctx context.Context, namespaceID uuid.UUID, normalizedTitle string) error {
-	candidates, err := r.matchCandidates(ctx, namespaceID, normalizedTitle)
+	return r.resolveTitle(ctx, r.pool, namespaceID, normalizedTitle, nil)
+}
+
+func (r *LinkResolver) resolveTitle(
+	ctx context.Context,
+	q db.Querier,
+	namespaceID uuid.UUID,
+	normalizedTitle string,
+	sourcePageID *uuid.UUID,
+) error {
+	candidates, err := matchCandidatesQuerier(ctx, q, namespaceID, normalizedTitle)
 	if err != nil {
 		return err
 	}
@@ -111,7 +109,7 @@ func (r *LinkResolver) ResolveTitle(ctx context.Context, namespaceID uuid.UUID, 
 	case 0:
 		return nil
 	case 1:
-		return r.markResolved(ctx, namespaceID, normalizedTitle, candidates[0])
+		return r.markResolvedQuerier(ctx, q, namespaceID, normalizedTitle, candidates[0], sourcePageID)
 	default:
 		// 歧义（同名页面与别名同时命中）：保持 unresolved，记日志 + 候选数，不建表。
 		r.logger.Info("未解析引用候选歧义，保持 unresolved",
@@ -128,7 +126,13 @@ func (r *LinkResolver) ResolveTitle(ctx context.Context, namespaceID uuid.UUID, 
 // 版本防护与 ResolveTitle/markResolved 一致：只处理 source_revision_id 仍是
 // 页面 current_revision_id 的行。
 func (r *LinkResolver) ResolvePageLinks(ctx context.Context, pageID uuid.UUID) error {
-	rows, err := r.pool.Query(ctx, `
+	return r.ResolvePageLinksQuerier(ctx, r.pool, pageID)
+}
+
+// ResolvePageLinksQuerier runs unresolved-link resolution for pageID against q
+// (either pool or an open RebuildPage transaction right after PageLinksBuilder).
+func (r *LinkResolver) ResolvePageLinksQuerier(ctx context.Context, q db.Querier, pageID uuid.UUID) error {
+	rows, err := q.Query(ctx, `
 		SELECT DISTINCT plp.target_namespace_id, plp.target_title
 		FROM page_link_projection plp
 		JOIN page sp ON sp.id = plp.source_page_id
@@ -157,17 +161,17 @@ func (r *LinkResolver) ResolvePageLinks(ctx context.Context, pageID uuid.UUID) e
 		return fmt.Errorf("projection: 迭代未解析链接失败: %w", err)
 	}
 	for _, k := range keys {
-		if err := r.ResolveTitle(ctx, k.namespaceID, k.title); err != nil {
+		if err := r.resolveTitle(ctx, q, k.namespaceID, k.title, &pageID); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// matchCandidates 返回 (namespace, normalizedTitle) 的解析候选：该 namespace 下
+// matchCandidatesQuerier 返回 (namespace, normalizedTitle) 的解析候选：该 namespace 下
 // 标题命中的活页面 + 命中别名指向的活页面（UNION 去重）。
-func (r *LinkResolver) matchCandidates(ctx context.Context, namespaceID uuid.UUID, normalizedTitle string) ([]uuid.UUID, error) {
-	rows, err := r.pool.Query(ctx, `
+func matchCandidatesQuerier(ctx context.Context, q db.Querier, namespaceID uuid.UUID, normalizedTitle string) ([]uuid.UUID, error) {
+	rows, err := q.Query(ctx, `
 		SELECT id FROM page
 		WHERE namespace_id = $1 AND normalized_title = $2 AND deleted_at IS NULL
 		UNION
@@ -193,21 +197,29 @@ func (r *LinkResolver) matchCandidates(ctx context.Context, namespaceID uuid.UUI
 	return candidates, nil
 }
 
-// markResolved 把 (namespace, title) 匹配、source_revision 仍是 source 页面
+// markResolvedQuerier 把 (namespace, title) 匹配、source_revision 仍是 source 页面
 // current Revision 的 unresolved 投影行置为 resolved 并写 target_page_id
 // （版本防护：旧 Revision 的投影行不动）。display_text 保持 normalized_title
 // 原文——AST 未变，展示文本与权威内容一致。
-func (r *LinkResolver) markResolved(ctx context.Context, namespaceID uuid.UUID, normalizedTitle string, targetPageID uuid.UUID) error {
-	tag, err := r.pool.Exec(ctx, `
+func (r *LinkResolver) markResolvedQuerier(
+	ctx context.Context,
+	q db.Querier,
+	namespaceID uuid.UUID,
+	normalizedTitle string,
+	targetPageID uuid.UUID,
+	sourcePageID *uuid.UUID,
+) error {
+	tag, err := q.Exec(ctx, `
 		UPDATE page_link_projection plp
 		SET resolution_status = 'resolved', target_page_id = $1
 		FROM page sp
 		WHERE plp.source_page_id = sp.id
+		  AND ($4::uuid IS NULL OR plp.source_page_id = $4)
 		  AND plp.source_revision_id = sp.current_revision_id
 		  AND plp.resolution_status = 'unresolved'
 		  AND plp.target_namespace_id = $2
 		  AND plp.target_title = $3`,
-		targetPageID, namespaceID, normalizedTitle)
+		targetPageID, namespaceID, normalizedTitle, sourcePageID)
 	if err != nil {
 		return fmt.Errorf("projection: 标记链接 resolved 失败: %w", err)
 	}

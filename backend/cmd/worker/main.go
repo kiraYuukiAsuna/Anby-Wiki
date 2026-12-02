@@ -242,23 +242,13 @@ func run(args []string) int {
 			}
 			return searchBuilder.HandlePageMetadataEvent(ctx, event)
 		}))
-	publishedHandler := resolver.WrapPublishedHandler(
-		projection.NewRevisionPublishedHandler(pool, registry, logger),
-	)
-	renderedPageAfterResolver := projection.NewRenderedPageBuilder(pool)
-	renderedSectionsAfterResolver := projection.NewRenderedSectionsBuilder(pool)
+	publishedHandler := projection.NewRevisionPublishedHandler(pool, registry, logger)
 	consumer.Register(page.OutboxEventRevisionPublished,
 		projection.HandlerFunc(func(ctx context.Context, event projection.Event) error {
 			if err := publishedHandler.Handle(ctx, event); err != nil {
 				return err
 			}
-			if err := renderedPageAfterResolver.HandleEvent(ctx, event); err != nil {
-				return err
-			}
-			if err := renderedSectionsAfterResolver.HandleEvent(ctx, event); err != nil {
-				return err
-			}
-			return relatedInvalidator.HandlePublishedPage(ctx, event.AggregateID)
+			return relatedInvalidator.HandlePublishedPagePeers(ctx, event.AggregateID)
 		}))
 	claimChangedHandler := projection.NewClaimChangedHandler(pool, logger)
 	entityMetadataHandler := projection.NewEntityMetadataChangedHandler(
@@ -348,8 +338,7 @@ func run(args []string) int {
 	consumer.Register(collection.OutboxEventMembershipAdded, membershipHandler)
 	consumer.Register(collection.OutboxEventMembershipRemoved, membershipHandler)
 	consumer.Register(collection.OutboxEventMembershipReplaced, membershipHandler)
-	go monitorMetrics(ctx, logger, pool, 30*time.Second)
-	go metricsRegistry.MonitorDatabase(ctx, logger, pool, serviceName, cfg.ObservabilityDBInterval)
+	go monitorMetrics(ctx, logger, pool, metricsRegistry, cfg.ObservabilityDBInterval)
 	metricsDone, err := serveMetrics(ctx, logger, cfg.WorkerMetricsAddr, metricsRegistry.Handler())
 	if err != nil {
 		logger.Error("启动 Worker metrics 服务失败", slog.Any("error", err))
@@ -568,17 +557,40 @@ func logMetrics(logger *slog.Logger, m projection.OperationalMetrics, m9 project
 	)
 }
 
-// monitorMetrics 常驻 Worker 每 30 秒输出一次同口径指标；首次启动立即采集。
-func monitorMetrics(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool, interval time.Duration) {
+// monitorMetrics 常驻 Worker 单循环采集 Outbox/Projection/M9/Importer/AI 指标，
+// 同时更新 Prometheus Gauges 与结构化日志，避免重复扫描 outbox_event / projection_state。
+func monitorMetrics(
+	ctx context.Context,
+	logger *slog.Logger,
+	pool *pgxpool.Pool,
+	metricsRegistry *observability.Metrics,
+	interval time.Duration,
+) {
+	if interval <= 0 {
+		interval = 30 * time.Second
+	}
 	collect := func() {
-		m, err := projection.CollectOperationalMetrics(ctx, pool)
+		collectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		m, err := projection.CollectOperationalMetrics(collectCtx, pool)
 		if err != nil {
 			if ctx.Err() == nil {
 				logger.Warn("采集 Projection 运维指标失败", slog.Any("error", err))
 			}
 			return
 		}
-		m9, err := projection.CollectM9OperationalMetrics(ctx, pool)
+		if metricsRegistry != nil {
+			metricsRegistry.SetOutboxAndProjection(
+				serviceName,
+				m.Pending, m.Claimed, m.Retrying, m.Dead,
+				m.OldestBacklogAge.Seconds(),
+				m.ProjectionErrors, m.StaleProjectionStates,
+			)
+			if err := metricsRegistry.CollectImporterAndAI(collectCtx, pool, serviceName); err != nil && ctx.Err() == nil {
+				logger.Warn("采集数据库指标失败", slog.Any("error", err))
+			}
+		}
+		m9, err := projection.CollectM9OperationalMetrics(collectCtx, pool)
 		if err != nil {
 			if ctx.Err() == nil {
 				logger.Warn("采集 M9 后台任务指标失败", slog.Any("error", err))
@@ -649,7 +661,7 @@ func (h claimChangedCompositeHandler) HandleBatch(ctx context.Context, events []
 		if err := h.claimChanged.Handle(ctx, event); err != nil {
 			return err
 		}
-		payload, err := projection.DecodeClaimChangedPayload(ctx, h.pool, event)
+		payload, err := projection.DecodeClaimChangedPayload(event)
 		if err != nil {
 			return err
 		}

@@ -3,7 +3,6 @@ package importer
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -13,10 +12,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/santhosh-tekuri/jsonschema/v6"
-
 	"github.com/anby/wiki/backend/internal/ai"
 	"github.com/anby/wiki/backend/internal/evidence"
+	"github.com/anby/wiki/contracts"
 )
 
 const (
@@ -33,40 +31,12 @@ const (
 	warningNativeRegionUnmatched    = "native_region_unmatched"
 )
 
-//go:embed schema/document-page-layout.schema.json
-var documentPageLayoutSchemaJSON []byte
-
-//go:embed schema/document-region-analysis.schema.json
-var documentRegionAnalysisSchemaJSON []byte
-
-var (
-	compiledPageLayoutSchema = compileVisionSchema(documentPageLayoutSchemaJSON)
-	compiledRegionSchema     = compileVisionSchema(documentRegionAnalysisSchemaJSON)
-)
-
 func DocumentPageLayoutSchemaJSON() json.RawMessage {
-	return append(json.RawMessage(nil), documentPageLayoutSchemaJSON...)
+	return append(json.RawMessage(nil), contracts.DocumentPageLayoutSchemaJSON...)
 }
 
 func DocumentRegionAnalysisSchemaJSON() json.RawMessage {
-	return append(json.RawMessage(nil), documentRegionAnalysisSchemaJSON...)
-}
-
-func compileVisionSchema(data []byte) *jsonschema.Schema {
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
-	if err != nil {
-		panic(err)
-	}
-	compiler := jsonschema.NewCompiler()
-	const schemaURL = "https://anby.wiki/prompts/document-vision/output.schema.json"
-	if err := compiler.AddResource(schemaURL, doc); err != nil {
-		panic(err)
-	}
-	schema, err := compiler.Compile(schemaURL)
-	if err != nil {
-		panic(err)
-	}
-	return schema
+	return append(json.RawMessage(nil), contracts.DocumentRegionAnalysisSchemaJSON...)
 }
 
 type pageLayout struct {
@@ -127,18 +97,21 @@ func analyzeVisionPage(
 	if err != nil {
 		return pageAnalysis{}, err
 	}
-	if !validVisionResult(generated, compiledPageLayoutSchema) ||
+	if !validVisionResult(generated) ||
 		generated.PromptKey != DocumentPageLayoutPromptKey {
 		return pageAnalysis{}, ErrVisionPageAnalysisFailed
 	}
 	var layout pageLayout
-	if json.Unmarshal(generated.JSON, &layout) != nil {
+	if json.Unmarshal(generated.JSON, &layout) != nil ||
+		layout.SchemaVersion != 1 || layout.SectionPath == nil ||
+		layout.Elements == nil || layout.Warnings == nil {
 		return pageAnalysis{}, ErrVisionPageAnalysisFailed
 	}
 	// Validate all geometry before spending any requests on recognition.
 	for _, element := range layout.Elements {
 		r := element.Region
-		if r == nil || r.X+r.Width > 1000 || r.Y+r.Height > 1000 {
+		if r == nil || r.X < 0 || r.Y < 0 || r.Width <= 0 || r.Height <= 0 ||
+			r.X+r.Width > 1000 || r.Y+r.Height > 1000 {
 			return pageAnalysis{}, ErrVisionPageAnalysisFailed
 		}
 	}
@@ -180,14 +153,17 @@ func analyzeVisionPage(
 		if err != nil {
 			return pageAnalysis{}, err
 		}
-		if !validVisionResult(generated, compiledRegionSchema) ||
+		if !validVisionResult(generated) ||
 			generated.PromptKey != DocumentRegionAnalysisPromptKey ||
 			generated.Provider != analysis.Provider || generated.Model != analysis.Model ||
 			(analysis.PromptVersion > 0 && analysis.PromptVersion != generated.PromptVersion) {
 			return pageAnalysis{}, ErrVisionPageAnalysisFailed
 		}
 		var recognized regionAnalysis
-		if json.Unmarshal(generated.JSON, &recognized) != nil || strings.TrimSpace(recognized.Text) == "" {
+		if json.Unmarshal(generated.JSON, &recognized) != nil ||
+			recognized.SchemaVersion != 1 || strings.TrimSpace(recognized.Text) == "" ||
+			len(recognized.StructuredData) == 0 || recognized.Warnings == nil ||
+			recognized.Confidence < 0 || recognized.Confidence > 1 {
 			return pageAnalysis{}, ErrVisionPageAnalysisFailed
 		}
 		element.Text = strings.TrimSpace(recognized.Text)
@@ -301,13 +277,9 @@ func abs32(value int32) int32 {
 	return max(value, -value)
 }
 
-func validVisionResult(result *ai.Result, schema *jsonschema.Schema) bool {
-	if result == nil || result.PromptVersion <= 0 ||
-		strings.TrimSpace(result.Provider) == "" || strings.TrimSpace(result.Model) == "" {
-		return false
-	}
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(result.JSON))
-	return err == nil && schema.Validate(doc) == nil
+func validVisionResult(result *ai.Result) bool {
+	return result != nil && result.PromptVersion > 0 &&
+		strings.TrimSpace(result.Provider) != "" && strings.TrimSpace(result.Model) != ""
 }
 
 func decodeVisionImage(data []byte) (image.Image, error) {

@@ -111,7 +111,7 @@ func (s *RollbackService) Rollback(
 		if proposal.Status != ProposalApplied {
 			return ErrInvalidTransition
 		}
-		wikiID := wikiIDForProposal(ctx, tx, s.repo, proposal)
+		wikiID := wikiIDForProposal(proposal)
 		if s.auth != nil {
 			if err := s.auth.CheckTx(
 				ctx, tx, actorID, wikiID,

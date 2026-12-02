@@ -182,7 +182,7 @@ func (s *ReviewService) Decide(
 			return ErrProposalNotFound
 		}
 		if s.auth != nil {
-			if err := s.auth.CheckTx(ctx, tx, reviewerID, wikiIDForProposal(ctx, tx, s.repo, p), ActionReview, p.TargetID); err != nil {
+			if err := s.auth.CheckTx(ctx, tx, reviewerID, wikiIDForProposal(p), ActionReview, p.TargetID); err != nil {
 				return err
 			}
 		}

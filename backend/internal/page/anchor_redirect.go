@@ -38,18 +38,6 @@ type BlockRedirect struct {
 	CreatedAt         time.Time `json:"created_at"`
 }
 
-// CreateBlockRedirect records an explicit stable-ID migration after validating
-// the actor and rejecting redirect cycles.
-func (s *Service) CreateBlockRedirect(
-	ctx context.Context,
-	sourcePageID, sourceBlockID, targetPageID, targetBlockID, actorID uuid.UUID,
-) error {
-	_, err := s.UpsertBlockRedirect(
-		ctx, sourcePageID, sourceBlockID, targetPageID, targetBlockID, actorID,
-	)
-	return err
-}
-
 // UpsertBlockRedirect is the auditable authoritative boundary used by the HTTP
 // management surface. It preserves the previous edge in the audit payload.
 func (s *Service) UpsertBlockRedirect(

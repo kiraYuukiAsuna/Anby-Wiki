@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/anby/wiki/backend/internal/evidence"
@@ -141,7 +140,7 @@ func (a *AssetAPI) upload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *AssetAPI) getRevision(w http.ResponseWriter, r *http.Request) {
-	revisionID, ok := assetRevisionIDFrom(w, r)
+	revisionID, ok := pathUUIDFrom(w, r, "revision_id")
 	if !ok {
 		return
 	}
@@ -154,7 +153,7 @@ func (a *AssetAPI) getRevision(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *AssetAPI) content(w http.ResponseWriter, r *http.Request) {
-	revisionID, ok := assetRevisionIDFrom(w, r)
+	revisionID, ok := pathUUIDFrom(w, r, "revision_id")
 	if !ok {
 		return
 	}
@@ -189,16 +188,6 @@ func (a *AssetAPI) content(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, result.Content)
-}
-
-func assetRevisionIDFrom(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
-	id, err := uuid.Parse(chi.URLParam(r, "revision_id"))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest,
-			"asset revision id 不是合法 UUID")
-		return uuid.Nil, false
-	}
-	return id, true
 }
 
 func assetError(w http.ResponseWriter, r *http.Request, err error) {

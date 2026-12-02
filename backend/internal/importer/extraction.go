@@ -3,7 +3,6 @@ package importer
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,21 +11,18 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/anby/wiki/backend/internal/ai"
 	"github.com/anby/wiki/backend/internal/evidence"
 	"github.com/anby/wiki/backend/internal/platform/id"
+	"github.com/anby/wiki/contracts"
 )
 
 const (
 	ExtractionSchemaURL = "https://anby.wiki/schemas/extraction/v1/candidates.schema.json"
-	ExtractionPromptKey = "source-extraction-v10"
+	ExtractionPromptKey = "source-extraction-v11"
 )
-
-//go:embed schema/candidates.schema.json
-var extractionSchemaJSON []byte
 
 var compiledExtractionSchema = mustCompileExtractionSchema()
 
@@ -34,7 +30,7 @@ var compiledExtractionSchema = mustCompileExtractionSchema()
 // Runtime prompt bootstrapping uses the same embedded bytes as domain
 // validation, preventing provider/output contract drift.
 func ExtractionSchemaJSON() json.RawMessage {
-	return append(json.RawMessage(nil), extractionSchemaJSON...)
+	return append(json.RawMessage(nil), contracts.ExtractionCandidatesSchemaJSON...)
 }
 
 type CandidateEvidence struct {
@@ -49,6 +45,7 @@ type EntityCandidate struct {
 	CandidateID uuid.UUID           `json:"candidate_id"`
 	TypeKey     string              `json:"type_key"`
 	Label       string              `json:"label"`
+	Description string              `json:"description,omitempty"`
 	Aliases     []string            `json:"aliases"`
 	Confidence  float64             `json:"confidence"`
 	Evidence    []CandidateEvidence `json:"evidence"`
@@ -91,23 +88,18 @@ type Extraction struct {
 	CreatedAt       time.Time
 }
 
-type ChunkLookup interface {
-	GetSourceChunkByID(context.Context, pgx.Tx, uuid.UUID) (*evidence.SourceChunk, error)
-}
-
 type StructuredGenerator interface {
 	Generate(context.Context, ai.Request) (*ai.Result, error)
 }
 
 type ExtractionService struct {
-	repo   *Repository
-	chunks ChunkLookup
-	ai     StructuredGenerator
-	ids    *id.Generator
+	repo *Repository
+	ai   StructuredGenerator
+	ids  *id.Generator
 }
 
-func NewExtractionService(repo *Repository, chunks ChunkLookup, gateway StructuredGenerator, ids *id.Generator) *ExtractionService {
-	return &ExtractionService{repo: repo, chunks: chunks, ai: gateway, ids: ids}
+func NewExtractionService(repo *Repository, gateway StructuredGenerator, ids *id.Generator) *ExtractionService {
+	return &ExtractionService{repo: repo, ai: gateway, ids: ids}
 }
 
 type ExtractParams struct {
@@ -188,6 +180,14 @@ func (s *ExtractionService) Extract(ctx context.Context, params ExtractParams) (
 // safely repairs the reference. Unsupported evidence and candidates are
 // discarded instead of poisoning an otherwise reviewable extraction.
 func ValidateCandidatesFromChunks(raw []byte, sourceVersionID uuid.UUID, chunks []evidence.SourceChunk) (*Candidates, json.RawMessage, error) {
+	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil || compiledExtractionSchema.Validate(instance) != nil {
+		return nil, nil, fmt.Errorf("%w: extraction schema", ai.ErrInvalidOutput)
+	}
+	return parseAndGroundCandidates(raw, sourceVersionID, chunks)
+}
+
+func parseAndGroundCandidates(raw []byte, sourceVersionID uuid.UUID, chunks []evidence.SourceChunk) (*Candidates, json.RawMessage, error) {
 	candidates, sourceIDRepaired, err := decodeCandidates(raw, sourceVersionID)
 	if err != nil {
 		return nil, nil, err
@@ -281,10 +281,6 @@ func claimValueCandidateReference(raw json.RawMessage) (uuid.UUID, bool, bool) {
 }
 
 func decodeCandidates(raw []byte, sourceVersionID uuid.UUID) (*Candidates, bool, error) {
-	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-	if err != nil || compiledExtractionSchema.Validate(instance) != nil {
-		return nil, false, fmt.Errorf("%w: extraction schema", ai.ErrInvalidOutput)
-	}
 	var candidates Candidates
 	if err := json.Unmarshal(raw, &candidates); err != nil {
 		return nil, false, fmt.Errorf("%w: extraction document", ai.ErrInvalidOutput)
@@ -504,7 +500,7 @@ func evidenceKey(item CandidateEvidence) string {
 }
 
 func mustCompileExtractionSchema() *jsonschema.Schema {
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(extractionSchemaJSON))
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(contracts.ExtractionCandidatesSchemaJSON))
 	if err != nil {
 		panic(err)
 	}
@@ -518,64 +514,4 @@ func mustCompileExtractionSchema() *jsonschema.Schema {
 		panic(err)
 	}
 	return schema
-}
-
-func ValidateCandidates(ctx context.Context, raw []byte, sourceVersionID uuid.UUID, chunks ChunkLookup) (*Candidates, json.RawMessage, error) {
-	candidates, _, err := decodeCandidates(raw, sourceVersionID)
-	if err != nil {
-		return nil, nil, err
-	}
-	ids := map[uuid.UUID]bool{}
-	entityIDs := map[uuid.UUID]bool{}
-	for i := range candidates.Entities {
-		candidate := &candidates.Entities[i]
-		if ids[candidate.CandidateID] {
-			return nil, nil, fmt.Errorf("%w: duplicate candidate", ai.ErrInvalidOutput)
-		}
-		ids[candidate.CandidateID], entityIDs[candidate.CandidateID] = true, true
-		if err := normalizeEvidence(ctx, sourceVersionID, candidate.Evidence, chunks); err != nil {
-			return nil, nil, err
-		}
-	}
-	for i := range candidates.Claims {
-		candidate := &candidates.Claims[i]
-		if ids[candidate.CandidateID] {
-			return nil, nil, fmt.Errorf("%w: duplicate candidate", ai.ErrInvalidOutput)
-		}
-		ids[candidate.CandidateID] = true
-		if candidate.Subject.CandidateID != nil && !entityIDs[*candidate.Subject.CandidateID] {
-			return nil, nil, fmt.Errorf("%w: subject candidate", ai.ErrInvalidOutput)
-		}
-		if candidate.ValidFrom != nil && candidate.ValidTo != nil && !candidate.ValidTo.After(*candidate.ValidFrom) {
-			return nil, nil, fmt.Errorf("%w: valid time", ai.ErrInvalidOutput)
-		}
-		if err := normalizeEvidence(ctx, sourceVersionID, candidate.Evidence, chunks); err != nil {
-			return nil, nil, err
-		}
-	}
-	canonical, _ := json.Marshal(candidates)
-	return candidates, canonical, nil
-}
-
-// normalizeEvidence verifies the immutable quotation and derives rune offsets
-// when a model counted bytes or otherwise supplied an inaccurate range. For a
-// repeated quotation, the exact occurrence nearest the supplied start is used;
-// an equal-distance tie remains ambiguous and is rejected.
-func normalizeEvidence(ctx context.Context, sourceVersionID uuid.UUID, items []CandidateEvidence, lookup ChunkLookup) error {
-	if len(items) == 0 {
-		return ErrEvidenceRequired
-	}
-	for index := range items {
-		item := &items[index]
-		chunk, err := lookup.GetSourceChunkByID(ctx, nil, item.ChunkID)
-		if err != nil || chunk.SourceVersionID != sourceVersionID {
-			return fmt.Errorf("%w: chunk", ErrEvidenceRequired)
-		}
-		matchStart, matchEnd, ok := canonicalQuotationSpan(chunk.TextContent, item.Quotation, item.CharStart)
-		if !ok {
-			return fmt.Errorf("%w: quotation/range", ErrEvidenceRequired)
-		}
-		canonicalizeEvidence(item, chunk, matchStart, matchEnd)
-	}
-	return nil
 }

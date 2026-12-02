@@ -31,15 +31,11 @@ type KnowledgePatchResult struct {
 	CitationID      *uuid.UUID
 }
 
-// ApplyOne 只接受四种知识写操作。actorID 是通过审核后实际执行的 human/system/bot
-// Actor；AI Actor 会被 knowledge.Service 的统一准入规则拒绝（INV-05）。
-func (e *KnowledgePatchEngine) ApplyOne(ctx context.Context, op OperationV1, actorID uuid.UUID, changeBatchID *uuid.UUID) (*KnowledgePatchResult, error) {
-	return e.applyOne(ctx, nil, op, actorID, changeBatchID)
-}
-
 // ApplyOneInTx 由 Proposal Apply 调用，跨 Operation/ChangeBatch 保持单事务。
+// actorID 是通过审核后实际执行的 human/system/bot Actor；AI Actor 会被
+// knowledge.Service 的统一准入规则拒绝（INV-05）。
 func (e *KnowledgePatchEngine) ApplyOneInTx(ctx context.Context, tx pgx.Tx, op OperationV1, actorID uuid.UUID, changeBatchID *uuid.UUID) (*KnowledgePatchResult, error) {
-	return e.applyOne(ctx, tx, op, actorID, changeBatchID)
+	return e.applyOneInTx(ctx, tx, op, actorID, changeBatchID)
 }
 
 func (e *KnowledgePatchEngine) PublishAppliedClaimInTx(ctx context.Context, tx pgx.Tx, claimID uuid.UUID) error {
@@ -184,14 +180,6 @@ func (e *KnowledgePatchEngine) ValidateWikiOperationInTx(
 	}
 }
 
-func (e *KnowledgePatchEngine) RollbackClaimInTx(ctx context.Context, tx pgx.Tx, claimID, actorID, batchID uuid.UUID) (*uuid.UUID, error) {
-	claim, err := e.knowledge.RollbackClaimInTx(ctx, tx, claimID, actorID, &batchID)
-	if err != nil {
-		return nil, err
-	}
-	return &claim.ID, nil
-}
-
 func (e *KnowledgePatchEngine) RollbackClaimBatchInTx(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -245,8 +233,8 @@ func (e *KnowledgePatchEngine) RemoveClaimSourceInTx(
 	)
 }
 
-func (e *KnowledgePatchEngine) applyOne(ctx context.Context, tx pgx.Tx, op OperationV1, actorID uuid.UUID, changeBatchID *uuid.UUID) (*KnowledgePatchResult, error) {
-	if e == nil || e.knowledge == nil {
+func (e *KnowledgePatchEngine) applyOneInTx(ctx context.Context, tx pgx.Tx, op OperationV1, actorID uuid.UUID, changeBatchID *uuid.UUID) (*KnowledgePatchResult, error) {
+	if e == nil || e.knowledge == nil || tx == nil {
 		return nil, fmt.Errorf("%w: knowledge service 未装配", ErrInvalidOperation)
 	}
 	switch op.OperationType {
@@ -272,18 +260,11 @@ func (e *KnowledgePatchEngine) applyOne(ctx context.Context, tx pgx.Tx, op Opera
 			labels[i] = knowledge.LabelInput{Language: label.Language, Label: label.Label,
 				Description: label.Description, IsPrimary: label.IsPrimary}
 		}
-		entityParams := knowledge.CreateEntityParams{
+		entity, err := e.knowledge.CreateEntityInTx(ctx, tx, knowledge.CreateEntityParams{
 			EntityID: *op.Target.EntityID, WikiID: *op.Target.WikiID,
 			TypeKey: p.TypeKey, CanonicalKey: p.CanonicalKey,
 			Labels: labels, ActorID: actorID,
-		}
-		var entity *knowledge.Entity
-		var err error
-		if tx != nil {
-			entity, err = e.knowledge.CreateEntityInTx(ctx, tx, entityParams)
-		} else {
-			entity, err = e.knowledge.CreateEntity(ctx, entityParams)
-		}
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -304,20 +285,13 @@ func (e *KnowledgePatchEngine) applyOne(ctx context.Context, tx pgx.Tx, op Opera
 			p.TargetEntityID == uuid.Nil || p.TargetEntityID == *op.Target.EntityID {
 			return nil, ErrInvalidOperation
 		}
-		params := knowledge.MergeEntityParams{
+		merged, err := e.knowledge.MergeEntityInTx(ctx, tx, knowledge.MergeEntityParams{
 			SourceEntityID: *op.Target.EntityID,
 			TargetEntityID: p.TargetEntityID,
 			ActorID:        actorID,
 			Reason:         p.Reason,
 			ChangeBatchID:  changeBatchID,
-		}
-		var merged *knowledge.MergeEntityResult
-		var err error
-		if tx != nil {
-			merged, err = e.knowledge.MergeEntityInTx(ctx, tx, params)
-		} else {
-			merged, err = e.knowledge.MergeEntity(ctx, params)
-		}
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -335,22 +309,16 @@ func (e *KnowledgePatchEngine) applyOne(ctx context.Context, tx pgx.Tx, op Opera
 		if err != nil {
 			return nil, err
 		}
-		claimParams := knowledge.CreateClaimParams{
+		claim, err := e.knowledge.CreateClaimInTx(ctx, tx, knowledge.CreateClaimParams{
 			SubjectEntityID: *op.Target.EntityID, PropertyKey: params.PropertyKey,
 			Value: params.Value, Qualifiers: params.Qualifiers, Rank: params.Rank,
 			ValidFrom: params.ValidFrom, ValidTo: params.ValidTo,
 			OriginType: params.OriginType, ActorID: actorID, ChangeBatchID: changeBatchID,
-		}
-		var claim *knowledge.Claim
-		if tx != nil {
-			claim, err = e.knowledge.CreateClaimInTx(ctx, tx, claimParams)
-		} else {
-			claim, err = e.knowledge.CreateClaim(ctx, claimParams)
-		}
+		})
 		if err != nil {
 			return nil, err
 		}
-		if err := e.attachClaimSources(ctx, tx, claim.ID, params.CitationIDs); err != nil {
+		if err := e.attachClaimSourcesInTx(ctx, tx, claim.ID, params.CitationIDs); err != nil {
 			return nil, err
 		}
 		return &KnowledgePatchResult{
@@ -373,23 +341,17 @@ func (e *KnowledgePatchEngine) applyOne(ctx context.Context, tx pgx.Tx, op Opera
 		if err != nil {
 			return nil, err
 		}
-		supersedeParams := knowledge.SupersedeClaimParams{
+		claim, err := e.knowledge.SupersedeClaimInTx(ctx, tx, knowledge.SupersedeClaimParams{
 			ClaimID: *op.Target.ClaimID, SubjectEntityID: envelope.SubjectEntityID,
 			PropertyKey: params.PropertyKey, Value: params.Value,
 			Qualifiers: params.Qualifiers, Rank: params.Rank,
 			ValidFrom: params.ValidFrom, ValidTo: params.ValidTo,
 			OriginType: params.OriginType, ActorID: actorID, ChangeBatchID: changeBatchID,
-		}
-		var claim *knowledge.Claim
-		if tx != nil {
-			claim, err = e.knowledge.SupersedeClaimInTx(ctx, tx, supersedeParams)
-		} else {
-			claim, err = e.knowledge.SupersedeClaim(ctx, supersedeParams)
-		}
+		})
 		if err != nil {
 			return nil, err
 		}
-		if err := e.attachClaimSources(ctx, tx, claim.ID, params.CitationIDs); err != nil {
+		if err := e.attachClaimSourcesInTx(ctx, tx, claim.ID, params.CitationIDs); err != nil {
 			return nil, err
 		}
 		return &KnowledgePatchResult{
@@ -408,16 +370,9 @@ func (e *KnowledgePatchEngine) applyOne(ctx context.Context, tx pgx.Tx, op Opera
 		if err := decodePayload(&op, &p); err != nil {
 			return nil, err
 		}
-		sourceParams := knowledge.AddClaimSourceParams{
+		source, err := e.knowledge.AddClaimSourceInTx(ctx, tx, knowledge.AddClaimSourceParams{
 			ClaimID: *op.Target.ClaimID, CitationID: *op.Target.CitationID, SupportType: p.SupportType,
-		}
-		var source *knowledge.ClaimSource
-		var err error
-		if tx != nil {
-			source, err = e.knowledge.AddClaimSourceInTx(ctx, tx, sourceParams)
-		} else {
-			source, err = e.knowledge.AddClaimSource(ctx, sourceParams)
-		}
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -430,7 +385,7 @@ func (e *KnowledgePatchEngine) applyOne(ctx context.Context, tx pgx.Tx, op Opera
 			CitationID: &source.CitationID}, nil
 
 	case OpSetPageEntityBinding:
-		if tx == nil || op.Target.WikiID == nil || op.Target.PageID == nil ||
+		if op.Target.WikiID == nil || op.Target.PageID == nil ||
 			op.Target.EntityID == nil {
 			return nil, ErrInvalidOperation
 		}
@@ -512,21 +467,16 @@ func decodeClaimPayload(raw json.RawMessage) (*decodedClaimPayload, error) {
 	}, nil
 }
 
-func (e *KnowledgePatchEngine) attachClaimSources(ctx context.Context, tx pgx.Tx, claimID uuid.UUID, citationIDs []uuid.UUID) error {
+func (e *KnowledgePatchEngine) attachClaimSourcesInTx(ctx context.Context, tx pgx.Tx, claimID uuid.UUID, citationIDs []uuid.UUID) error {
 	seen := make(map[uuid.UUID]bool, len(citationIDs))
 	for _, citationID := range citationIDs {
 		if citationID == uuid.Nil || seen[citationID] {
 			return ErrInvalidOperation
 		}
 		seen[citationID] = true
-		params := knowledge.AddClaimSourceParams{ClaimID: claimID, CitationID: citationID, SupportType: knowledge.SupportTypeSupports}
-		var err error
-		if tx != nil {
-			_, err = e.knowledge.AddClaimSourceInTx(ctx, tx, params)
-		} else {
-			_, err = e.knowledge.AddClaimSource(ctx, params)
-		}
-		if err != nil {
+		if _, err := e.knowledge.AddClaimSourceInTx(ctx, tx, knowledge.AddClaimSourceParams{
+			ClaimID: claimID, CitationID: citationID, SupportType: knowledge.SupportTypeSupports,
+		}); err != nil {
 			return err
 		}
 	}

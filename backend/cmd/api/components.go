@@ -104,7 +104,7 @@ func (a *ComponentAPI) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *ComponentAPI) get(w http.ResponseWriter, r *http.Request) {
-	id, ok := componentIDFrom(w, r)
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -122,7 +122,7 @@ type componentVersionRequest struct {
 }
 
 func (a *ComponentAPI) listVersions(w http.ResponseWriter, r *http.Request) {
-	id, ok := componentIDFrom(w, r)
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -145,7 +145,7 @@ func (a *ComponentAPI) createVersion(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, ok := componentIDFrom(w, r)
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -170,7 +170,7 @@ func (a *ComponentAPI) updateVersion(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, ok := componentIDFrom(w, r)
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -208,7 +208,7 @@ func (a *ComponentAPI) transitionVersion(
 	if !ok {
 		return
 	}
-	id, ok := componentIDFrom(w, r)
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -242,7 +242,7 @@ type componentPreviewRequest struct {
 }
 
 func (a *ComponentAPI) preview(w http.ResponseWriter, r *http.Request) {
-	id, ok := componentIDFrom(w, r)
+	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -263,16 +263,6 @@ func (a *ComponentAPI) preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]string{"html": html})
-}
-
-func componentIDFrom(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
-	value, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest,
-			"id 不是合法 UUID")
-		return uuid.Nil, false
-	}
-	return value, true
 }
 
 func componentVersionFrom(w http.ResponseWriter, r *http.Request) (int, bool) {

@@ -3,7 +3,6 @@ package importer
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -20,22 +19,13 @@ import (
 )
 
 const (
-	DocumentPageAnalysisPromptKey     = "document-page-analysis-v1"
-	DocumentPageAnalysisPromptVersion = 2
-	visionPDFParserVersion            = "4"
-	maxAdvancedPDFPages               = 500
-	maxVisionPageImageBytes           = 16 << 20
-	maxVisionNativeTextRunes          = 24000
-	visionRenderEdge                  = 4000
-	visionPageWorkers                 = 3
+	visionPDFParserVersion   = "4"
+	maxAdvancedPDFPages      = 500
+	maxVisionPageImageBytes  = 16 << 20
+	maxVisionNativeTextRunes = 24000
+	visionRenderEdge         = 4000
+	visionPageWorkers        = 3
 )
-
-//go:embed schema/document-page-analysis.schema.json
-var documentPageAnalysisSchemaJSON []byte
-
-func DocumentPageAnalysisSchemaJSON() json.RawMessage {
-	return append(json.RawMessage(nil), documentPageAnalysisSchemaJSON...)
-}
 
 type visionPDFAdapter struct {
 	generator StructuredGenerator

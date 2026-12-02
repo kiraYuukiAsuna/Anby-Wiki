@@ -40,6 +40,8 @@ EVENT_ATTEMPT_FINISHED = "attempt_finished"
 EVENT_RESULT = "result"
 INTERNAL_TOKEN = os.environ.get("AI_KERNEL_INTERNAL_TOKEN", "")
 DEEPSEEK_MAX_OUTPUT_TOKENS = 8192
+MAX_IMAGE_BYTES = 16 * 1024 * 1024
+BASE64_VALIDATE_CHUNK_CHARS = 65536
 QUOTA_EXHAUSTED_CODE = "quota_exhausted"
 PROVIDER_QUOTA_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reached"})
 
@@ -74,7 +76,7 @@ class ImageInput(BaseModel):
 class GenerateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    version: Literal[1, 2]
+    version: Literal[2]
     config: RuntimeConfig
     system_prompt: str = Field(min_length=1)
     user_prompt: str = Field(min_length=1)
@@ -242,18 +244,10 @@ async def internal_authentication(request: Request, call_next: Any) -> JSONRespo
 
 @app.post("/v1/generate")
 async def generate(payload: GenerateRequest) -> Any:
-    # v2 emits a receipt before each physical call. If Go disconnects after
-    # that receipt it retains an explicitly unreported attempt instead of
+    # Protocol v2 emits a receipt before each physical call. If Go disconnects
+    # after that receipt it retains an explicitly unreported attempt instead of
     # losing the entire call's audit trail.
     attempts: list[dict[str, Any]] = []
-    if payload.version == 1:
-        result = await generate_result(payload, attempts, None)
-        content = json.loads(result.body)
-        content["version"] = 1
-        content["attempts"] = attempts
-        content["input_tokens"] = sum(a["input_tokens"] for a in attempts)
-        content["output_tokens"] = sum(a["output_tokens"] for a in attempts)
-        return JSONResponse(status_code=result.status_code, content=content)
 
     async def stream():
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -291,6 +285,24 @@ async def generate(payload: GenerateRequest) -> Any:
                              headers={"X-Anby-Protocol-Version": str(PROTOCOL_VERSION)})
 
 
+def decoded_base64_size(data: str) -> int:
+    """Validate strict RFC 4648 base64 and return exact decoded byte length.
+
+    Validates in bounded 64 KiB character slices (~48 KiB temporary bytes) so
+    up to 4x16 MiB image payloads never materialize decoded buffers in memory.
+    """
+    if not data or len(data) % 4 != 0 or not data.isascii():
+        raise ValueError("invalid base64 length or encoding")
+    total = 0
+    end = len(data)
+    for offset in range(0, end, BASE64_VALIDATE_CHUNK_CHARS):
+        chunk = data[offset : offset + BASE64_VALIDATE_CHUNK_CHARS]
+        if offset + BASE64_VALIDATE_CHUNK_CHARS < end and "=" in chunk:
+            raise ValueError("interior base64 padding")
+        total += len(base64.b64decode(chunk, validate=True))
+    return total
+
+
 async def generate_result(payload: GenerateRequest, attempts: list[dict[str, Any]], emit: Any) -> JSONResponse:
     config = payload.config
     try:
@@ -299,12 +311,12 @@ async def generate_result(payload: GenerateRequest, attempts: list[dict[str, Any
         return error_response(500, "invalid_schema", "structured output schema is invalid", False)
     for image in payload.images:
         try:
-            decoded = base64.b64decode(image.data_base64, validate=True)
+            decoded_len = decoded_base64_size(image.data_base64)
         except (binascii.Error, ValueError):
             return error_response(
                 422, "invalid_image", "image data is not valid base64", False
             )
-        if not decoded or len(decoded) > 16 * 1024 * 1024:
+        if decoded_len <= 0 or decoded_len > MAX_IMAGE_BYTES:
             return error_response(
                 422, "invalid_image", "image data size is outside the allowed range", False
             )

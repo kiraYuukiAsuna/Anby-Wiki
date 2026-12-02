@@ -103,15 +103,12 @@ func TestSemanticKernelProviderEncodesImageInputs(t *testing.T) {
 			body.Images[0].Data != base64.StdEncoding.EncodeToString([]byte("png")) {
 			t.Fatalf("images=%#v", body.Images)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{
-			"version":2,
-			"provider":"deepseek",
-			"model":"vision-model",
-			"json":{},
-			"input_tokens":1,
-			"output_tokens":1
-		}`))
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = w.Write([]byte(
+			`{"type":"attempt_started","attempt":{"id":"019a438e-c200-7000-8000-000000000001","provider":"deepseek","model":"vision-model","status":"failed","error_code":"interrupted","usage_reported":false}}` + "\n" +
+				`{"type":"attempt_finished","attempt":{"id":"019a438e-c200-7000-8000-000000000001","provider":"deepseek","model":"vision-model","status":"succeeded","error_code":"","usage_reported":true,"input_tokens":1,"output_tokens":1}}` + "\n" +
+				`{"type":"result","status":200,"body":{"version":2,"provider":"deepseek","model":"vision-model","json":{},"input_tokens":1,"output_tokens":1}}` + "\n",
+		))
 	}))
 	t.Cleanup(server.Close)
 

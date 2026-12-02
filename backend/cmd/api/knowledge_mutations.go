@@ -179,7 +179,7 @@ func (a *KnowledgeReadAPI) removeEntityAlias(
 	if !ok {
 		return
 	}
-	aliasID, ok := federationPathID(w, r, "alias_id")
+	aliasID, ok := pathUUIDFrom(w, r, "alias_id")
 	if !ok {
 		return
 	}
@@ -256,7 +256,7 @@ func (a *KnowledgeReadAPI) removePageEntityBinding(
 	if !ok {
 		return
 	}
-	entityID, ok := federationPathID(w, r, "entity_id")
+	entityID, ok := pathUUIDFrom(w, r, "entity_id")
 	if !ok {
 		return
 	}

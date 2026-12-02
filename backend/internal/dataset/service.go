@@ -3,9 +3,12 @@ package dataset
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -42,7 +45,20 @@ type fieldDefinition struct {
 	Required bool
 }
 
+type cachedRecordSchema struct {
+	schema    *jsonschema.Schema
+	fields    map[string]fieldDefinition
+	canonical json.RawMessage
+}
+
+var recordSchemaCache sync.Map // shortcut: unbounded sync.Map keyed by schema SHA-256, switch to bounded LRU if dataset schema churn grows large
+
 func compileRecordSchema(raw json.RawMessage) (*jsonschema.Schema, map[string]fieldDefinition, json.RawMessage, error) {
+	key := sha256.Sum256(raw)
+	if cached, ok := recordSchemaCache.Load(key); ok {
+		entry := cached.(cachedRecordSchema)
+		return entry.schema, maps.Clone(entry.fields), append(json.RawMessage(nil), entry.canonical...), nil
+	}
 	var definition struct {
 		Type       string                     `json:"type"`
 		Properties map[string]json.RawMessage `json:"properties"`
@@ -87,6 +103,11 @@ func compileRecordSchema(raw json.RawMessage) (*jsonschema.Schema, map[string]fi
 	if err != nil {
 		return nil, nil, nil, ErrInvalidDefinition
 	}
+	recordSchemaCache.Store(key, cachedRecordSchema{
+		schema:    schema,
+		fields:    maps.Clone(fields),
+		canonical: append(json.RawMessage(nil), canonical...),
+	})
 	return schema, fields, canonical, nil
 }
 
@@ -614,26 +635,29 @@ func (s *Service) ListViews(
 func (s *Service) GetView(
 	ctx context.Context, wikiID, viewID uuid.UUID,
 ) (*View, error) {
+	view, _, err := s.getViewWithDataset(ctx, wikiID, viewID)
+	return view, err
+}
+
+func (s *Service) getViewWithDataset(
+	ctx context.Context, wikiID, viewID uuid.UUID,
+) (*View, *Dataset, error) {
 	view, err := s.repo.GetView(ctx, nil, viewID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	definition, err := s.repo.GetDataset(ctx, nil, view.DatasetID)
 	if err != nil || definition.WikiID != wikiID {
-		return nil, ErrViewNotFound
+		return nil, nil, ErrViewNotFound
 	}
-	return view, nil
+	return view, definition, nil
 }
 
 func (s *Service) QueryView(
 	ctx context.Context, wikiID, viewID uuid.UUID, cursor string, limit int,
 	runtimeFilter *ViewFilter,
 ) (*RecordPage, error) {
-	view, err := s.GetView(ctx, wikiID, viewID)
-	if err != nil {
-		return nil, err
-	}
-	definition, err := s.repo.GetDataset(ctx, nil, view.DatasetID)
+	view, definition, err := s.getViewWithDataset(ctx, wikiID, viewID)
 	if err != nil {
 		return nil, err
 	}
@@ -680,16 +704,12 @@ func (s *Service) QueryView(
 func (s *Service) GetPublicForm(
 	ctx context.Context, wikiID, viewID uuid.UUID,
 ) (*PublicForm, error) {
-	view, err := s.GetView(ctx, wikiID, viewID)
+	view, definition, err := s.getViewWithDataset(ctx, wikiID, viewID)
 	if err != nil {
 		return nil, err
 	}
 	if view.ViewType != ViewForm {
 		return nil, ErrViewNotFound
-	}
-	definition, err := s.repo.GetDataset(ctx, nil, view.DatasetID)
-	if err != nil {
-		return nil, err
 	}
 	_, fields, _, err := compileRecordSchema(definition.Schema)
 	if err != nil {

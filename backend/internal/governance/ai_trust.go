@@ -229,7 +229,7 @@ func (s *AITrustService) ApplyPolicy(
 	if actorType != "ai" && actorType != "import" {
 		return nil
 	}
-	wikiID := wikiIDForProposal(ctx, tx, s.repo, proposal)
+	wikiID := wikiIDForProposal(proposal)
 	level, sample := AITrustUntrusted, 100
 	err := s.repo.q(tx).QueryRow(ctx, `SELECT
 		trust_level,required_sample_percent

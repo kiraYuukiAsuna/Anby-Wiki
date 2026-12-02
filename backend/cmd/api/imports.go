@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/anby/wiki/backend/internal/evidence"
@@ -225,6 +224,7 @@ func (a *ImportAPI) createUploadJob(w http.ResponseWriter, r *http.Request) {
 	config, _ := json.Marshal(map[string]any{"source": map[string]any{
 		"kind": "upload", "storage_key": asset.Revision.StorageKey, "filename": acquired.Filename,
 		"mime_type": acquired.MIMEType, "content_hash": acquired.ContentHash,
+		"asset_id": asset.Revision.ID,
 	}, "ingestion_mode": ingestionMode, "title": title,
 		"instructions": instructions, "route_mode": routeMode,
 		"page_id": pageID, "author_actor_id": authorID})
@@ -414,9 +414,8 @@ func importActorAndID(w http.ResponseWriter, r *http.Request) (uuid.UUID, uuid.U
 	if !ok {
 		return uuid.Nil, uuid.Nil, false
 	}
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "路径 id 不是合法 UUID")
+	id, ok := pageIDFrom(w, r)
+	if !ok {
 		return uuid.Nil, uuid.Nil, false
 	}
 	return actorID, id, true

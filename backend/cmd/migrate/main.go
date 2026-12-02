@@ -28,7 +28,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("用法: migrate <up|down N|version|check EXPECTED MIN MAX>")
+		return errors.New("用法: migrate <up|down N|version|check EXPECTED>")
 	}
 
 	cfg, err := config.Load()
@@ -77,18 +77,10 @@ func run(args []string) error {
 		}
 		fmt.Printf("version: %d (dirty=%v)\n", v, dirty)
 	case "check":
-		if len(args) != 4 {
-			return errors.New("用法: migrate check EXPECTED MIN MAX")
+		if len(args) != 2 {
+			return errors.New("用法: migrate check EXPECTED")
 		}
 		expected, err := positiveVersion("EXPECTED", args[1])
-		if err != nil {
-			return err
-		}
-		minCompatible, err := positiveVersion("MIN", args[2])
-		if err != nil {
-			return err
-		}
-		maxCompatible, err := positiveVersion("MAX", args[3])
 		if err != nil {
 			return err
 		}
@@ -99,13 +91,13 @@ func run(args []string) error {
 		if err != nil {
 			return fmt.Errorf("migration gate: 查询版本失败: %w", err)
 		}
-		if err := validateGate(current, dirty, expected, minCompatible, maxCompatible); err != nil {
+		if err := validateGate(current, dirty, expected); err != nil {
 			return err
 		}
-		fmt.Printf("migration gate: pass (current=%d expected=%d compatible=%d..%d dirty=false)\n",
-			current, expected, minCompatible, maxCompatible)
+		fmt.Printf("migration gate: pass (current=%d expected=%d dirty=false)\n",
+			current, expected)
 	default:
-		return fmt.Errorf("未知子命令: %s（支持 up / down N / version / check EXPECTED MIN MAX）", args[0])
+		return fmt.Errorf("未知子命令: %s（支持 up / down N / version / check EXPECTED）", args[0])
 	}
 	return nil
 }
@@ -118,13 +110,7 @@ func positiveVersion(name, raw string) (uint, error) {
 	return uint(value), nil
 }
 
-func validateGate(current uint, dirty bool, expected, minCompatible, maxCompatible uint) error {
-	if minCompatible > maxCompatible {
-		return fmt.Errorf("migration gate: 兼容窗口非法: min=%d max=%d", minCompatible, maxCompatible)
-	}
-	if expected < minCompatible || expected > maxCompatible {
-		return fmt.Errorf("migration gate: 预期版本 %d 不在镜像兼容窗口 %d..%d", expected, minCompatible, maxCompatible)
-	}
+func validateGate(current uint, dirty bool, expected uint) error {
 	if dirty {
 		return fmt.Errorf("migration gate: 数据库版本 %d 为 dirty，停止发布并执行前向修复", current)
 	}

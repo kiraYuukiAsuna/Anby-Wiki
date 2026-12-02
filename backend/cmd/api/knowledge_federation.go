@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/anby/wiki/backend/internal/governance"
@@ -158,7 +157,7 @@ func (a *KnowledgeReadAPI) updateFederatedWiki(
 	if !ok {
 		return
 	}
-	remoteWikiID, ok := federationPathID(w, r, "id")
+	remoteWikiID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -283,7 +282,7 @@ func (a *KnowledgeReadAPI) updateFederationLink(
 	if !ok {
 		return
 	}
-	linkID, ok := federationPathID(w, r, "id")
+	linkID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}
@@ -328,22 +327,6 @@ func (a *KnowledgeReadAPI) requireFederationManager(
 		return uuid.Nil, false
 	}
 	return actorID, true
-}
-
-func federationPathID(
-	w http.ResponseWriter,
-	r *http.Request,
-	name string,
-) (uuid.UUID, bool) {
-	value, err := uuid.Parse(chi.URLParam(r, name))
-	if err != nil {
-		httpx.WriteError(
-			w, r, http.StatusBadRequest, httpx.CodeBadRequest,
-			name+" 不是合法 UUID",
-		)
-		return uuid.Nil, false
-	}
-	return value, true
 }
 
 func toFederatedWikiResponse(item knowledge.FederatedWiki) federatedWikiResponse {

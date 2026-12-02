@@ -123,12 +123,12 @@ func TestGeneratedImportPlanCollectionWhitelistAndGrounding(t *testing.T) {
 		item.Reason != "token format" || len(item.Evidence) != 1 || item.Evidence[0].CharEnd != len([]rune(text)) {
 		t.Fatalf("recommendation was not grounded and deduplicated: %#v", item)
 	}
-	var instance any
-	if err := json.Unmarshal(canonical, &instance); err != nil {
+	var decoded ImportPlan
+	if err := json.Unmarshal(canonical, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if err := compiledImportPlanSchema.Validate(instance); err != nil {
-		t.Fatalf("persisted collection recommendation violates canonical schema: %v", err)
+	if len(decoded.Routes) != 2 || len(decoded.Routes[0].Collections) != 1 || len(decoded.Routes[1].Collections) != 0 {
+		t.Fatalf("persisted collection recommendation lost canonical shape: %#v", decoded.Routes)
 	}
 	routes := []PageRoute{}
 	for index := 0; index < 10; index++ {

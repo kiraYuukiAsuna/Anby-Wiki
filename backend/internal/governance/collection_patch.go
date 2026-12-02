@@ -39,7 +39,7 @@ func (s *ApplyService) applyCollectionOperationInTx(
 	if (op.Target.PageID == nil) == (op.Target.EntityID == nil) {
 		return uuid.Nil, ErrInvalidOperation
 	}
-	wikiID := wikiIDForProposal(ctx, tx, s.repo, proposal)
+	wikiID := wikiIDForProposal(proposal)
 	if wikiID == uuid.Nil {
 		return uuid.Nil, ErrInvalidOperation
 	}

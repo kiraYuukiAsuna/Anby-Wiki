@@ -80,21 +80,6 @@ func (r *Repository) NextQueuedJobForUpdate(
 	return job, err
 }
 
-func (r *Repository) NextQueuedAIWikiID(
-	ctx context.Context,
-) (uuid.UUID, error) {
-	var wikiID uuid.UUID
-	err := r.pool.QueryRow(ctx, `SELECT wiki_id FROM import_job
-		WHERE status='queued' AND job_type='source_import'
-		  AND COALESCE(config_json->>'ingestion_mode',$1)<>$2
-		ORDER BY created_at,id LIMIT 1`,
-		IngestionModeWiki, IngestionModeSourceOnly).Scan(&wikiID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, ErrNoQueuedJob
-	}
-	return wikiID, err
-}
-
 func (r *Repository) QueuedAIWikiIDs(ctx context.Context, limit int) ([]uuid.UUID, error) {
 	if limit <= 0 {
 		limit = 16
@@ -664,14 +649,6 @@ func scanImportPlan(row pgx.Row) (*ImportPlanRecord, error) {
 		return nil, ErrImportPlanNotFound
 	}
 	return &plan, err
-}
-
-func (r *Repository) GetLatestImportPlan(ctx context.Context, importJobID uuid.UUID) (*ImportPlanRecord, error) {
-	return scanImportPlan(r.pool.QueryRow(ctx, `SELECT id,import_job_id,source_version_id,
-		revision,parent_plan_id,planning_input_json,input_hash,schema_version,
-		prompt_key,prompt_version,model,plan_json,quality_score,created_by,created_at
-		FROM import_plan WHERE import_job_id=$1 AND schema_version=1
-		ORDER BY revision DESC LIMIT 1`, importJobID))
 }
 
 func (r *Repository) ListImportPlans(

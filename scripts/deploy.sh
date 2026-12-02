@@ -48,15 +48,8 @@ require_uint() {
   esac
 }
 
-check_window() {
-  require_uint MIGRATION_EXPECTED_VERSION
-  require_uint SCHEMA_MIN_COMPATIBLE_VERSION
-  require_uint SCHEMA_MAX_COMPATIBLE_VERSION
-  [ "$SCHEMA_MIN_COMPATIBLE_VERSION" -le "$SCHEMA_MAX_COMPATIBLE_VERSION" ] ||
-    fail "schema compatibility window is reversed"
-  [ "$MIGRATION_EXPECTED_VERSION" -ge "$SCHEMA_MIN_COMPATIBLE_VERSION" ] &&
-    [ "$MIGRATION_EXPECTED_VERSION" -le "$SCHEMA_MAX_COMPATIBLE_VERSION" ] ||
-    fail "expected migration is outside the image compatibility window"
+check_schema_version() {
+	require_uint MIGRATION_EXPECTED_VERSION
 }
 
 check_release_id() {
@@ -108,21 +101,17 @@ require_local_images() {
 }
 
 run_gate() {
-  check_window
+  check_schema_version
   compose --profile tools run --rm -T --interactive=false migrate wiki-migrate up
   compose --profile tools run --rm -T --interactive=false migrate wiki-migrate check \
-    "$MIGRATION_EXPECTED_VERSION" \
-    "$SCHEMA_MIN_COMPATIBLE_VERSION" \
-    "$SCHEMA_MAX_COMPATIBLE_VERSION"
+    "$MIGRATION_EXPECTED_VERSION"
   compose --profile tools run --rm -T --interactive=false doctor
 }
 
 check_existing_schema() {
-  check_window
+  check_schema_version
   compose --profile tools run --rm -T --interactive=false migrate wiki-migrate check \
-    "$MIGRATION_EXPECTED_VERSION" \
-    "$SCHEMA_MIN_COMPATIBLE_VERSION" \
-    "$SCHEMA_MAX_COMPATIBLE_VERSION"
+    "$MIGRATION_EXPECTED_VERSION"
   compose --profile tools run --rm -T --interactive=false doctor
 }
 

@@ -207,9 +207,25 @@ func (c *Consumer) Run(ctx context.Context) error {
 	}
 }
 
+// PollOnce claims and processes up to BatchSize due events once.
+func (c *Consumer) PollOnce(ctx context.Context) (int, error) {
+	if c.cfg.RegisteredEventsOnly && len(c.handlers) == 0 {
+		return 0, nil
+	}
+	events, err := c.claimBatch(ctx)
+	if err != nil || len(events) == 0 {
+		return 0, err
+	}
+	c.processBatch(ctx, events)
+	return len(events), nil
+}
+
 // claimBatch 在单事务内领取一批事件：SKIP LOCKED 选中可领取行并立即标记
 // claimed（attempt_count+1）后提交。claimed 且租约过期的行可被重新领取（崩溃恢复）。
 func (c *Consumer) claimBatch(ctx context.Context) ([]Event, error) {
+	if c.cfg.RegisteredEventsOnly && len(c.handlers) == 0 {
+		return nil, nil
+	}
 	eventTypes := make([]string, 0, len(c.handlers))
 	if c.cfg.RegisteredEventsOnly {
 		for eventType := range c.handlers {

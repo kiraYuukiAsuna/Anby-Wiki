@@ -3,12 +3,13 @@ package governance
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/anby/wiki/contracts"
 )
 
 const (
@@ -40,9 +41,6 @@ const (
 	OpAddCollectionMembership    = "add_collection_membership"
 	OpRemoveCollectionMembership = "remove_collection_membership"
 )
-
-//go:embed schema/operation.schema.json
-var operationSchemaJSON []byte
 
 var compiledOperationSchema = mustCompileOperationSchema()
 
@@ -91,7 +89,7 @@ type OperationV1 struct {
 }
 
 func mustCompileOperationSchema() *jsonschema.Schema {
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(operationSchemaJSON))
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(contracts.ProposalOperationSchemaJSON))
 	if err != nil {
 		panic(fmt.Sprintf("governance: 解析 Operation Schema 失败: %v", err))
 	}
@@ -152,15 +150,15 @@ func (s *Service) addOperationV1(
 	actorID *uuid.UUID,
 	raw []byte,
 ) (*OperationRecord, error) {
-	op, err := ParseOperationV1(raw)
+	params, targetWikiID, err := parseOperationParamsV1(proposalID, raw)
 	if err != nil {
 		return nil, err
 	}
-	params := operationParams(proposalID, op)
-	if actorID != nil {
-		return s.AddOperationAs(ctx, params, *actorID)
+	operations, err := s.addValidatedOperations(ctx, []AddOperationParams{params}, []*uuid.UUID{targetWikiID}, actorID, false)
+	if err != nil {
+		return nil, err
 	}
-	return s.AddOperation(ctx, params)
+	return &operations[0], nil
 }
 
 // AddOperationsV1 validates the complete frozen operation set before writing
@@ -174,14 +172,69 @@ func (s *Service) AddOperationsV1(
 		return nil, ErrInvalidOperation
 	}
 	params := make([]AddOperationParams, len(rawOperations))
+	targetWikiIDs := make([]*uuid.UUID, len(rawOperations))
 	for index := range rawOperations {
-		op, err := ParseOperationV1(rawOperations[index])
+		p, targetWikiID, err := parseOperationParamsV1(proposalID, rawOperations[index])
 		if err != nil {
 			return nil, err
 		}
-		params[index] = operationParams(proposalID, op)
+		params[index] = p
+		targetWikiIDs[index] = targetWikiID
 	}
-	return s.addOperations(ctx, params, nil, true)
+	return s.addValidatedOperations(ctx, params, targetWikiIDs, nil, true)
+}
+
+func parseOperationParamsV1(proposalID uuid.UUID, raw []byte) (AddOperationParams, *uuid.UUID, error) {
+	if proposalID == uuid.Nil {
+		return AddOperationParams{}, nil, ErrInvalidOperation
+	}
+	if err := ValidateOperationJSON(raw); err != nil {
+		return AddOperationParams{}, nil, err
+	}
+	var env struct {
+		SchemaVersion int             `json:"schema_version"`
+		OperationType string          `json:"operation_type"`
+		Base          json.RawMessage `json:"base"`
+		Target        json.RawMessage `json:"target"`
+		ExpectedHash  *string         `json:"expected_hash"`
+		Evidence      json.RawMessage `json:"evidence"`
+		Risk          json.RawMessage `json:"risk"`
+		Payload       json.RawMessage `json:"payload"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return AddOperationParams{}, nil, fmt.Errorf("%w: %v", ErrInvalidOperation, err)
+	}
+	var target OperationTarget
+	if err := json.Unmarshal(env.Target, &target); err != nil {
+		return AddOperationParams{}, nil, fmt.Errorf("%w: %v", ErrInvalidOperation, err)
+	}
+	indexedEntityID, indexedPageID := indexedOperationTargets(env.OperationType, &target)
+	return AddOperationParams{
+		ProposalID: proposalID, SchemaVersion: env.SchemaVersion, OperationType: env.OperationType,
+		TargetPageID: indexedPageID, TargetBlockID: target.BlockID,
+		TargetNodeID: target.NodeID, TargetEntityID: indexedEntityID,
+		TargetClaimID: target.ClaimID, ExpectedHash: env.ExpectedHash,
+		Target: env.Target, Base: env.Base, Evidence: env.Evidence, Risk: env.Risk, Payload: env.Payload,
+	}, target.WikiID, nil
+}
+
+func indexedOperationTargets(operationType string, target *OperationTarget) (*uuid.UUID, *uuid.UUID) {
+	// target_entity_id is an indexed FK for an already authoritative Entity.
+	// CreateEntity and CreateClaim may target a preallocated UUID that does not
+	// exist until Apply commits the ChangeBatch, so their stable IDs are frozen
+	// only in target_json.
+	indexedEntityID := target.EntityID
+	if operationType == OpCreateEntity || operationType == OpCreateClaim ||
+		operationType == OpSetPageEntityBinding {
+		indexedEntityID = nil
+	}
+	indexedPageID := target.PageID
+	if operationType == OpCreatePage || operationType == OpSetPageEntityBinding ||
+		isCollectionOperation(operationType) {
+		// The preallocated Page does not exist until Apply commits.
+		indexedPageID = nil
+	}
+	return indexedEntityID, indexedPageID
 }
 
 func operationParams(proposalID uuid.UUID, op *OperationV1) AddOperationParams {
@@ -189,21 +242,7 @@ func operationParams(proposalID uuid.UUID, op *OperationV1) AddOperationParams {
 	target, _ := json.Marshal(op.Target)
 	evidence, _ := json.Marshal(op.Evidence)
 	risk, _ := json.Marshal(op.Risk)
-	// target_entity_id is an indexed FK for an already authoritative Entity.
-	// CreateEntity and CreateClaim may target a preallocated UUID that does not
-	// exist until Apply commits the ChangeBatch, so their stable IDs are frozen
-	// only in target_json.
-	indexedEntityID := op.Target.EntityID
-	if op.OperationType == OpCreateEntity || op.OperationType == OpCreateClaim ||
-		op.OperationType == OpSetPageEntityBinding {
-		indexedEntityID = nil
-	}
-	indexedPageID := op.Target.PageID
-	if op.OperationType == OpCreatePage || op.OperationType == OpSetPageEntityBinding ||
-		isCollectionOperation(op.OperationType) {
-		// The preallocated Page does not exist until Apply commits.
-		indexedPageID = nil
-	}
+	indexedEntityID, indexedPageID := indexedOperationTargets(op.OperationType, &op.Target)
 	return AddOperationParams{
 		ProposalID: proposalID, SchemaVersion: op.SchemaVersion, OperationType: op.OperationType,
 		TargetPageID: indexedPageID, TargetBlockID: op.Target.BlockID,

@@ -227,13 +227,7 @@ func (s *Service) ListOwned(
 	if limit > MaxPageSize {
 		limit = MaxPageSize
 	}
-	page, err := s.repo.ListOwnedJobs(ctx, actorID, status, cursor, limit)
-	if err == nil {
-		for index := range page.Items {
-			page.Items[index].Error = enrichFailure(page.Items[index].Error)
-		}
-	}
-	return page, err
+	return s.repo.ListOwnedJobs(ctx, actorID, status, cursor, limit)
 }
 
 func jsonEqual(left, right []byte) bool {
@@ -306,10 +300,6 @@ func (s *Service) ClaimNextForWiki(
 // configuration. These jobs stop after immutable source parsing.
 func (s *Service) ClaimNextSourceOnly(ctx context.Context) (*Job, *Run, error) {
 	return s.claimNext(ctx, true, nil)
-}
-
-func (s *Service) NextQueuedAIWikiID(ctx context.Context) (uuid.UUID, error) {
-	return s.repo.NextQueuedAIWikiID(ctx)
 }
 
 func (s *Service) QueuedAIWikiIDs(ctx context.Context, limit int) ([]uuid.UUID, error) {
@@ -833,9 +823,6 @@ func (s *Service) Detail(ctx context.Context, jobID uuid.UUID) (*JobDetail, erro
 		Job: job, Runs: runs, Stages: stages, AICalls: aiCalls, SourceID: sourceID,
 		Plan: current, Plans: plans, MatchReview: matchReviewFromJob(job),
 	}
-	if err := s.enrichDetailFailures(ctx, detail); err != nil {
-		return nil, err
-	}
 	detail.SafetyReview, err = s.extractionSafety(ctx, nil, job)
 	if err != nil {
 		return nil, err
@@ -860,10 +847,6 @@ func matchReviewFromJob(job *Job) *MatchReview {
 func HashBytes(value []byte) string {
 	sum := sha256.Sum256(value)
 	return hex.EncodeToString(sum[:])
-}
-
-func WrapStageError(stage string, err error) error {
-	return fmt.Errorf("importer: %s: %w", stage, err)
 }
 
 func planningInputJSON(input PlanningInput) (json.RawMessage, error) {

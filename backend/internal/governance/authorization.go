@@ -334,7 +334,7 @@ func (s *AuthorizationService) hasActivePageProtection(
 	return protected, err
 }
 
-func wikiIDForProposal(ctx context.Context, tx pgx.Tx, repo *Repository, p *Proposal) uuid.UUID {
+func wikiIDForProposal(p *Proposal) uuid.UUID {
 	if p == nil {
 		return uuid.Nil
 	}

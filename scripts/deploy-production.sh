@@ -42,7 +42,7 @@ cleanup() {
       DEPLOY_CONFIRM="DEPLOY:$old_release" sh "$ROOT/scripts/deploy.sh" rollback &&
         python3 "$ROOT/scripts/production_environment.py" proxy-ips "$DEPLOY_ENV_FILE" \
           "$ROOT/infra/deploy/compose.production.yml" &&
-        production_compose up -d --no-deps --wait --wait-timeout 720 api worker
+        production_compose up -d --no-deps --wait --wait-timeout 720 api
     ) > "$rollback_state/rollback.log" 2>&1; then
       echo 'Previous application release restored; database migrations retained.' >&2
     else
@@ -68,13 +68,14 @@ DEPLOY_CONFIRM="DEPLOY:$release" sh "$ROOT/scripts/deploy.sh" deploy </dev/null
 python3 "$ROOT/scripts/production_environment.py" proxy-ips "$DEPLOY_ENV_FILE" \
   "$ROOT/infra/deploy/compose.production.yml"
 python3 "$ROOT/scripts/bootstrap-administrator.py" "$ROOT" "$DEPLOY_ENV_FILE"
-# Keep the default bootstrap account usable for the system console. This uses
-# the auth domain service through the operator CLI; never write the flag via SQL.
-if [ -f "$ROOT/Secret/bootstrap-admin.json" ]; then
+# Grant system administrator on fresh bootstrap only, and avoid recreating worker
+# on routine deploys when only API's TRUSTED_PROXY_IPS changed.
+if [ "$bootstrap_pending" = true ]; then
   production_compose --profile tools run --rm -T --interactive=false migrate wiki-system-admin -username admin
+  production_compose up -d --no-deps --wait --wait-timeout 720 api worker
+else
+  production_compose up -d --no-deps --wait --wait-timeout 720 api
 fi
-# Apply discovered proxy peers and refreshed bootstrap registration settings.
-production_compose up -d --no-deps --wait --wait-timeout 720 api worker
 sh "$ROOT/scripts/enable-tls.sh" </dev/null
 sh "$ROOT/scripts/smoke-production.sh" </dev/null
 printf '%s\n' "$release" > "$ROOT/Secret/current-release"

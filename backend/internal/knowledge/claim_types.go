@@ -2,10 +2,12 @@ package knowledge
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -326,6 +328,8 @@ func normalizeValue(prop *Property, v Value) (valueJSON json.RawMessage, targetE
 	return valueJSON, targetEntityID, nil
 }
 
+var propertySchemaCache sync.Map // map[[32]byte]*jsonschema.Schema
+
 // validateJSONSchema 使用与 AST / Operation 相同的 JSON Schema 2020-12
 // 引擎校验 Property 约束。未声明或显式 null 表示不附加约束。
 func validateJSONSchema(
@@ -335,19 +339,9 @@ func validateJSONSchema(
 	if len(schemaRaw) == 0 || bytes.Equal(bytes.TrimSpace(schemaRaw), []byte("null")) {
 		return nil
 	}
-	schemaDocument, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemaRaw))
+	compiled, err := compilePropertyConstraintSchema(schemaRaw, label)
 	if err != nil {
-		return fmt.Errorf("%s Schema 不是合法 JSON: %v", label, err)
-	}
-	compiler := jsonschema.NewCompiler()
-	compiler.AssertFormat()
-	const schemaURL = "https://anby.wiki/schemas/property-constraint.json"
-	if err := compiler.AddResource(schemaURL, schemaDocument); err != nil {
-		return fmt.Errorf("%s Schema 注册失败: %v", label, err)
-	}
-	compiled, err := compiler.Compile(schemaURL)
-	if err != nil {
-		return fmt.Errorf("%s Schema 编译失败: %v", label, err)
+		return err
 	}
 	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(instanceRaw))
 	if err != nil {
@@ -357,6 +351,29 @@ func validateJSONSchema(
 		return fmt.Errorf("%s 不符合 Property Schema: %v", label, err)
 	}
 	return nil
+}
+
+func compilePropertyConstraintSchema(schemaRaw json.RawMessage, label string) (*jsonschema.Schema, error) {
+	key := sha256.Sum256(schemaRaw)
+	if cached, ok := propertySchemaCache.Load(key); ok {
+		return cached.(*jsonschema.Schema), nil
+	}
+	schemaDocument, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemaRaw))
+	if err != nil {
+		return nil, fmt.Errorf("%s Schema 不是合法 JSON: %v", label, err)
+	}
+	compiler := jsonschema.NewCompiler()
+	compiler.AssertFormat()
+	const schemaURL = "https://anby.wiki/schemas/property-constraint.json"
+	if err := compiler.AddResource(schemaURL, schemaDocument); err != nil {
+		return nil, fmt.Errorf("%s Schema 注册失败: %v", label, err)
+	}
+	compiled, err := compiler.Compile(schemaURL)
+	if err != nil {
+		return nil, fmt.Errorf("%s Schema 编译失败: %v", label, err)
+	}
+	propertySchemaCache.Store(key, compiled)
+	return compiled, nil
 }
 
 // claimStatusTransitions 业务状态机（设计 §6.5）：

@@ -19,6 +19,7 @@ import (
 	"github.com/anby/wiki/backend/internal/page"
 	"github.com/anby/wiki/backend/internal/platform/db"
 	"github.com/anby/wiki/backend/internal/platform/id"
+	"github.com/anby/wiki/backend/internal/platform/testmigrate"
 )
 
 // Each run creates and removes its own schema; the supplied database must
@@ -59,11 +60,7 @@ func TestImportCollectionApplyAndRollbackE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	schema, err := os.ReadFile("../../migrations/000001_initial_schema.up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, string(schema)); err != nil {
+	if err := testmigrate.Up(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
 	ids, txm := id.NewGenerator(), db.NewTxManager(pool)

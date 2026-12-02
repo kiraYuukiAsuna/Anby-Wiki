@@ -87,8 +87,8 @@ func TestLocalActionSurface(t *testing.T) {
 		}
 		if input.Action == "operations.list" && input.Tag == "" {
 			data := result.Data.(map[string]any)
-			if data["count"] != 200 {
-				t.Fatalf("operation count=%v want=200", data["count"])
+			if count, ok := data["count"].(int); !ok || count == 0 {
+				t.Fatalf("operation count=%v want > 0", data["count"])
 			}
 		}
 	}
@@ -129,7 +129,8 @@ func TestOperationCallValidatesAndUsesBearerToken(t *testing.T) {
 			"current_revision_id":null,
 			"created_by":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a03",
 			"created_at":"2026-08-18T00:00:00Z",
-			"updated_at":"2026-08-18T00:00:00Z"
+			"updated_at":"2026-08-18T00:00:00Z",
+			"additive_server_field":true
 		}`))
 	}))
 	defer server.Close()

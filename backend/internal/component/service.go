@@ -3,10 +3,12 @@ package component
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -374,7 +376,13 @@ func (s *Service) PublishedByKey(
 	return s.repo.GetPublishedByKey(ctx, wikiID, strings.TrimSpace(key))
 }
 
+var propsSchemaCache sync.Map // map[[32]byte]*jsonschema.Schema
+
 func compilePropsSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
+	key := sha256.Sum256(raw)
+	if cached, ok := propsSchemaCache.Load(key); ok {
+		return cached.(*jsonschema.Schema), nil
+	}
 	var definition map[string]any
 	if err := json.Unmarshal(raw, &definition); err != nil || definition["type"] != "object" {
 		return nil, fmt.Errorf("%w: props schema root type must be object", ErrInvalidDefinition)
@@ -392,5 +400,6 @@ func compilePropsSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidDefinition, err)
 	}
+	propsSchemaCache.Store(key, schema)
 	return schema, nil
 }

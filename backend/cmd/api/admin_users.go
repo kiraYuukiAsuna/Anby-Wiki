@@ -56,7 +56,7 @@ func (a *GovernanceAPI) grantAdminUserRole(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	targetActorID, ok := governancePathID(w, r, "actor_id")
+	targetActorID, ok := pathUUIDFrom(w, r, "actor_id")
 	if !ok {
 		return
 	}
@@ -80,7 +80,7 @@ func (a *GovernanceAPI) revokeAdminUserRole(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	targetActorID, ok := governancePathID(w, r, "actor_id")
+	targetActorID, ok := pathUUIDFrom(w, r, "actor_id")
 	if !ok {
 		return
 	}
@@ -104,7 +104,7 @@ func (a *GovernanceAPI) deleteAdminUser(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	targetActorID, ok := governancePathID(w, r, "actor_id")
+	targetActorID, ok := pathUUIDFrom(w, r, "actor_id")
 	if !ok {
 		return
 	}
@@ -170,7 +170,7 @@ func (a *GovernanceAPI) grantWikiMemberRole(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	targetActorID, ok := governancePathID(w, r, "actor_id")
+	targetActorID, ok := pathUUIDFrom(w, r, "actor_id")
 	if !ok {
 		return
 	}
@@ -194,7 +194,7 @@ func (a *GovernanceAPI) revokeWikiMemberRole(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	targetActorID, ok := governancePathID(w, r, "actor_id")
+	targetActorID, ok := pathUUIDFrom(w, r, "actor_id")
 	if !ok {
 		return
 	}
@@ -218,7 +218,7 @@ func (a *GovernanceAPI) removeWikiMember(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	targetActorID, ok := governancePathID(w, r, "actor_id")
+	targetActorID, ok := pathUUIDFrom(w, r, "actor_id")
 	if !ok {
 		return
 	}
@@ -330,7 +330,7 @@ func (a *GovernanceAPI) removePageShare(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	targetActorID, ok := governancePathID(w, r, "actor_id")
+	targetActorID, ok := pathUUIDFrom(w, r, "actor_id")
 	if !ok {
 		return
 	}

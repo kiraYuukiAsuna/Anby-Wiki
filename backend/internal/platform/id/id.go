@@ -2,14 +2,13 @@
 package id
 
 import (
-	"crypto/rand"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 )
 
-// Generator UUIDv7 生成器，手工填充 RFC 9562 定义的 V7 字节布局。
+// Generator UUIDv7 生成器。
 type Generator struct{}
 
 // NewGenerator 创建使用真实时钟的生成器。
@@ -17,24 +16,12 @@ func NewGenerator() *Generator {
 	return &Generator{}
 }
 
-// New 生成一个 UUIDv7：48 位毫秒时间戳 + 版本 + 74 位随机数。
+// New 生成一个 RFC 9562 UUIDv7。
 func (g *Generator) New() (uuid.UUID, error) {
-	var id uuid.UUID
-	ms := uint64(time.Now().UnixMilli())
-	// 前 48 位为大端毫秒时间戳。
-	id[0] = byte(ms >> 40)
-	id[1] = byte(ms >> 32)
-	id[2] = byte(ms >> 24)
-	id[3] = byte(ms >> 16)
-	id[4] = byte(ms >> 8)
-	id[5] = byte(ms)
-	// 后 10 字节由加密随机数填充。
-	if _, err := rand.Read(id[6:]); err != nil {
-		return uuid.Nil, fmt.Errorf("id: 生成随机数失败: %w", err)
+	id, err := uuid.NewV7()
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("id: 生成 UUIDv7 失败: %w", err)
 	}
-	// 设置版本（7）与 RFC 4122 变体位。
-	id[6] = (id[6] & 0x0f) | 0x70
-	id[8] = (id[8] & 0x3f) | 0x80
 	return id, nil
 }
 

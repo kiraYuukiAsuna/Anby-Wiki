@@ -187,14 +187,7 @@ func (p *SemanticKernelProvider) Generate(ctx context.Context, request ProviderR
 			Err: fmt.Errorf("%w: %s", ErrProvider, kernelErr.Message),
 		}
 	}
-	var value semanticKernelGenerateResponse
-	if err := json.Unmarshal(payload, &value); err != nil || value.Version != semanticKernelProtocolVersion || len(value.JSON) == 0 {
-		return nil, &ProviderError{Code: "kernel_invalid_response", Err: ErrInvalidOutput}
-	}
-	return &ProviderResponse{
-		JSON: value.JSON, Provider: value.Provider, Model: value.Model,
-		InputTokens: value.InputTokens, OutputTokens: value.OutputTokens,
-	}, nil
+	return nil, &ProviderError{Code: "kernel_invalid_response", Err: ErrInvalidOutput}
 }
 
 func readKernelStream(ctx context.Context, body io.Reader) (*ProviderResponse, error) {

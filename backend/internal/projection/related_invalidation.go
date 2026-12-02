@@ -29,10 +29,25 @@ func (h *RelatedPagesInvalidator) HandlePublishedPage(
 	ctx context.Context,
 	pageID uuid.UUID,
 ) error {
+	return h.handlePublishedPage(ctx, pageID, true)
+}
+
+func (h *RelatedPagesInvalidator) HandlePublishedPagePeers(
+	ctx context.Context,
+	pageID uuid.UUID,
+) error {
+	return h.handlePublishedPage(ctx, pageID, false)
+}
+
+func (h *RelatedPagesInvalidator) handlePublishedPage(
+	ctx context.Context,
+	pageID uuid.UUID,
+	includeSelf bool,
+) error {
 	rows, err := h.pool.Query(ctx, `
 		SELECT DISTINCT candidate.page_id
 		FROM (
-		  SELECT $1::uuid AS page_id
+		  SELECT $1::uuid AS page_id WHERE $2::boolean
 		  UNION
 		  SELECT link.target_page_id
 		  FROM page_link_projection link
@@ -55,7 +70,8 @@ func (h *RelatedPagesInvalidator) HandlePublishedPage(
 		JOIN page ON page.id=candidate.page_id
 		WHERE page.deleted_at IS NULL
 		  AND page.current_revision_id IS NOT NULL
-		ORDER BY candidate.page_id`, pageID)
+		  AND ($2::boolean OR candidate.page_id<>$1)
+		ORDER BY candidate.page_id`, pageID, includeSelf)
 	if err != nil {
 		return fmt.Errorf("projection: query pages affected by published links: %w", err)
 	}

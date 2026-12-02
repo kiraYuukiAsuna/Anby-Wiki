@@ -2,6 +2,7 @@ package search
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -260,7 +262,7 @@ func (a *MeilisearchAdapter) Search(ctx context.Context, query Query) (Result, e
 	if filter := meiliFilter(query); filter != "" {
 		body["filter"] = filter
 	}
-	if containsString(attributes, "body") {
+	if slices.Contains(attributes, "body") {
 		body["attributesToCrop"] = []string{"body"}
 		body["cropLength"] = 24
 		body["cropMarker"] = "..."
@@ -399,20 +401,13 @@ func sortedFacetValues(values map[string]int) []FacetValue {
 			result = append(result, FacetValue{Value: value, Count: count})
 		}
 	}
-	sortFacetValues(result)
-	return result
-}
-
-func sortFacetValues(values []FacetValue) {
-	for i := 1; i < len(values); i++ {
-		for j := i; j > 0; j-- {
-			if values[j-1].Count > values[j].Count ||
-				(values[j-1].Count == values[j].Count && values[j-1].Value <= values[j].Value) {
-				break
-			}
-			values[j-1], values[j] = values[j], values[j-1]
+	slices.SortFunc(result, func(a, b FacetValue) int {
+		if c := cmp.Compare(b.Count, a.Count); c != 0 {
+			return c
 		}
-	}
+		return cmp.Compare(a.Value, b.Value)
+	})
+	return result
 }
 
 func bestMeiliHighlight(formatted map[string]json.RawMessage, attributes []string, fallback string) (Field, string) {
@@ -453,15 +448,6 @@ func meiliField(attribute string) Field {
 	default:
 		return FieldTitle
 	}
-}
-
-func containsString(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
 }
 
 type enqueuedTask struct {

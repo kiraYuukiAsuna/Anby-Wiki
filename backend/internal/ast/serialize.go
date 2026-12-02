@@ -13,8 +13,6 @@ package ast
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -58,12 +56,8 @@ func CanonicalizeJSON(data []byte) ([]byte, error) {
 
 // ContentHash 返回 SHA-256(CanonicalJSON(doc)) 的小写 hex 字符串。
 func ContentHash(doc *Document) (string, error) {
-	canon, err := CanonicalJSON(doc)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(canon)
-	return hex.EncodeToString(sum[:]), nil
+	_, hash, err := CanonicalJSONWithHash(doc)
+	return hash, err
 }
 
 func appendCanonical(dst []byte, v any) ([]byte, error) {

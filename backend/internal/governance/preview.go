@@ -70,11 +70,11 @@ func (s *PreviewService) PreviewPageProposal(ctx context.Context, proposalID uui
 	if currentRev == nil || currentSnap == nil {
 		return nil, fmt.Errorf("%w: 页面尚未发布", ErrInvalidProposal)
 	}
-	baseDoc, err := ast.Parse(baseSnap.AST)
+	baseDoc, err := ast.ParseSnapshot(baseSnap.AST)
 	if err != nil {
 		return nil, err
 	}
-	currentDoc, err := ast.Parse(currentSnap.AST)
+	currentDoc, err := ast.ParseSnapshot(currentSnap.AST)
 	if err != nil {
 		return nil, err
 	}
@@ -101,11 +101,7 @@ func (s *PreviewService) PreviewPageProposal(ctx context.Context, proposalID uui
 	if err != nil {
 		return nil, err
 	}
-	proposedAST, err := ast.CanonicalJSON(proposedDoc)
-	if err != nil {
-		return nil, err
-	}
-	proposedHash, err := ast.ContentHash(proposedDoc)
+	proposedAST, proposedHash, err := ast.CanonicalJSONWithHash(proposedDoc)
 	if err != nil {
 		return nil, err
 	}

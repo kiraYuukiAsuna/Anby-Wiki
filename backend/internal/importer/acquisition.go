@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 )
 
 var (
@@ -161,6 +163,7 @@ type AcquiredSource struct {
 	MIMEType    string
 	Content     []byte
 	ContentHash string
+	AssetID     *uuid.UUID
 }
 
 func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (*AcquiredSource, error) {
@@ -229,23 +232,8 @@ func normalizedMIME(value string) string {
 }
 
 func refineMIME(filename, mimeType string, content []byte) string {
-	extension := strings.ToLower(filepath.Ext(strings.TrimSpace(filename)))
-	if (mimeType == "" || mimeType == "application/octet-stream" || mimeType == "text/plain") &&
-		(extension == ".md" || extension == ".markdown") {
-		return MIMEMarkdown
-	}
-	if (mimeType == "" || mimeType == "application/octet-stream" || mimeType == "text/plain") &&
-		json.Valid(bytes.TrimSpace(content)) {
-		return "application/json"
-	}
-	if (mimeType == "" || mimeType == "application/octet-stream" || mimeType == "text/plain") &&
-		extension == ".csv" {
-		return "text/csv"
-	}
-	if mimeType == "" || mimeType == "application/octet-stream" {
-		return normalizedMIME(http.DetectContentType(content))
-	}
-	return mimeType
+	refined, _ := refineMIMEReader(filename, mimeType, bytes.NewReader(content))
+	return refined
 }
 
 func extensionForMIME(mimeType string) string {
@@ -272,45 +260,8 @@ func extensionForMIME(mimeType string) string {
 }
 
 func magicMatches(mimeType string, content []byte) bool {
-	trimmed := bytes.TrimSpace(content)
-	switch mimeType {
-	case "application/pdf":
-		return bytes.HasPrefix(trimmed, []byte("%PDF-"))
-	case "text/html":
-		lower := bytes.ToLower(trimmed)
-		prefix := lower[:min(len(lower), 512)]
-		for _, marker := range [][]byte{
-			[]byte("<!doctype html"),
-			[]byte("<html"),
-			[]byte("<head"),
-			[]byte("<body"),
-			[]byte("<main"),
-			[]byte("<article"),
-			[]byte("<section"),
-			[]byte("<div"),
-			[]byte("<p"),
-			[]byte("<pre"),
-		} {
-			if bytes.Contains(prefix, marker) {
-				return true
-			}
-		}
-		return false
-	case "text/plain", MIMEMarkdown:
-		return utf8.Valid(content)
-	case "text/csv":
-		return utf8.Valid(content) && !bytes.Contains(content, []byte{0})
-	case "application/json":
-		return json.Valid(trimmed)
-	case "image/png":
-		return len(content) >= 8 &&
-			bytes.Equal(content[:8], []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
-	case "image/jpeg":
-		return len(content) >= 3 &&
-			content[0] == 0xff && content[1] == 0xd8 && content[2] == 0xff
-	default:
-		return false
-	}
+	matches, _ := magicMatchesReader(mimeType, bytes.NewReader(content))
+	return matches
 }
 
 const (
@@ -384,11 +335,7 @@ func ValidateUploadReader(
 	if content == nil {
 		return nil, ErrFetchFailed
 	}
-	if _, err := content.Seek(0, io.SeekStart); err != nil {
-		return nil, ErrFetchFailed
-	}
-	hash := sha256.New()
-	size, err := io.Copy(hash, io.LimitReader(content, policy.MaxBytes+1))
+	size, err := content.Seek(0, io.SeekEnd)
 	if err != nil {
 		return nil, ErrFetchFailed
 	}
@@ -412,17 +359,18 @@ func ValidateUploadReader(
 	if _, err := content.Seek(0, io.SeekStart); err != nil {
 		return nil, ErrFetchFailed
 	}
-	if err := scanner.Scan(ctx, content); err != nil {
+	hash := sha256.New()
+	if err := scanner.Scan(ctx, io.TeeReader(content, hash)); err != nil {
 		if errors.Is(err, ErrFetchFailed) || errors.Is(err, context.Canceled) ||
 			errors.Is(err, context.DeadlineExceeded) {
 			return nil, err
 		}
 		return nil, ErrMalware
 	}
-	filename = filepath.Base(strings.TrimSpace(filename))
-	if filename == "." || filename == "" {
-		filename = "source"
+	if _, err := io.Copy(hash, content); err != nil {
+		return nil, ErrFetchFailed
 	}
+	filename = normalizeUploadFilename(filename)
 	if _, err := content.Seek(0, io.SeekStart); err != nil {
 		return nil, ErrFetchFailed
 	}
@@ -430,6 +378,14 @@ func ValidateUploadReader(
 		Filename: filename, MIMEType: mimeType,
 		ContentHash: hex.EncodeToString(hash.Sum(nil)), SizeBytes: size,
 	}, nil
+}
+
+func normalizeUploadFilename(filename string) string {
+	filename = filepath.Base(strings.TrimSpace(filename))
+	if filename == "." || filename == "" || filename == string(filepath.Separator) {
+		return "source"
+	}
+	return filename
 }
 
 func ValidateUpload(
@@ -592,6 +548,10 @@ func validUTF8Reader(content io.ReadSeeker) (bool, error) {
 }
 
 func validJSONReader(content io.ReadSeeker) (bool, error) {
+	utf8OK, err := validUTF8Reader(content)
+	if err != nil || !utf8OK {
+		return false, err
+	}
 	if _, err := content.Seek(0, io.SeekStart); err != nil {
 		return false, err
 	}

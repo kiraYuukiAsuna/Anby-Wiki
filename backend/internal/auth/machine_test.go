@@ -17,6 +17,7 @@ import (
 	"github.com/anby/wiki/backend/internal/governance"
 	"github.com/anby/wiki/backend/internal/platform/db"
 	"github.com/anby/wiki/backend/internal/platform/id"
+	"github.com/anby/wiki/backend/internal/platform/testmigrate"
 )
 
 func TestMachineActorCredentialsE2E(t *testing.T) {
@@ -50,11 +51,7 @@ func TestMachineActorCredentialsE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	schema, err := os.ReadFile("../../migrations/000001_initial_schema.up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, string(schema)); err != nil {
+	if err := testmigrate.Up(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
 	txm, ids := db.NewTxManager(pool), id.NewGenerator()

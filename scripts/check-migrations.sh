@@ -29,9 +29,12 @@ down_list="$tmp/down"
 : > "$up_list"
 : > "$down_list"
 
-for f in "$DIR"/*; do
+for f in "$DIR"/* "$DIR"/.*; do
   [ -e "$f" ] || continue # 空目录时 glob 不展开
   base=${f##*/}
+  case "$base" in
+    . | ..) continue ;;
+  esac
 
   case "$base" in
     README.md) continue ;;

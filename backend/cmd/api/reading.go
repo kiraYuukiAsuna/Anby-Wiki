@@ -184,7 +184,7 @@ func (a *ReadAPI) getPageByTitle(w http.ResponseWriter, r *http.Request) {
 	if resolved.ViaAlias {
 		aliasTitle = title
 	}
-	a.respondPage(w, r, resolved.Page, resolved.ViaAlias, aliasTitle)
+	a.respondPage(w, r, resolved.Page, resolved.ViaAlias, aliasTitle, false)
 }
 
 // getPageByID GET /api/v1/pages/{id}：按 ID 读取，软删除页返回 410 gone，
@@ -206,13 +206,13 @@ func (a *ReadAPI) getPageByID(w http.ResponseWriter, r *http.Request) {
 	if !a.authorizeReadPage(w, r, p.ID) {
 		return
 	}
-	a.respondPage(w, r, p, false, "")
+	a.respondPage(w, r, p, false, "", true)
 }
 
 // respondPage 跟随重定向并组装 PageWithContent 响应：
 // 未发布过的页面 Content 为 null；渲染失败按内部错误处理
 // （ContentSnapshot 入库时已通过 AST 校验，渲染失败即服务端缺陷）。
-func (a *ReadAPI) respondPage(w http.ResponseWriter, r *http.Request, from *page.Page, viaAlias bool, aliasTitle string) {
+func (a *ReadAPI) respondPage(w http.ResponseWriter, r *http.Request, from *page.Page, viaAlias bool, aliasTitle string, fromAuthorized bool) {
 	contentMode := r.URL.Query().Get("content_mode")
 	switch contentMode {
 	case "", "auto", "full", "sections":
@@ -232,7 +232,7 @@ func (a *ReadAPI) respondPage(w http.ResponseWriter, r *http.Request, from *page
 		return
 	}
 	final := resolution.Page
-	if !a.authorizeReadPage(w, r, final.ID) {
+	if (!fromAuthorized || final.ID != from.ID) && !a.authorizeReadPage(w, r, final.ID) {
 		return
 	}
 

@@ -9,6 +9,7 @@ import (
 	"github.com/anby/wiki/backend/internal/page"
 	"github.com/anby/wiki/backend/internal/platform/db"
 	"github.com/anby/wiki/backend/internal/platform/id"
+	"github.com/anby/wiki/backend/internal/platform/testmigrate"
 	"github.com/anby/wiki/backend/internal/projection"
 	"github.com/anby/wiki/backend/internal/translation"
 	"github.com/google/uuid"
@@ -52,19 +53,15 @@ func TestTranslationLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	runMigration := func(file string) {
-		t.Helper()
-		raw, err := os.ReadFile("../../migrations/000001_initial_schema." + file + ".sql")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = pool.Exec(ctx, string(raw), pgx.QueryExecModeSimpleProtocol); err != nil {
-			t.Fatal(err)
-		}
+	if err := testmigrate.Up(ctx, pool); err != nil {
+		t.Fatal(err)
 	}
-	runMigration("up")
-	runMigration("down")
-	runMigration("up")
+	if err := testmigrate.Down(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := testmigrate.Up(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
 	actor := uuid.New()
 	wiki, namespace := uuid.New(), uuid.New()
 	err = db.NewTxManager(pool).InTx(ctx, func(tx pgx.Tx) error {

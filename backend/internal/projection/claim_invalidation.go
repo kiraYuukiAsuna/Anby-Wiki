@@ -12,19 +12,14 @@ import (
 )
 
 // ClaimChangedPayload is the stable-ID envelope consumed by claim-dependent
-// projections. SubjectEntityID became mandatory after the first implementation;
-// DecodeClaimChangedPayload keeps already-persisted legacy events replayable.
+// projections.
 type ClaimChangedPayload struct {
 	ClaimID            uuid.UUID  `json:"claim_id"`
 	SubjectEntityID    uuid.UUID  `json:"subject_entity_id"`
 	ReplacementClaimID *uuid.UUID `json:"replacement_claim_id,omitempty"`
 }
 
-func DecodeClaimChangedPayload(
-	ctx context.Context,
-	pool *pgxpool.Pool,
-	event Event,
-) (*ClaimChangedPayload, error) {
+func DecodeClaimChangedPayload(event Event) (*ClaimChangedPayload, error) {
 	var payload ClaimChangedPayload
 	if err := json.Unmarshal(event.Payload, &payload); err != nil {
 		return nil, fmt.Errorf("projection: decode claim.changed payload: %w", err)
@@ -33,20 +28,9 @@ func DecodeClaimChangedPayload(
 		return nil, fmt.Errorf("projection: claim.changed payload missing claim_id")
 	}
 	if payload.SubjectEntityID == uuid.Nil {
-		if pool == nil {
-			return nil, fmt.Errorf(
-				"projection: claim.changed payload missing subject_entity_id",
-			)
-		}
-		if err := pool.QueryRow(
-			ctx,
-			`SELECT subject_entity_id FROM claim WHERE id = $1`,
-			payload.ClaimID,
-		).Scan(&payload.SubjectEntityID); err != nil {
-			return nil, fmt.Errorf(
-				"projection: resolve legacy claim.changed subject: %w", err,
-			)
-		}
+		return nil, fmt.Errorf(
+			"projection: claim.changed payload missing subject_entity_id",
+		)
 	}
 	if payload.ReplacementClaimID != nil &&
 		*payload.ReplacementClaimID == uuid.Nil {
@@ -83,7 +67,7 @@ func NewClaimChangedHandler(pool *pgxpool.Pool, logger *slog.Logger) *ClaimChang
 }
 
 func (h *ClaimChangedHandler) Handle(ctx context.Context, event Event) error {
-	payload, err := DecodeClaimChangedPayload(ctx, h.pool, event)
+	payload, err := DecodeClaimChangedPayload(event)
 	if err != nil {
 		return err
 	}

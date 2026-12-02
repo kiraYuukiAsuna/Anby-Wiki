@@ -24,6 +24,7 @@ import (
 	"github.com/anby/wiki/backend/internal/platform/db"
 	"github.com/anby/wiki/backend/internal/platform/id"
 	"github.com/anby/wiki/backend/internal/platform/storage"
+	"github.com/anby/wiki/backend/internal/platform/testmigrate"
 )
 
 // Only the model response is controlled. Runner, immutable artifacts, S3,
@@ -94,11 +95,7 @@ func TestWebImportActorE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	schema, err := os.ReadFile("../../migrations/000001_initial_schema.up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, string(schema), pgx.QueryExecModeSimpleProtocol); err != nil {
+	if err := testmigrate.Up(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
 	txm, ids := db.NewTxManager(pool), id.NewGenerator()
@@ -139,7 +136,7 @@ func TestWebImportActorE2E(t *testing.T) {
 	generator := &authorImportGenerator{}
 	pipeline := NewPipeline(PipelineServices{
 		Jobs: jobs, Repository: repo, Evidence: sources, Parser: NewParser(0, nil),
-		Extraction: NewExtractionService(repo, evidenceRepo, generator, ids),
+		Extraction: NewExtractionService(repo, generator, ids),
 		Planner:    NewPagePlanner(repo, pages, generator, ids), Matcher: NewEntityMatcher(knowledgeService),
 		Classifier: NewClaimClassifier(knowledgeService),
 		Composer:   NewProposalComposer(sources, proposals, knowledgeService, pages, components, ids), Reviews: reviews,

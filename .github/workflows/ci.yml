@@ -1,4 +1,4 @@
-# CI 质量门禁：backend / web / contracts / client-drift / migrations / security / deploy
+# CI 质量门禁：backend / ai-kernel / web / security / deploy / contracts / migrations
 # 本地等价命令见 Makefile（make ci）与 Docs/ci.md。
 name: CI
 
@@ -16,8 +16,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  SEMANTIC_KERNEL_VERSION: '1.44.1'
+  GOVULNCHECK_VERSION: 'v1.1.4'
+  GITLEAKS_VERSION: 'v8.28.0'
+
 jobs:
-  # Go 静态检查 + 构建（等价 make lint-go build-go）
   backend:
     runs-on: ubuntu-latest
     defaults:
@@ -34,8 +38,9 @@ jobs:
       - name: 校验 Go module 完整性
         run: go mod verify
       - name: gofmt 检查
+        working-directory: .
         run: |
-          out=$(gofmt -l .)
+          out=$(gofmt -l backend contracts)
           if [ -n "$out" ]; then
             echo "以下文件未通过 gofmt："
             echo "$out"
@@ -65,12 +70,11 @@ jobs:
       - name: 安装 AI Kernel 依赖
         run: |
           python -m pip install --requirement requirements.txt
-          python -m pip install --no-deps semantic-kernel==1.44.1
+          python -m pip install --no-deps "semantic-kernel==${SEMANTIC_KERNEL_VERSION}"
           python -m pip install --requirement requirements-test.txt
       - name: AI Kernel 测试
         run: python -m pytest -q
 
-  # 前端类型检查 + lint + 构建（等价 make lint-web build-web）
   web:
     runs-on: ubuntu-latest
     defaults:
@@ -85,6 +89,8 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - name: 安装依赖
         run: npm ci
+      - name: Web 单元测试
+        run: npm test
       - name: TypeScript 类型检查
         run: npm run typecheck
       - name: ESLint
@@ -103,34 +109,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - name: 密钥扫描（gitleaks v8.28.0）
-        run: go run github.com/zricethezav/gitleaks/v8@v8.28.0 dir . --config .gitleaks.toml --no-banner --redact
-      - name: Go module 完整性与漏洞扫描（govulncheck v1.1.4）
+      - name: 密钥扫描（gitleaks）
+        run: go run "github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}" dir . --config .gitleaks.toml --no-banner --redact
+      - name: Go 漏洞扫描（govulncheck）
         working-directory: backend
-        run: |
-          go mod verify
-          go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
-      - name: 安装前端依赖
-        working-directory: apps/web
-        run: npm ci
+        run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
       - name: npm production high audit
         working-directory: apps/web
         run: npm audit --omit=dev --audit-level=high
 
-  # Production manifest static validation plus real OCI target builds.
   deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Deployment config and migration gate checks
         run: make deploy-check
-      - name: Build API, Worker, Web, and migration tool OCI targets
+      - name: Build all production OCI targets
         env:
           VERSION: ci-${{ github.sha }}
         run: |
-          for target in api worker web migrate; do
+          for target in api worker web cli migrate ai-kernel; do
             docker build \
               --target "$target" \
               --build-arg VERSION="$VERSION" \
@@ -142,37 +140,16 @@ jobs:
         run: |
           test "$(docker image inspect anby-wiki-api:ci --format '{{.Config.User}}')" = "10001:10001"
           test "$(docker image inspect anby-wiki-worker:ci --format '{{.Config.User}}')" = "10001:10001"
-          test "$(docker image inspect anby-wiki-web:ci --format '{{.Config.User}}')" = "node"
+          test "$(docker image inspect anby-wiki-cli:ci --format '{{.Config.User}}')" = "10001:10001"
           test "$(docker image inspect anby-wiki-migrate:ci --format '{{.Config.User}}')" = "10001:10001"
+          test "$(docker image inspect anby-wiki-ai-kernel:ci --format '{{.Config.User}}')" = "10002:10002"
+          test "$(docker image inspect anby-wiki-web:ci --format '{{.Config.User}}')" = "node"
           test "$(docker image inspect anby-wiki-api:ci --format '{{if .Config.Healthcheck}}yes{{end}}')" = "yes"
           test "$(docker image inspect anby-wiki-worker:ci --format '{{if .Config.Healthcheck}}yes{{end}}')" = "yes"
+          test "$(docker image inspect anby-wiki-ai-kernel:ci --format '{{if .Config.Healthcheck}}yes{{end}}')" = "yes"
           test "$(docker image inspect anby-wiki-web:ci --format '{{if .Config.Healthcheck}}yes{{end}}')" = "yes"
 
-  # 校验 OpenAPI 契约合法性（openapi-generator validate，需 Java）
   contracts:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - name: 安装依赖（复用 devDependency 中的 openapi-generator-cli）
-        working-directory: apps/web
-        run: npm ci
-      - name: 校验 OpenAPI 契约
-        working-directory: apps/web
-        run: npx --no-install @openapitools/openapi-generator-cli validate -i ../../contracts/openapi/openapi.yaml
-      - name: 校验 AST、ProposalOperation 与 Extraction Schema 内嵌副本
-        run: make contracts-check
-
-  # 生成物漂移检查：重新生成 TS 客户端并要求与仓库一致（等价 make gen-check）
-  client-drift:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -188,13 +165,12 @@ jobs:
       - name: 安装依赖
         working-directory: apps/web
         run: npm ci
-      - name: 重新生成 TypeScript 客户端
+      - name: 校验 OpenAPI 契约
         working-directory: apps/web
-        run: npm run gen:client
-      - name: 检查生成物漂移
-        run: git diff --exit-code contracts/generated/typescript
+        run: npx --no-install @openapitools/openapi-generator-cli validate -i ../../contracts/openapi/openapi.yaml
+      - name: 重新生成 TypeScript 客户端并校验无漂移
+        run: make gen-check
 
-  # 迁移文件规范校验 + 空库 up / 完整 down / 再次 up
   migrations:
     runs-on: ubuntu-latest
     services:
@@ -219,27 +195,20 @@ jobs:
           cache-dependency-path: backend/go.sum
       - name: 校验迁移文件命名与成对性
         run: make migration-check
-      # 保留空迁移目录兼容：golang-migrate 对空目录返回 fs.ErrNotExist，
-      # 因此仅在存在 .up.sql 时执行。当前仓库已有初始化迁移，会走真实迁移分支。
       - name: 验证空库迁移和完整回滚
         working-directory: backend
         env:
           DATABASE_URL: 'postgres://wiki:wiki@localhost:5432/wiki?sslmode=disable'
-          # 以下变量为 config.Load 必填但本步骤不使用，填占位值即可
           REDIS_URL: 'redis://localhost:6379/0'
           S3_ENDPOINT: 'http://localhost:9000'
           S3_BUCKET: wiki
           S3_ACCESS_KEY: ci-placeholder
           S3_SECRET_KEY: ci-placeholder
         run: |
-          set -- migrations/*.up.sql
-          if [ -f "$1" ]; then
-            go run ./cmd/migrate up
-            go run ./cmd/migrate version
-            go run ./cmd/migrate down "$#"
-            go run ./cmd/migrate version
-            go run ./cmd/migrate up
-            go run ./cmd/migrate version
-          else
-            echo "backend/migrations 尚无迁移文件，跳过 migrate up/version（空迁移阶段）"
-          fi
+          go run ./cmd/migrate up
+          go run ./cmd/migrate version
+          count=$(find migrations -type f -name '*.up.sql' | wc -l)
+          go run ./cmd/migrate down "$count"
+          go run ./cmd/migrate version
+          go run ./cmd/migrate up
+          go run ./cmd/migrate version

@@ -22,6 +22,10 @@ func (m *Metrics) CollectDatabase(ctx context.Context, pool *pgxpool.Pool, servi
 	if err := m.collectOutboxAndProjection(ctx, pool, service); err != nil {
 		return err
 	}
+	return m.CollectImporterAndAI(ctx, pool, service)
+}
+
+func (m *Metrics) CollectImporterAndAI(ctx context.Context, pool *pgxpool.Pool, service string) error {
 	if err := m.collectImporter(ctx, pool, service); err != nil {
 		return err
 	}
@@ -29,6 +33,22 @@ func (m *Metrics) CollectDatabase(ctx context.Context, pool *pgxpool.Pool, servi
 		return err
 	}
 	return nil
+}
+
+func (m *Metrics) SetOutboxAndProjection(
+	service string,
+	pending, claimed, retrying, dead int64,
+	oldestSeconds float64,
+	projectionErrors, staleStates int64,
+) {
+	m.outboxEvents.WithLabelValues(service, "pending").Set(float64(pending))
+	m.outboxEvents.WithLabelValues(service, "claimed").Set(float64(claimed))
+	m.outboxEvents.WithLabelValues(service, "retrying").Set(float64(retrying))
+	m.outboxEvents.WithLabelValues(service, "dead").Set(float64(dead))
+	m.outboxEvents.WithLabelValues(service, "backlog").Set(float64(pending + claimed))
+	m.outboxOldestAge.Set(oldestSeconds)
+	m.projectionStates.WithLabelValues(service, "error").Set(float64(projectionErrors))
+	m.projectionStates.WithLabelValues(service, "stale").Set(float64(staleStates))
 }
 
 func (m *Metrics) collectOutboxAndProjection(ctx context.Context, pool *pgxpool.Pool, service string) error {
@@ -46,12 +66,6 @@ func (m *Metrics) collectOutboxAndProjection(ctx context.Context, pool *pgxpool.
 		FROM outbox_event`).Scan(&pending, &claimed, &retrying, &dead, &oldestSeconds); err != nil {
 		return fmt.Errorf("observability: collect outbox metrics: %w", err)
 	}
-	m.outboxEvents.WithLabelValues(service, "pending").Set(float64(pending))
-	m.outboxEvents.WithLabelValues(service, "claimed").Set(float64(claimed))
-	m.outboxEvents.WithLabelValues(service, "retrying").Set(float64(retrying))
-	m.outboxEvents.WithLabelValues(service, "dead").Set(float64(dead))
-	m.outboxEvents.WithLabelValues(service, "backlog").Set(float64(pending + claimed))
-	m.outboxOldestAge.Set(oldestSeconds)
 
 	var errors, stale int64
 	if err := pool.QueryRow(ctx, `
@@ -66,8 +80,7 @@ func (m *Metrics) collectOutboxAndProjection(ctx context.Context, pool *pgxpool.
 		WHERE ps.aggregate_type = 'page'`).Scan(&errors, &stale); err != nil {
 		return fmt.Errorf("observability: collect projection metrics: %w", err)
 	}
-	m.projectionStates.WithLabelValues(service, "error").Set(float64(errors))
-	m.projectionStates.WithLabelValues(service, "stale").Set(float64(stale))
+	m.SetOutboxAndProjection(service, pending, claimed, retrying, dead, oldestSeconds, errors, stale)
 	return nil
 }
 

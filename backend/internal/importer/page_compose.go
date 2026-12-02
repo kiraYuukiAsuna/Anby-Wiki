@@ -31,8 +31,6 @@ func (c *ProposalComposer) buildPageOperations(
 	if err != nil {
 		return nil, err
 	}
-	entityReferences := entityReferencesForCompose(params)
-	operations := make([]governance.OperationV1, 0)
 	createPageIDs := map[string]uuid.UUID{}
 	for _, route := range plan.Routes {
 		if route.Action != RouteCreate {
@@ -44,6 +42,10 @@ func (c *ProposalComposer) buildPageOperations(
 		}
 		createPageIDs[normalizedPlanText(route.Title)] = pageID
 	}
+	pageReferences, entityReferences := c.enrichComposeReferences(
+		ctx, params, &plan, createPageIDs, entityReferencesForCompose(params),
+	)
+	operations := make([]governance.OperationV1, 0)
 	for _, route := range plan.Routes {
 		switch route.Action {
 		case RouteCreate:
@@ -53,7 +55,8 @@ func (c *ProposalComposer) buildPageOperations(
 			}
 			pageOps, err := c.buildCreatePageOperations(
 				ctx, params, namespaceID, pageID, route,
-				relatedPageTargets(&plan, route.Title, createPageIDs), entityReferences,
+				relatedPageTargets(&plan, route.Title, createPageIDs),
+				pageReferences, entityReferences,
 			)
 			if err != nil {
 				return nil, err
@@ -63,7 +66,8 @@ func (c *ProposalComposer) buildPageOperations(
 		case RouteUpdate:
 			pageOps, err := c.buildUpdatePageOperations(
 				ctx, params, route,
-				relatedPageTargets(&plan, route.Title, createPageIDs), entityReferences,
+				relatedPageTargets(&plan, route.Title, createPageIDs),
+				pageReferences, entityReferences,
 			)
 			if err != nil {
 				return nil, err
@@ -115,13 +119,14 @@ func (c *ProposalComposer) buildCreatePageOperations(
 	pageID uuid.UUID,
 	route PageRoute,
 	linkTargets []relatedPageTarget,
+	pageReferences []pageReferenceTarget,
 	entityReferences []entityReferenceTarget,
 ) ([]governance.OperationV1, error) {
 	linkTargets = filterRelatedPageTargets(pageID, linkTargets, nil)
 	document := ast.NewDocument()
 	evidenceItems := make([]governance.OperationEvidence, 0)
 	primaryEntity := primaryEntityForRoute(params, route)
-	if primaryEntity != nil {
+	if primaryEntity != nil && c.shouldRenderArticleInfobox(ctx, params, primaryEntity.EntityID) {
 		componentID, componentVersion, err := c.articleInfoboxDefinition(
 			ctx, params.WikiID,
 		)
@@ -137,6 +142,7 @@ func (c *ProposalComposer) buildCreatePageOperations(
 		}
 		document.Children = append(document.Children, infobox)
 	}
+	compileCtx := newInlineCompileContext(pageID, pageReferences, entityReferences, nil, nil)
 	for _, planned := range route.Blocks {
 		citationIDs, blockEvidence, err := c.createCitations(
 			ctx, params, plannedBlockEvidence(planned),
@@ -144,16 +150,17 @@ func (c *ProposalComposer) buildCreatePageOperations(
 		if err != nil {
 			return nil, err
 		}
-		block, err := c.compilePlannedBlockWithReferences(planned, citationIDs, entityReferences)
+		block, err := c.compilePlannedBlockWithContext(planned, citationIDs, compileCtx)
 		if err != nil {
 			return nil, err
 		}
 		document.Children = append(document.Children, block)
 		evidenceItems = appendOperationEvidence(evidenceItems, blockEvidence)
 	}
+	linkTargets = filterRelatedPageTargets(pageID, linkTargets, compileCtx.usedPages)
 	linkEvidence := operationEvidenceFromCandidates(relatedPageEvidence(linkTargets))
 	related, err := c.compileRelatedPagesBlocks(
-		params.Plan.Profile.Language, pageID, linkTargets, nil,
+		params.Plan.Profile.Language, pageID, linkTargets, compileCtx.usedPages,
 	)
 	if err != nil {
 		return nil, err
@@ -214,6 +221,7 @@ func (c *ProposalComposer) buildUpdatePageOperations(
 	params ComposeParams,
 	route PageRoute,
 	linkTargets []relatedPageTarget,
+	pageReferences []pageReferenceTarget,
 	entityReferences []entityReferenceTarget,
 ) ([]governance.OperationV1, error) {
 	if route.PageID == nil || *route.PageID == uuid.Nil {
@@ -248,6 +256,17 @@ func (c *ProposalComposer) buildUpdatePageOperations(
 	initialAppendIndex := appendIndex
 	operations := make([]governance.OperationV1, 0, len(route.Blocks))
 	primaryEntity := primaryEntityForRoute(params, route)
+	existingReferences, err := resolvedPageReferences(document)
+	if err != nil {
+		return nil, err
+	}
+	existingEntities, err := resolvedEntityReferences(document)
+	if err != nil {
+		return nil, err
+	}
+	compileCtx := newInlineCompileContext(
+		*route.PageID, pageReferences, entityReferences, existingReferences, existingEntities,
+	)
 	for _, planned := range route.Blocks {
 		citationIDs, blockEvidence, err := c.createCitations(
 			ctx, params, plannedBlockEvidence(planned),
@@ -255,7 +274,7 @@ func (c *ProposalComposer) buildUpdatePageOperations(
 		if err != nil {
 			return nil, err
 		}
-		block, err := c.compilePlannedBlockWithReferences(planned, citationIDs, entityReferences)
+		block, err := c.compilePlannedBlockWithContext(planned, citationIDs, compileCtx)
 		if err != nil {
 			return nil, err
 		}
@@ -313,14 +332,10 @@ func (c *ProposalComposer) buildUpdatePageOperations(
 		}
 		operations = append(operations, operation)
 	}
-	existingReferences, err := resolvedPageReferences(document)
-	if err != nil {
-		return nil, err
-	}
-	linkTargets = filterRelatedPageTargets(*route.PageID, linkTargets, existingReferences)
+	linkTargets = filterRelatedPageTargets(*route.PageID, linkTargets, compileCtx.usedPages)
 	linkEvidence := operationEvidenceFromCandidates(relatedPageEvidence(linkTargets))
 	related, err := c.compileRelatedPagesBlocks(
-		params.Plan.Profile.Language, *route.PageID, linkTargets, existingReferences,
+		params.Plan.Profile.Language, *route.PageID, linkTargets, compileCtx.usedPages,
 	)
 	if err != nil {
 		return nil, err
@@ -363,64 +378,66 @@ func (c *ProposalComposer) buildUpdatePageOperations(
 		}
 	}
 	if primaryEntity != nil {
-		componentID, componentVersion, err := c.articleInfoboxDefinition(
-			ctx, params.WikiID,
-		)
-		if err != nil {
-			return nil, err
-		}
-		existingInfobox := articleInfobox(document, componentID)
-		if existingInfobox == nil {
-			infobox, err := c.newArticleInfoboxBlock(
-				componentID, componentVersion, primaryEntity.EntityID,
-				params.Plan.Profile.Language,
+		if c.shouldRenderArticleInfobox(ctx, params, primaryEntity.EntityID) {
+			componentID, componentVersion, err := c.articleInfoboxDefinition(
+				ctx, params.WikiID,
 			)
 			if err != nil {
 				return nil, err
 			}
-			operation, err := insertBlockOperation(
-				params.WikiID, *route.PageID, base, 0, infobox,
-				operationEvidenceFromCandidates(primaryEntity.Evidence),
-				"import plan adds the standard article information box",
-			)
-			if err != nil {
-				return nil, err
-			}
-			operations = append(operations, operation)
-		} else if existingInfobox.EntityID != primaryEntity.EntityID.String() {
-			infobox, err := c.newArticleInfoboxBlock(
-				componentID, componentVersion, primaryEntity.EntityID,
-				params.Plan.Profile.Language,
-			)
-			if err != nil {
-				return nil, err
-			}
-			infobox.ID = existingInfobox.ID
-			hash, err := governance.BlockHash(existingInfobox)
-			if err != nil {
-				return nil, err
-			}
-			blockID := existingInfobox.ID
-			payload, err := json.Marshal(map[string]any{"block": infobox})
-			if err != nil {
-				return nil, err
-			}
-			operations = append(operations, governance.OperationV1{
-				SchemaVersion: 1, OperationType: governance.OpReplaceBlock,
-				Base: base, ExpectedHash: &hash,
-				Target: governance.OperationTarget{
-					WikiID: &params.WikiID, PageID: route.PageID,
-					BlockID: &blockID,
-				},
-				Evidence: operationEvidenceFromCandidates(primaryEntity.Evidence),
-				Risk: governance.OperationRisk{
-					Level: governance.RiskMedium,
-					Reasons: []string{
-						"import plan aligns the article infobox with its primary Entity",
+			existingInfobox := articleInfobox(document, componentID)
+			if existingInfobox == nil {
+				infobox, err := c.newArticleInfoboxBlock(
+					componentID, componentVersion, primaryEntity.EntityID,
+					params.Plan.Profile.Language,
+				)
+				if err != nil {
+					return nil, err
+				}
+				operation, err := insertBlockOperation(
+					params.WikiID, *route.PageID, base, 0, infobox,
+					operationEvidenceFromCandidates(primaryEntity.Evidence),
+					"import plan adds the standard article information box",
+				)
+				if err != nil {
+					return nil, err
+				}
+				operations = append(operations, operation)
+			} else if existingInfobox.EntityID != primaryEntity.EntityID.String() {
+				infobox, err := c.newArticleInfoboxBlock(
+					componentID, componentVersion, primaryEntity.EntityID,
+					params.Plan.Profile.Language,
+				)
+				if err != nil {
+					return nil, err
+				}
+				infobox.ID = existingInfobox.ID
+				hash, err := governance.BlockHash(existingInfobox)
+				if err != nil {
+					return nil, err
+				}
+				blockID := existingInfobox.ID
+				payload, err := json.Marshal(map[string]any{"block": infobox})
+				if err != nil {
+					return nil, err
+				}
+				operations = append(operations, governance.OperationV1{
+					SchemaVersion: 1, OperationType: governance.OpReplaceBlock,
+					Base: base, ExpectedHash: &hash,
+					Target: governance.OperationTarget{
+						WikiID: &params.WikiID, PageID: route.PageID,
+						BlockID: &blockID,
 					},
-				},
-				Payload: payload,
-			})
+					Evidence: operationEvidenceFromCandidates(primaryEntity.Evidence),
+					Risk: governance.OperationRisk{
+						Level: governance.RiskMedium,
+						Reasons: []string{
+							"import plan aligns the article infobox with its primary Entity",
+						},
+					},
+					Payload: payload,
+				})
+			}
 		}
 		binding, err := buildSetPageEntityBindingOperation(
 			params, *route.PageID, primaryEntity, base,
@@ -517,6 +534,52 @@ func resolvedPageReferences(document *ast.Document) (map[uuid.UUID]bool, error) 
 		return true
 	})
 	return result, err
+}
+
+func resolvedEntityReferences(document *ast.Document) (map[uuid.UUID]bool, error) {
+	result := map[uuid.UUID]bool{}
+	err := ast.Walk(document, func(node ast.WalkNode) bool {
+		if node.Inline == nil || node.Inline.Type != ast.InlineEntityReference || node.Inline.EntityID == "" {
+			return true
+		}
+		if target, err := uuid.Parse(node.Inline.EntityID); err == nil {
+			result[target] = true
+		}
+		return true
+	})
+	return result, err
+}
+
+func (c *ProposalComposer) shouldRenderArticleInfobox(
+	ctx context.Context,
+	params ComposeParams,
+	entityID uuid.UUID,
+) bool {
+	if entityID == uuid.Nil {
+		return false
+	}
+	for _, decision := range params.Decisions {
+		if decision.SubjectEntityID == entityID {
+			return true
+		}
+	}
+	if c == nil || c.knowledge == nil {
+		return false
+	}
+	claims, err := c.knowledge.ListClaims(ctx, knowledge.ListClaimsParams{
+		SubjectEntityID: entityID,
+	})
+	if err != nil {
+		return false
+	}
+	for _, claim := range claims {
+		if (claim.Status == knowledge.ClaimStatusPublished ||
+			claim.Status == knowledge.ClaimStatusProposed) &&
+			claim.Rank != knowledge.RankDeprecated {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *ProposalComposer) compileRelatedPagesBlocks(
@@ -822,6 +885,16 @@ func (c *ProposalComposer) compilePlannedBlock(planned PlannedBlock, citationIDs
 
 func (c *ProposalComposer) compilePlannedBlockWithReferences(planned PlannedBlock, citationIDs []uuid.UUID,
 	entityReferences []entityReferenceTarget) (*ast.Block, error) {
+	return c.compilePlannedBlockWithContext(
+		planned, citationIDs, newInlineCompileContext(uuid.Nil, nil, entityReferences, nil, nil),
+	)
+}
+
+func (c *ProposalComposer) compilePlannedBlockWithContext(
+	planned PlannedBlock,
+	citationIDs []uuid.UUID,
+	compileCtx *inlineCompileContext,
+) (*ast.Block, error) {
 	blockID, err := c.ids.NewString()
 	if err != nil {
 		return nil, err
@@ -831,15 +904,17 @@ func (c *ProposalComposer) compilePlannedBlockWithReferences(planned PlannedBloc
 		// Heading evidence remains on the enclosing Proposal operation, but only
 		// factual prose renders inline citation markers. This avoids citation
 		// noise such as a superscript after every section title.
-		block, err := c.textBlock(blockID, ast.BlockHeading, strings.TrimSpace(planned.Text), nil, nil)
+		headingContent, err := json.Marshal(inlineNodesForHeading(planned.Text))
 		if err != nil {
 			return nil, err
 		}
-		block.Level = planned.Level
-		block.IsToggleable = planned.IsToggleable
+		block := &ast.Block{
+			ID: blockID, Type: ast.BlockHeading, Content: headingContent,
+			Level: planned.Level, IsToggleable: planned.IsToggleable,
+		}
 		if planned.IsToggleable {
 			block.Children, err = c.compilePlannedChildren(
-				planned.Children, citationIDs, entityReferences,
+				planned.Children, citationIDs, compileCtx,
 			)
 			if err != nil {
 				return nil, err
@@ -851,7 +926,7 @@ func (c *ProposalComposer) compilePlannedBlockWithReferences(planned PlannedBloc
 		return block, nil
 
 	case string(ast.BlockParagraph):
-		return c.textBlock(blockID, ast.BlockParagraph, strings.TrimSpace(planned.Text), citationIDs, entityReferences)
+		return c.textBlockWithContext(blockID, ast.BlockParagraph, strings.TrimSpace(planned.Text), citationIDs, compileCtx)
 
 	case string(ast.BlockCode):
 		content, err := json.Marshal(planned.Text)
@@ -892,9 +967,9 @@ func (c *ProposalComposer) compilePlannedBlockWithReferences(planned PlannedBloc
 		return block, nil
 
 	case string(ast.BlockTodo):
-		block, err := c.textBlock(
+		block, err := c.textBlockWithContext(
 			blockID, ast.BlockTodo, strings.TrimSpace(planned.Text),
-			citationIDs, entityReferences,
+			citationIDs, compileCtx,
 		)
 		if err != nil {
 			return nil, err
@@ -905,7 +980,7 @@ func (c *ProposalComposer) compilePlannedBlockWithReferences(planned PlannedBloc
 		}
 		block.Checked = &checked
 		block.Children, err = c.compilePlannedChildren(
-			planned.Children, citationIDs, entityReferences,
+			planned.Children, citationIDs, compileCtx,
 		)
 		if err != nil {
 			return nil, err
@@ -916,15 +991,15 @@ func (c *ProposalComposer) compilePlannedBlockWithReferences(planned PlannedBloc
 		return block, nil
 
 	case string(ast.BlockToggle):
-		block, err := c.textBlock(
+		block, err := c.textBlockWithContext(
 			blockID, ast.BlockToggle, strings.TrimSpace(planned.Text),
-			citationIDs, entityReferences,
+			citationIDs, compileCtx,
 		)
 		if err != nil {
 			return nil, err
 		}
 		block.Children, err = c.compilePlannedChildren(
-			planned.Children, citationIDs, entityReferences,
+			planned.Children, citationIDs, compileCtx,
 		)
 		if err != nil {
 			return nil, err
@@ -939,7 +1014,7 @@ func (c *ProposalComposer) compilePlannedBlockWithReferences(planned PlannedBloc
 		if err != nil {
 			return nil, err
 		}
-		paragraph, err := c.textBlock(paragraphID, ast.BlockParagraph, strings.TrimSpace(planned.Text), citationIDs, entityReferences)
+		paragraph, err := c.textBlockWithContext(paragraphID, ast.BlockParagraph, strings.TrimSpace(planned.Text), citationIDs, compileCtx)
 		if err != nil {
 			return nil, err
 		}
@@ -968,7 +1043,7 @@ func (c *ProposalComposer) compilePlannedBlockWithReferences(planned PlannedBloc
 			if index == len(planned.Items)-1 {
 				itemCitations = citationIDs
 			}
-			paragraph, err := c.textBlock(paragraphID, ast.BlockParagraph, strings.TrimSpace(rawItem), itemCitations, entityReferences)
+			paragraph, err := c.textBlockWithContext(paragraphID, ast.BlockParagraph, strings.TrimSpace(rawItem), itemCitations, compileCtx)
 			if err != nil {
 				return nil, err
 			}
@@ -986,15 +1061,15 @@ func (c *ProposalComposer) compilePlannedBlockWithReferences(planned PlannedBloc
 		if err != nil {
 			return nil, err
 		}
-		paragraph, err := c.textBlock(
+		paragraph, err := c.textBlockWithContext(
 			paragraphID, ast.BlockParagraph, strings.TrimSpace(planned.Text),
-			citationIDs, entityReferences,
+			citationIDs, compileCtx,
 		)
 		if err != nil {
 			return nil, err
 		}
 		children, err := c.compilePlannedChildren(
-			planned.Children, citationIDs, entityReferences,
+			planned.Children, citationIDs, compileCtx,
 		)
 		if err != nil {
 			return nil, err
@@ -1035,9 +1110,9 @@ func (c *ProposalComposer) compilePlannedBlockWithReferences(planned PlannedBloc
 				if rowIndex == len(planned.Rows)-1 && cellIndex == len(plannedRow)-1 {
 					cellCitations = citationIDs
 				}
-				paragraph, err := c.textBlock(
+				paragraph, err := c.textBlockWithContext(
 					paragraphID, ast.BlockParagraph, cellText,
-					cellCitations, entityReferences,
+					cellCitations, compileCtx,
 				)
 				if err != nil {
 					return nil, err
@@ -1061,12 +1136,12 @@ func (c *ProposalComposer) compilePlannedBlockWithReferences(planned PlannedBloc
 func (c *ProposalComposer) compilePlannedChildren(
 	children []PlannedBlock,
 	citationIDs []uuid.UUID,
-	entityReferences []entityReferenceTarget,
+	compileCtx *inlineCompileContext,
 ) ([]*ast.Block, error) {
 	result := make([]*ast.Block, 0, len(children))
 	for _, child := range children {
-		block, err := c.compilePlannedBlockWithReferences(
-			child, citationIDs, entityReferences,
+		block, err := c.compilePlannedBlockWithContext(
+			child, citationIDs, compileCtx,
 		)
 		if err != nil {
 			return nil, err
@@ -1098,7 +1173,20 @@ func (c *ProposalComposer) textBlock(
 	citationIDs []uuid.UUID,
 	entityReferences []entityReferenceTarget,
 ) (*ast.Block, error) {
-	nodes, err := inlineNodesWithEntityReferences(text, entityReferences)
+	return c.textBlockWithContext(
+		blockID, blockType, text, citationIDs,
+		newInlineCompileContext(uuid.Nil, nil, entityReferences, nil, nil),
+	)
+}
+
+func (c *ProposalComposer) textBlockWithContext(
+	blockID string,
+	blockType ast.BlockType,
+	text string,
+	citationIDs []uuid.UUID,
+	compileCtx *inlineCompileContext,
+) (*ast.Block, error) {
+	nodes, err := inlineNodesWithCompileContext(text, compileCtx)
 	if err != nil {
 		return nil, err
 	}

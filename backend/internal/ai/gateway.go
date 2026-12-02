@@ -3,8 +3,10 @@ package ai
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -266,19 +268,34 @@ func validateImageInputs(images []ImageInput) error {
 	return nil
 }
 
-func validateStructuredOutput(prompt *Prompt, output []byte) error {
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(prompt.OutputSchema))
+var compiledOutputSchemas sync.Map
+
+func compiledSchemaFor(raw []byte) (*jsonschema.Schema, error) {
+	key := sha256.Sum256(raw)
+	if cached, ok := compiledOutputSchemas.Load(key); ok {
+		return cached.(*jsonschema.Schema), nil
+	}
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil {
-		return fmt.Errorf("%w: Prompt Schema 无效: %v", ErrInvalidOutput, err)
+		return nil, fmt.Errorf("%w: Prompt Schema 无效: %v", ErrInvalidOutput, err)
 	}
 	compiler := jsonschema.NewCompiler()
-	url := "https://anby.wiki/prompts/" + prompt.Key + "/output.schema.json"
+	url := fmt.Sprintf("https://anby.wiki/prompts/%x/output.schema.json", key)
 	if err := compiler.AddResource(url, doc); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidOutput, err)
+		return nil, fmt.Errorf("%w: %v", ErrInvalidOutput, err)
 	}
 	schema, err := compiler.Compile(url)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidOutput, err)
+		return nil, fmt.Errorf("%w: %v", ErrInvalidOutput, err)
+	}
+	actual, _ := compiledOutputSchemas.LoadOrStore(key, schema)
+	return actual.(*jsonschema.Schema), nil
+}
+
+func validateStructuredOutput(prompt *Prompt, output []byte) error {
+	schema, err := compiledSchemaFor(prompt.OutputSchema)
+	if err != nil {
+		return err
 	}
 	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(output))
 	if err != nil {

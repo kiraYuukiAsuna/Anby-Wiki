@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	authdomain "github.com/anby/wiki/backend/internal/auth"
@@ -160,12 +159,11 @@ func (a *AuthAPI) deleteCLIAuthCode(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	codeID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "路径 id 不是合法 UUID")
+	codeID, ok := pageIDFrom(w, r)
+	if !ok {
 		return
 	}
-	err = a.service.DeleteCLIAuthorizationCode(
+	err := a.service.DeleteCLIAuthorizationCode(
 		r.Context(), principal.ActorID, codeID,
 	)
 	if errors.Is(err, authdomain.ErrCLIAuthorizationCodeNotFound) {
@@ -184,12 +182,11 @@ func (a *AuthAPI) revokeCLIToken(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tokenID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "路径 id 不是合法 UUID")
+	tokenID, ok := pageIDFrom(w, r)
+	if !ok {
 		return
 	}
-	err = a.service.RevokeCLIToken(r.Context(), principal.ActorID, tokenID)
+	err := a.service.RevokeCLIToken(r.Context(), principal.ActorID, tokenID)
 	if errors.Is(err, authdomain.ErrCLITokenNotFound) {
 		httpx.WriteError(w, r, http.StatusNotFound, httpx.CodeNotFound, "CLI Token 不存在")
 		return
@@ -206,12 +203,11 @@ func (a *AuthAPI) deleteCLITokenRecord(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tokenID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "路径 id 不是合法 UUID")
+	tokenID, ok := pageIDFrom(w, r)
+	if !ok {
 		return
 	}
-	err = a.service.DeleteCLITokenRecord(r.Context(), principal.ActorID, tokenID)
+	err := a.service.DeleteCLITokenRecord(r.Context(), principal.ActorID, tokenID)
 	if errors.Is(err, authdomain.ErrCLITokenNotFound) {
 		httpx.WriteError(w, r, http.StatusNotFound, httpx.CodeNotFound, "CLI Token 不存在")
 		return

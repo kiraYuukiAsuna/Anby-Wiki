@@ -135,9 +135,17 @@ if [ "$WANT_WEB" -eq 1 ]; then
 fi
 
 echo "dev: ready. API on ${API_PORT:-8080}, Web on ${WEB_PORT:-3000}. Ctrl-C to stop."
-# 任一子进程退出即整体收敛，避免只剩半套服务在跑。
+# 任一子进程退出即整体收敛，避免只剩半套服务在跑（兼容 macOS POSIX /bin/sh，不依赖 Bash 4.3+ wait -n）。
 set +e
-wait -n
-child_status=$?
-set -e
-cleanup "$child_status"
+child_status=0
+while :; do
+  for pid in $pids; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      wait "$pid"
+      child_status=$?
+      set -e
+      cleanup "$child_status"
+    fi
+  done
+  sleep 1
+done

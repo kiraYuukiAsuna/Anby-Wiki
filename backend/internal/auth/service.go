@@ -67,14 +67,6 @@ type idGenerator interface {
 	New() (uuid.UUID, error)
 }
 
-// Identity is a verified external identity. It is retained for future identity
-// provider adapters; local password accounts use Register and Login.
-type Identity struct {
-	Issuer      string
-	Subject     string
-	DisplayName string
-}
-
 // RegisterInput contains the public local-account registration fields.
 type RegisterInput struct {
 	Username    string
@@ -295,104 +287,6 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (Session, error) 
 			return Session{}, ErrInvalidCredentials
 		}
 		return Session{}, fmt.Errorf("auth: create login session: %w", err)
-	}
-	return session, nil
-}
-
-// EstablishSession maps a verified external identity to one Actor. This is not
-// exposed as a shared-secret login route and exists for future IdP adapters.
-func (s *Service) EstablishSession(ctx context.Context, identity Identity) (Session, error) {
-	identity.Issuer = strings.TrimSpace(identity.Issuer)
-	identity.Subject = strings.TrimSpace(identity.Subject)
-	identity.DisplayName = strings.TrimSpace(identity.DisplayName)
-	if identity.Issuer == "" || identity.Subject == "" {
-		return Session{}, fmt.Errorf("auth: verified identity lacks issuer or subject")
-	}
-	if identity.DisplayName == "" {
-		identity.DisplayName = "Unnamed user"
-	}
-	sessionID, session, hash, err := s.newSession(
-		uuid.Nil, uuid.Nil, "", uuid.Nil, identity.DisplayName,
-	)
-	if err != nil {
-		return Session{}, err
-	}
-	err = s.txm.InTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
-			identity.Issuer+"\x1f"+identity.Subject); err != nil {
-			return err
-		}
-		var actorStatus string
-		err := tx.QueryRow(ctx, `SELECT
-			ei.actor_id,a.wiki_id,w.name,n.id,a.status,a.display_name
-			FROM external_identity ei
-			JOIN actor a ON a.id=ei.actor_id
-			JOIN wiki_site w ON w.id=a.wiki_id
-			JOIN namespace n ON n.wiki_id=a.wiki_id AND n.namespace_key='main'
-			WHERE ei.issuer=$1 AND ei.subject=$2`,
-			identity.Issuer, identity.Subject).Scan(
-			&session.ActorID, &session.WikiID, &session.WikiName,
-			&session.MainNamespaceID,
-			&actorStatus, &session.DisplayName,
-		)
-		switch {
-		case err == nil:
-			if actorStatus != "active" {
-				return ErrUnauthenticated
-			}
-			if _, err := tx.Exec(ctx, `UPDATE external_identity SET last_seen_at=now()
-				WHERE issuer=$1 AND subject=$2`, identity.Issuer, identity.Subject); err != nil {
-				return err
-			}
-		case errors.Is(err, pgx.ErrNoRows):
-			session.ActorID, err = s.ids.New()
-			if err != nil {
-				return err
-			}
-			wiki, err := s.newPersonalWiki(session.ActorID, identity.DisplayName)
-			if err != nil {
-				return err
-			}
-			if err := insertPersonalWiki(ctx, tx, wiki); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO actor
-				(id,actor_type,wiki_id,display_name,status)
-				VALUES ($1,'human',$2,$3,'active')`,
-				session.ActorID, wiki.ID, identity.DisplayName); err != nil {
-				return err
-			}
-			if err := insertPersonalWikiDefaults(ctx, tx, wiki); err != nil {
-				return err
-			}
-			session.DisplayName = identity.DisplayName
-			session.WikiID = wiki.ID
-			session.WikiName = wiki.Name
-			session.MainNamespaceID = wiki.MainNamespaceID
-			if _, err := tx.Exec(ctx, `INSERT INTO external_identity
-				(issuer,subject,actor_id) VALUES ($1,$2,$3)`,
-				identity.Issuer, identity.Subject, session.ActorID); err != nil {
-				return err
-			}
-			tag, err := tx.Exec(ctx, `INSERT INTO actor_role (actor_id,role_id,wiki_id)
-				SELECT $1,r.id,$2 FROM role r WHERE r.role_key='admin'`,
-				session.ActorID, wiki.ID)
-			if err != nil {
-				return err
-			}
-			if tag.RowsAffected() != 1 {
-				return errors.New("auth: admin role is missing")
-			}
-		default:
-			return err
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO auth_session
-			(id,token_hash,actor_id,expires_at) VALUES ($1,$2,$3,$4)`,
-			sessionID, hash[:], session.ActorID, session.ExpiresAt)
-		return err
-	})
-	if err != nil {
-		return Session{}, fmt.Errorf("auth: establish session: %w", err)
 	}
 	return session, nil
 }

@@ -48,8 +48,21 @@ func NewEntityMatcher(service *knowledge.Service) *EntityMatcher {
 // A close second candidate is always reported as ambiguous; this method never
 // creates or merges an Entity.
 func (m *EntityMatcher) Match(ctx context.Context, wikiID uuid.UUID, pageID *uuid.UUID, candidates []EntityCandidate) ([]EntityResolution, error) {
+	return m.MatchForPlan(ctx, wikiID, pageID, nil, candidates)
+}
+
+// MatchForPlan extends Match with route-level page bindings from an ImportPlan
+// so multi-page updates and linked existing pages boost their bound Entities.
+func (m *EntityMatcher) MatchForPlan(
+	ctx context.Context,
+	wikiID uuid.UUID,
+	pageID *uuid.UUID,
+	plan *ImportPlan,
+	candidates []EntityCandidate,
+) ([]EntityResolution, error) {
 	results := make([]EntityResolution, 0, len(candidates))
 	for _, candidate := range candidates {
+		boundPages := candidateBoundPageIDs(pageID, plan, candidate)
 		scores := make(map[uuid.UUID]EntityAlternative)
 		queries := append([]string{candidate.Label}, candidate.Aliases...)
 		for queryIndex, query := range queries {
@@ -61,13 +74,14 @@ func (m *EntityMatcher) Match(ctx context.Context, wikiID uuid.UUID, pageID *uui
 			}
 			for _, hit := range found {
 				score := entityMatchScore(hit, queryIndex == 0)
-				if pageID != nil {
-					bound, err := m.knowledge.HasPageBinding(ctx, *pageID, hit.Entity.ID)
+				for _, boundPageID := range boundPages {
+					bound, err := m.knowledge.HasPageBinding(ctx, boundPageID, hit.Entity.ID)
 					if err != nil {
 						return nil, err
 					}
 					if bound {
 						score += 0.12
+						break
 					}
 				}
 				if score > 1 {
@@ -131,4 +145,36 @@ func entityMatchScore(hit knowledge.SearchResult, primaryQuery bool) float64 {
 		return 0.58
 	}
 	return 0.50
+}
+
+func candidateBoundPageIDs(explicitPageID *uuid.UUID, plan *ImportPlan, candidate EntityCandidate) []uuid.UUID {
+	result := make([]uuid.UUID, 0, 2)
+	seen := map[uuid.UUID]bool{}
+	remember := func(id *uuid.UUID) {
+		if id == nil || *id == uuid.Nil || seen[*id] {
+			return
+		}
+		seen[*id] = true
+		result = append(result, *id)
+	}
+	remember(explicitPageID)
+	if plan == nil {
+		return result
+	}
+	names := entityCandidateNames(candidate)
+	for index := range plan.Routes {
+		route := &plan.Routes[index]
+		if route.PageID == nil || (route.Action != RouteUpdate && route.Action != RouteLink) {
+			continue
+		}
+		keys := map[string]bool{}
+		addPlanIdentityKeys(keys, route.Title)
+		for key := range keys {
+			if names[key] {
+				remember(route.PageID)
+				break
+			}
+		}
+	}
+	return result
 }

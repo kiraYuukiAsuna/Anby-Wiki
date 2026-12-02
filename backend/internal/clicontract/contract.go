@@ -3,7 +3,6 @@ package clicontract
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,12 +10,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/anby/wiki/contracts"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"gopkg.in/yaml.v3"
 )
-
-//go:embed openapi.yaml
-var openAPIYAML []byte
 
 var ErrOperationNotFound = errors.New("CLI contract: operation not found")
 
@@ -82,9 +79,15 @@ type Call struct {
 	ContentType string
 }
 
+var loadOnce = sync.OnceValues(parseContract)
+
 func Load() (*Contract, error) {
+	return loadOnce()
+}
+
+func parseContract() (*Contract, error) {
 	var yamlDocument any
-	if err := yaml.Unmarshal(openAPIYAML, &yamlDocument); err != nil {
+	if err := yaml.Unmarshal(contracts.OpenAPIYAML, &yamlDocument); err != nil {
 		return nil, fmt.Errorf("CLI contract: parse OpenAPI: %w", err)
 	}
 	root, ok := stringMap(yamlDocument).(map[string]any)

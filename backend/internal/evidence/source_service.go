@@ -193,7 +193,8 @@ func (s *Service) AddSourceVersion(ctx context.Context, params AddSourceVersionP
 			return nil, err
 		}
 	}
-	if params.ExtractedAssetID != nil {
+	if params.ExtractedAssetID != nil &&
+		(params.RawAssetID == nil || *params.ExtractedAssetID != *params.RawAssetID) {
 		if _, err := s.repo.GetAssetRevisionByID(ctx, nil, *params.ExtractedAssetID); err != nil {
 			return nil, err
 		}

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	authdomain "github.com/anby/wiki/backend/internal/auth"
@@ -53,9 +52,8 @@ func (a *CollaborationAPI) connect(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusUnauthorized, httpx.CodeUnauthorized, "需要登录")
 		return
 	}
-	pageID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "页面 ID 非法")
+	pageID, ok := pageIDFrom(w, r)
+	if !ok {
 		return
 	}
 	clientID, err := uuid.Parse(r.URL.Query().Get("client_id"))

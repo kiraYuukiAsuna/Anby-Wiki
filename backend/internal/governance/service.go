@@ -217,6 +217,7 @@ func (s *Service) addOperations(
 		return nil, ErrInvalidOperation
 	}
 	proposalID := inputs[0].ProposalID
+	targetWikiIDs := make([]*uuid.UUID, len(inputs))
 	for i := range inputs {
 		in := &inputs[i]
 		if in.ProposalID == uuid.Nil || in.ProposalID != proposalID || strings.TrimSpace(in.OperationType) == "" {
@@ -243,8 +244,23 @@ func (s *Service) addOperations(
 		if !isJSONObject(in.Base) || !isJSONObject(in.Target) || !isJSONArray(in.Evidence) || !isJSONObject(in.Risk) {
 			return nil, ErrInvalidOperation
 		}
+		var target OperationTarget
+		if err := json.Unmarshal(in.Target, &target); err != nil {
+			return nil, ErrInvalidOperation
+		}
+		targetWikiIDs[i] = target.WikiID
 	}
+	return s.addValidatedOperations(ctx, inputs, targetWikiIDs, actorID, requireEmpty)
+}
 
+func (s *Service) addValidatedOperations(
+	ctx context.Context,
+	inputs []AddOperationParams,
+	targetWikiIDs []*uuid.UUID,
+	actorID *uuid.UUID,
+	requireEmpty bool,
+) ([]OperationRecord, error) {
+	proposalID := inputs[0].ProposalID
 	result := make([]OperationRecord, 0, len(inputs))
 	err := s.txm.InTx(ctx, func(tx pgx.Tx) error {
 		p, err := s.repo.GetProposalForUpdate(ctx, tx, proposalID)
@@ -260,12 +276,8 @@ func (s *Service) addOperations(
 		if p.Status != ProposalDraft {
 			return fmt.Errorf("%w: status=%s", ErrProposalNotDraft, p.Status)
 		}
-		for index := range inputs {
-			var target OperationTarget
-			if err := json.Unmarshal(inputs[index].Target, &target); err != nil {
-				return ErrInvalidOperation
-			}
-			if target.WikiID != nil && *target.WikiID != p.WikiID {
+		for index := range targetWikiIDs {
+			if targetWikiIDs[index] != nil && *targetWikiIDs[index] != p.WikiID {
 				return ErrInvalidOperation
 			}
 		}

@@ -109,11 +109,11 @@ func (s *Service) DiffRevisions(ctx context.Context, pageID, fromID, toID uuid.U
 	if err != nil {
 		return nil, err
 	}
-	fromDoc, err := ast.Parse(fromSnap.AST)
+	fromDoc, err := ast.ParseSnapshot(fromSnap.AST)
 	if err != nil {
 		return nil, fmt.Errorf("page: 解析 from 快照 AST 失败: %w", err)
 	}
-	toDoc, err := ast.Parse(toSnap.AST)
+	toDoc, err := ast.ParseSnapshot(toSnap.AST)
 	if err != nil {
 		return nil, fmt.Errorf("page: 解析 to 快照 AST 失败: %w", err)
 	}

@@ -8,7 +8,11 @@
 // Children 为 nil（divider 等无 children 类型）时行为与 omitempty 一致。
 package ast
 
-import "encoding/json"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+)
 
 // MarshalJSON 序列化 Block；非 nil 的空 Children 保留为 "children":[]。
 func (b *Block) MarshalJSON() ([]byte, error) {
@@ -20,10 +24,21 @@ func (b *Block) MarshalJSON() ([]byte, error) {
 	if b.Children == nil || len(b.Children) > 0 {
 		return raw, nil
 	}
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, err
+	if len(raw) == 2 {
+		return []byte(`{"children":[]}`), nil
 	}
-	m["children"] = json.RawMessage("[]")
-	return json.Marshal(m)
+	out := make([]byte, 0, len(raw)+14)
+	out = append(out, raw[:len(raw)-1]...)
+	out = append(out, `,"children":[]}`...)
+	return out, nil
+}
+
+// CanonicalJSONWithHash 一次生成 doc 的 canonical JSON 字节与 SHA-256 小写 hex 哈希。
+func CanonicalJSONWithHash(doc *Document) ([]byte, string, error) {
+	canon, err := CanonicalJSON(doc)
+	if err != nil {
+		return nil, "", err
+	}
+	sum := sha256.Sum256(canon)
+	return canon, hex.EncodeToString(sum[:]), nil
 }

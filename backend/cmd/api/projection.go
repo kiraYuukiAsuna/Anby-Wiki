@@ -300,11 +300,11 @@ func (a *ProjectionAPI) getOutline(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *ProjectionAPI) getReferences(w http.ResponseWriter, r *http.Request) {
-	pageID, ok := a.livePageIDFrom(w, r)
+	p, ok := a.livePageFrom(w, r)
 	if !ok {
 		return
 	}
-	result, err := a.queries.References(r.Context(), pageID)
+	result, err := a.queries.ReferencesForRevision(r.Context(), p.ID, p.CurrentRevisionID)
 	if err != nil {
 		serviceError(w, r, err)
 		return
@@ -338,7 +338,7 @@ func (a *ProjectionAPI) getReferences(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *ProjectionAPI) getRelatedPages(w http.ResponseWriter, r *http.Request) {
-	pageID, ok := a.livePageIDFrom(w, r)
+	p, ok := a.livePageFrom(w, r)
 	if !ok {
 		return
 	}
@@ -352,7 +352,7 @@ func (a *ProjectionAPI) getRelatedPages(w http.ResponseWriter, r *http.Request) 
 		})
 		return
 	}
-	result, err := a.queries.RelatedPages(r.Context(), pageID)
+	result, err := a.queries.RelatedPagesForRevision(r.Context(), p.ID, p.CurrentRevisionID)
 	if err != nil {
 		serviceError(w, r, err)
 		return
@@ -587,9 +587,8 @@ func (a *ProjectionAPI) listSourceUsageLocations(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
-	pageID, err := uuid.Parse(chi.URLParam(r, "page_id"))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "page_id 必须是 UUID")
+	pageID, ok := pathUUIDFrom(w, r, "page_id")
+	if !ok {
 		return
 	}
 	limit, ok := pageSizeFrom(w, r)
@@ -714,37 +713,45 @@ func (a *ProjectionAPI) listReferenceUsages(
 	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
-// livePageIDFrom 解析路径 {id} 并做存在性/软删除判定：
+// livePageFrom 解析路径 {id} 并做存在性/软删除判定：
 // 非法 UUID 400、不存在 404、已软删除 410（与 getPageByID 语义一致）。
-func (a *ProjectionAPI) livePageIDFrom(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+func (a *ProjectionAPI) livePageFrom(w http.ResponseWriter, r *http.Request) (*page.Page, bool) {
 	pageID, ok := pageIDFrom(w, r)
 	if !ok {
-		return uuid.Nil, false
+		return nil, false
 	}
 	p, err := getPageInWiki(
 		r.Context(), a.pages, wikiIDFromRequest(r), pageID,
 	)
 	if err != nil {
 		serviceError(w, r, err)
-		return uuid.Nil, false
+		return nil, false
 	}
 	if p.DeletedAt != nil {
 		httpx.WriteError(w, r, http.StatusGone, httpx.CodeGone, "页面已删除: id="+p.ID.String())
-		return uuid.Nil, false
+		return nil, false
 	}
 	if a.auth != nil {
 		actorID, ok := actorIDFrom(w, r)
 		if !ok {
-			return uuid.Nil, false
+			return nil, false
 		}
 		if err := a.auth.CheckReadPage(
 			r.Context(), actorID, wikiIDFromRequest(r), pageID,
 		); err != nil {
 			governanceError(w, r, err)
-			return uuid.Nil, false
+			return nil, false
 		}
 	}
-	return pageID, true
+	return p, true
+}
+
+func (a *ProjectionAPI) livePageIDFrom(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	p, ok := a.livePageFrom(w, r)
+	if !ok {
+		return uuid.Nil, false
+	}
+	return p.ID, true
 }
 
 func (a *ProjectionAPI) fullWikiAccess(w http.ResponseWriter, r *http.Request) (bool, bool) {

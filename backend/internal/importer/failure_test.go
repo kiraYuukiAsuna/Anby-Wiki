@@ -75,17 +75,6 @@ func TestExtractionFailureExplainsInjectionAndImmutableReuse(t *testing.T) {
 	}
 }
 
-func TestFailureReadEnrichmentPreservesActionPayload(t *testing.T) {
-	raw := json.RawMessage(`{"stage":"match","code":"entity_resolution_required","match_review":{"candidates":[]}}`)
-	if string(enrichFailure(raw)) != string(raw) {
-		t.Fatal("human match review payload changed")
-	}
-	current := newFailure(StageExtract, ErrorExtractionTimeout, nil).JSON()
-	if string(enrichFailure(current)) != string(current) {
-		t.Fatal("versioned historical failure changed")
-	}
-}
-
 func TestParseFailurePreservesSafePageAndProviderCause(t *testing.T) {
 	cause := &visionPageError{page: 7, cause: &ai.ProviderError{
 		Code: "authentication_failed", Err: errors.New("private supplier response"),

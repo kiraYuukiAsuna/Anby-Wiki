@@ -390,6 +390,50 @@ func groupInfoboxClaims(
 	return groups
 }
 
+var infoboxPropertyOrderByType = map[string]map[string]int{
+	"work": {
+		"document_identifier": 0, "document_category": 1, "document_status": 2,
+		"instance_of": 3, "author": 4, "creator": 5, "issued_by": 6,
+		"release_date": 7, "version": 8, "license": 9, "platform": 10,
+		"updates": 11, "obsoletes": 12, "depends_on": 13, "part_of": 14, "official_url": 15,
+	},
+	"software": {
+		"instance_of": 0, "developer": 1, "creator": 2, "version": 3,
+		"release_date": 4, "programming_language": 5, "platform": 6,
+		"license": 7, "depends_on": 8, "part_of": 9, "official_url": 10,
+	},
+	"product": {
+		"instance_of": 0, "manufacturer": 1, "developer": 2, "creator": 3,
+		"founder": 4, "version": 5, "release_date": 6, "inception_date": 7,
+		"platform": 8, "license": 9, "depends_on": 10, "part_of": 11, "official_url": 12,
+	},
+	"person": {
+		"role_or_occupation": 0, "affiliated_with": 1, "located_in": 2, "part_of": 3,
+	},
+	"character": {
+		"instance_of": 0, "role_or_occupation": 1, "affiliated_with": 2,
+		"part_of": 3, "voice_actor": 4, "creator": 5,
+	},
+	"organization": {
+		"instance_of": 0, "founder": 1, "inception_date": 2,
+		"located_in": 3, "affiliated_with": 4, "part_of": 5, "official_url": 6,
+	},
+	"event": {
+		"instance_of": 0, "inception_date": 1, "located_in": 2,
+		"participant": 3, "founder": 4, "part_of": 5, "official_url": 6,
+	},
+	"concept": {
+		"instance_of": 0, "creator": 1, "inception_date": 2,
+		"depends_on": 3, "part_of": 4,
+	},
+	"place": {
+		"instance_of": 0, "located_in": 1, "inception_date": 2, "part_of": 3,
+	},
+	"species": {
+		"instance_of": 0, "part_of": 1,
+	},
+}
+
 func infoboxPropertyPriority(propertyKey, entityType string, configured map[string]int) int {
 	if index, ok := configured[propertyKey]; ok {
 		return index
@@ -397,19 +441,8 @@ func infoboxPropertyPriority(propertyKey, entityType string, configured map[stri
 	if len(configured) > 0 {
 		return len(configured) + 100
 	}
-	workOrder := map[string]int{
-		"document_identifier": 0,
-		"document_category":   1,
-		"document_status":     2,
-		"author":              3,
-		"issued_by":           4,
-		"release_date":        5,
-		"updates":             6,
-		"obsoletes":           7,
-		"part_of":             8,
-	}
-	if entityType == "work" {
-		if priority, ok := workOrder[propertyKey]; ok {
+	if typeOrder, ok := infoboxPropertyOrderByType[entityType]; ok {
+		if priority, ok := typeOrder[propertyKey]; ok {
 			return priority
 		}
 	}

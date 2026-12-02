@@ -25,7 +25,7 @@ def test_generate_rejects_missing_internal_token():
     response = load_app().post(
         "/v1/generate",
         json={
-            "version": 1,
+            "version": 2,
             "config": {
                 "provider": "deepseek",
                 "base_url": "https://api.deepseek.com",
@@ -185,7 +185,7 @@ def test_generate_json_object_supplies_schema_and_targeted_repair(monkeypatch):
         "/v1/generate",
         headers={"X-Anby-Internal-Token": "test-token"},
         json={
-            "version": 1,
+            "version": 2,
             "config": {
                 "provider": "deepseek",
                 "base_url": "https://api.deepseek.com",
@@ -200,13 +200,13 @@ def test_generate_json_object_supplies_schema_and_targeted_repair(monkeypatch):
             "json_schema": schema,
         },
     )
-
+    events = [json.loads(line) for line in response.text.splitlines()]
     assert response.status_code == 200
-    assert response.json()["json"] == {"ok": True}
+    assert events[-1]["body"]["json"] == {"ok": True}
     assert len(calls) == 2
-    assert response.json()["input_tokens"] == 8
-    assert response.json()["output_tokens"] == 4
-    assert [a["status"] for a in response.json()["attempts"]] == ["invalid_output", "succeeded"]
+    assert events[-1]["body"]["input_tokens"] == 8
+    assert events[-1]["body"]["output_tokens"] == 4
+    assert [event["attempt"]["status"] for event in events if event["type"] == "attempt_finished"] == ["invalid_output", "succeeded"]
     assert "Required output JSON Schema" in calls[0]["messages"][0]["content"]
     assert '"required":["ok"]' in calls[0]["messages"][0]["content"]
     assert calls[1]["messages"][-2] == {"role": "assistant", "content": '{"wrong":true}'}
@@ -241,7 +241,7 @@ def test_generate_reports_output_truncation(monkeypatch):
         "/v1/generate",
         headers={"X-Anby-Internal-Token": "test-token"},
         json={
-            "version": 1,
+            "version": 2,
             "config": {
                 "provider": "deepseek",
                 "base_url": "https://api.deepseek.com",
@@ -256,11 +256,11 @@ def test_generate_reports_output_truncation(monkeypatch):
             "json_schema": {"type": "object"},
         },
     )
-
-    assert response.status_code == 502
-    assert response.json()["code"] == "output_truncated"
-    assert response.json()["attempts"][0]["output_tokens"] == 8192
-    assert response.json()["attempts"][0]["usage_reported"] is True
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert events[-1]["status"] == 502
+    assert events[-1]["body"]["code"] == "output_truncated"
+    assert events[1]["attempt"]["output_tokens"] == 8192
+    assert events[1]["attempt"]["usage_reported"] is True
 
 
 def test_schema_validation_location_excludes_model_values():
@@ -291,7 +291,7 @@ def test_generate_rejects_invalid_image_base64():
         "/v1/generate",
         headers={"X-Anby-Internal-Token": "test-token"},
         json={
-            "version": 1,
+            "version": 2,
             "config": {
                 "provider": "deepseek",
                 "base_url": "https://api.deepseek.com",
@@ -312,8 +312,46 @@ def test_generate_rejects_invalid_image_base64():
             ],
         },
     )
-    assert response.status_code == 422
-    assert response.json()["code"] == "invalid_image"
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert events[-1]["status"] == 422
+    assert events[-1]["body"]["code"] == "invalid_image"
+
+
+def test_generate_rejects_oversized_and_interior_padded_image_base64():
+    os.environ["AI_KERNEL_INTERNAL_TOKEN"] = "test-token"
+    module = importlib.import_module("app")
+    oversized = "AAAA" * (4 * 1024 * 1024 // 3 * 3 // 3) + "AA=="
+    # 16 MiB + 1 byte = 16,777,217 bytes => 5,592,405 full 3-byte blocks + 2-byte block ("AAA=" is 2 bytes; "AA==" is 1 byte)
+    exact_16_mib = "AAAA" * 5_592_405 + "AA=="
+    over_16_mib = "AAAA" * 5_592_405 + "AAA="
+    assert module.decoded_base64_size(exact_16_mib) == 16 * 1024 * 1024
+    assert module.decoded_base64_size(over_16_mib) == 16 * 1024 * 1024 + 1
+    _ = oversized
+
+    for bad in [over_16_mib, "AA==" + "AAAA" * 20_000]:
+        response = TestClient(module.app).post(
+            "/v1/generate",
+            headers={"X-Anby-Internal-Token": "test-token"},
+            json={
+                "version": 2,
+                "config": {
+                    "provider": "deepseek",
+                    "base_url": "https://api.deepseek.com",
+                    "api_key": "not-used",
+                    "model": "deepseek-flash",
+                    "response_format": "json_object",
+                    "request_timeout_seconds": 30,
+                    "max_attempts": 1,
+                },
+                "system_prompt": "Return JSON.",
+                "user_prompt": "Analyze the image.",
+                "json_schema": {"type": "object"},
+                "images": [{"media_type": "image/jpeg", "data_base64": bad}],
+            },
+        )
+        events = [json.loads(line) for line in response.text.splitlines()]
+        assert events[-1]["status"] == 422
+        assert events[-1]["body"]["code"] == "invalid_image"
 
 
 def test_provider_status_error_code_is_safe_and_actionable():
@@ -352,7 +390,7 @@ def test_quota_exhaustion_does_not_retry_or_expose_supplier_message(monkeypatch)
         "/v1/generate",
         headers={"X-Anby-Internal-Token": "test-token"},
         json={
-            "version": 1,
+            "version": 2,
             "config": {
                 "provider": "openai-compatible", "base_url": "https://provider.invalid",
                 "api_key": "not-used", "model": "test-model", "response_format": "json_schema",
@@ -362,12 +400,13 @@ def test_quota_exhaustion_does_not_retry_or_expose_supplier_message(monkeypatch)
             "json_schema": {"type": "object"},
         },
     )
-    assert response.status_code == 429
-    assert response.json()["code"] == module.QUOTA_EXHAUSTED_CODE
-    assert response.json()["temporary"] is False
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert events[-1]["status"] == 429
+    assert events[-1]["body"]["code"] == module.QUOTA_EXHAUSTED_CODE
+    assert events[-1]["body"]["temporary"] is False
     assert len(calls) == 1
     assert "private supplier" not in response.text
-    assert response.json()["attempts"][0]["usage_reported"] is False
+    assert events[1]["attempt"]["usage_reported"] is False
 
 
 def test_v2_stream_receipts_include_failed_attempts_and_request_ids(monkeypatch):

@@ -184,3 +184,18 @@ func TestGatewayRejectsInvalidImageInputBeforeProvider(t *testing.T) {
 		t.Fatal("provider called for invalid image input")
 	}
 }
+
+func TestCompiledSchemaForCachesBySchemaHash(t *testing.T) {
+	raw := []byte(`{"type":"object","required":["ok"],"properties":{"ok":{"type":"boolean"}}}`)
+	first, err := compiledSchemaFor(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := compiledSchemaFor(append([]byte(nil), raw...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second {
+		t.Fatal("expected identical OutputSchema bytes to reuse cached *jsonschema.Schema")
+	}
+}

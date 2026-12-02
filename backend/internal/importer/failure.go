@@ -1,7 +1,6 @@
 package importer
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -28,11 +27,7 @@ const (
 	ErrorPDFPageLimitExceeded      = "pdf_page_limit_exceeded"
 	ErrorAdvancedParserUnavailable = "advanced_parser_unavailable"
 	ErrorVisionPageAnalysisFailed  = "vision_page_analysis_failed"
-	ErrorOCRUnavailable            = "ocr_unavailable"
 	ErrorOCRImageTooLarge          = "ocr_image_too_large"
-	ErrorOCRTextTooLarge           = "ocr_text_too_large"
-	ErrorOCRNoText                 = "ocr_no_text"
-	ErrorOCRFailed                 = "ocr_failed"
 	ErrorParseArtifactFailed       = "parse_artifact_failed"
 	ErrorParseArtifactStoreFailed  = "parse_artifact_store_failed"
 	ErrorSourceVersionFailed       = "source_version_failed"
@@ -136,11 +131,7 @@ var failureDescriptions = map[string]failureDescription{
 	ErrorPDFPageLimitExceeded:      {"PDF 页数超过高级解析上限。", "请按章节拆分 PDF 后重新导入。", false},
 	ErrorAdvancedParserUnavailable: {"高级文档解析器未配置。", "请联系管理员配置解析器，或转换为文本后重新导入。", false},
 	ErrorVisionPageAnalysisFailed:  {"PDF 视觉页面分析失败。", "请检查多模态模型的配置和服务状态后重试。", true},
-	ErrorOCRUnavailable:            {"服务器缺少 OCR 组件或语言数据。", "请联系管理员配置 OCR 后重试。", false},
 	ErrorOCRImageTooLarge:          {"图片像素超过 OCR 安全上限。", "请缩小图片尺寸后重新导入。", false},
-	ErrorOCRTextTooLarge:           {"OCR 输出超过处理上限。", "请拆分图片或 PDF 后重新导入。", false},
-	ErrorOCRNoText:                 {"图片中未识别到可抽取文本。", "请换用清晰的原图，或整理为文本后重新导入。", false},
-	ErrorOCRFailed:                 {"OCR 执行失败。", "请检查图片清晰度及 OCR 服务后重试。", true},
 	ErrorParseArtifactFailed:       {"结构化解析制品生成失败。", "请检查文件格式；问题持续出现时请联系管理员。", false},
 	ErrorParseArtifactStoreFailed:  {"结构化解析制品保存失败。", "请检查对象存储服务后重试。", true},
 	ErrorSourceVersionFailed:       {"解析结果和来源版本保存失败。", "请检查数据库及来源记录后重试。", true},
@@ -298,81 +289,4 @@ func extractionFailure(extracted *ExtractResult, threshold float64) Failure {
 		failure.Suggestion = "请人工核查原文。角色设定、引用示例或对指令的讨论可能误报；有审核权限的真人可填写理由确认误报并继续。直接要求导入模型改规则、泄露信息或跳过审核的来源不能放行。直接重试不会取得人工复核授权。"
 	}
 	return failure
-}
-
-func legacyFailure(raw json.RawMessage) bool {
-	var value Failure
-	return json.Unmarshal(raw, &value) == nil && value.Code != "" &&
-		value.Code != "entity_resolution_required" && value.SchemaVersion == 0
-}
-
-func enrichFailure(raw json.RawMessage) json.RawMessage {
-	if !legacyFailure(raw) {
-		return raw
-	}
-	var value Failure
-	_ = json.Unmarshal(raw, &value)
-	return newFailure(value.Stage, value.Code, nil).JSON()
-}
-
-// Historical errors are enriched on read only. Each failed stage uses its own
-// immutable source checkpoint, so older runs cannot acquire newer diagnostics.
-func (s *Service) enrichDetailFailures(ctx context.Context, detail *JobDetail) error {
-	extractions := map[uuid.UUID]*Extraction{}
-	for index := range detail.Stages {
-		stage := &detail.Stages[index]
-		if !legacyFailure(stage.Error) {
-			continue
-		}
-		var value Failure
-		_ = json.Unmarshal(stage.Error, &value)
-		stage.Error = enrichFailure(stage.Error)
-		if value.Code != ErrorQualityGate || stage.Stage != StageExtract || stage.InputHash == nil {
-			continue
-		}
-		sourceID, err := uuid.Parse(*stage.InputHash)
-		if err != nil {
-			continue
-		}
-		record, found := extractions[sourceID]
-		if !found {
-			record, err = s.repo.GetExtraction(ctx, sourceID)
-			if err != nil && !errors.Is(err, ErrExtractionNotFound) {
-				return err
-			}
-			extractions[sourceID] = record
-		}
-		if record == nil {
-			continue
-		}
-		var candidates Candidates
-		if json.Unmarshal(record.CandidatesJSON, &candidates) != nil {
-			continue
-		}
-		// The exact historical threshold was not recorded at this stage.
-		// Do not substitute today's model configuration.
-		failure := extractionFailure(&ExtractResult{Extraction: record, Candidates: &candidates,
-			Reused: record.CreatedAt.Before(stage.StartedAt)}, DefaultQualityThreshold)
-		failure.Details.QualityThreshold = nil
-		stage.Error = failure.JSON()
-	}
-	for index := range detail.Runs {
-		run := &detail.Runs[index]
-		if !legacyFailure(run.Error) {
-			continue
-		}
-		run.Error = enrichFailure(run.Error)
-		for _, stage := range detail.Stages {
-			if stage.ImportRunID == run.ID && stage.Status == StageFailed {
-				run.Error = stage.Error
-			}
-		}
-	}
-	if legacyFailure(detail.Job.Error) {
-		detail.Job.Error = enrichFailure(detail.Job.Error)
-		if detail.Job.Status == JobFailed && len(detail.Runs) > 0 {
-			detail.Job.Error = detail.Runs[len(detail.Runs)-1].Error
-		}
-	}
-	return nil
 }

@@ -79,6 +79,11 @@ func DecodeGeneratedImportPlan(raw []byte, sourceVersionID uuid.UUID, chunks []e
 	if err := compiledImportPlanGenerationSchema.Validate(instance); err != nil {
 		return nil, nil, fmt.Errorf("%w: import plan schema: %v", ai.ErrInvalidOutput, err)
 	}
+	return parseAndGroundImportPlan(raw, sourceVersionID, chunks, candidates, collections, routeMode)
+}
+
+func parseAndGroundImportPlan(raw []byte, sourceVersionID uuid.UUID, chunks []evidence.SourceChunk,
+	candidates []PageCandidate, collections []CollectionCandidate, routeMode string) (*ImportPlan, json.RawMessage, error) {
 	var generated generatedImportPlanDocument
 	if err := json.Unmarshal(raw, &generated); err != nil {
 		return nil, nil, fmt.Errorf("%w: import plan document: %v", ai.ErrInvalidOutput, err)

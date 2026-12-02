@@ -61,9 +61,6 @@ x-app-environment: &app-environment
   RATE_LIMIT_GENERAL_PER_MINUTE: ${RATE_LIMIT_GENERAL_PER_MINUTE:-1200}
   RATE_LIMIT_AUTH_PER_MINUTE: ${RATE_LIMIT_AUTH_PER_MINUTE:-10}
   RATE_LIMIT_UPLOAD_PER_MINUTE: ${RATE_LIMIT_UPLOAD_PER_MINUTE:-3}
-  # 宿主机一键部署在容器创建/回滚后写入 app 网关和 Web 的实际 IP。
-  # 单独使用 Compose 时默认不信任来源头；不得填写整个容器网段。
-  TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
   WORKER_METRICS_ADDR: ${WORKER_METRICS_ADDR:-:9091}
   OBSERVABILITY_DB_INTERVAL: ${OBSERVABILITY_DB_INTERVAL:-30s}
   OTEL_ENABLED: ${OTEL_ENABLED:-false}
@@ -271,6 +268,8 @@ services:
     environment:
       <<: *app-environment
       API_PORT: ${API_PORT:-8080}
+      # 宿主机一键部署在容器创建/回滚后写入 app 网关和 Web 的实际 IP；仅 API 解析来源头。
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
       IMPORT_UPLOAD_MAX_CONCURRENCY: ${IMPORT_UPLOAD_MAX_CONCURRENCY:-1}
       TMPDIR: /var/lib/anby-wiki/upload-tmp
       AI_CONFIG_MASTER_KEY: "${AI_CONFIG_MASTER_KEY:?set AI_CONFIG_MASTER_KEY}"

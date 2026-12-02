@@ -131,7 +131,7 @@ func (a *KnowledgeReadAPI) rollbackEntityMerge(
 	if !ok {
 		return
 	}
-	mergeID, ok := federationPathID(w, r, "id")
+	mergeID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
 	}

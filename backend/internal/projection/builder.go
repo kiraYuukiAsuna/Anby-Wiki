@@ -278,6 +278,7 @@ func NewRevisionPublishedHandler(pool *pgxpool.Pool, reg *Registry, logger *slog
 	if logger == nil {
 		logger = slog.Default()
 	}
+	resolver := NewLinkResolver(pool, logger)
 	return HandlerFunc(func(ctx context.Context, event Event) error {
 		revID, hasRev, err := eventRevisionID(event)
 		if err != nil {
@@ -295,6 +296,11 @@ func NewRevisionPublishedHandler(pool *pgxpool.Pool, reg *Registry, logger *slog
 				}
 				return handleErr
 			default:
+				if b.Type() == "page_links" {
+					if rerr := resolver.ResolvePageLinks(ctx, event.AggregateID); rerr != nil {
+						return rerr
+					}
+				}
 				if hasRev {
 					upsertBestEffort(ctx, pool, logger,
 						OKState(AggregateTypePage, event.AggregateID, b.Type(), revID))

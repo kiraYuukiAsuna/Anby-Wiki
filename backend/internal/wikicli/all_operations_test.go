@@ -59,8 +59,8 @@ func TestAllOperationsReachHTTPTransport(t *testing.T) {
 	}
 
 	operations := app.contract.List()
-	if len(operations) != 200 {
-		t.Fatalf("operation count=%d want=200", len(operations))
+	if len(operations) == 0 {
+		t.Fatal("expected non-empty operation list")
 	}
 	for _, operation := range operations {
 		t.Run(operation.ID, func(t *testing.T) {

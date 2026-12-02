@@ -48,6 +48,7 @@ type ComposeParams struct {
 	ActorID         uuid.UUID
 	AuthorActorID   uuid.UUID
 	Candidates      *Candidates
+	AllCandidates   *Candidates
 	Plan            *ImportPlan
 	Resolutions     []EntityResolution
 	Decisions       []ClaimDecision
@@ -239,12 +240,24 @@ func newEntityOperation(params ComposeParams, candidate EntityCandidate, entityI
 		return governance.OperationV1{}, ErrInvalidJob
 	}
 	baseVersion := 0
-	labels := []map[string]any{{"language": "und", "label": candidate.Label, "is_primary": true}}
+	lang := "und"
+	if params.Plan != nil && strings.TrimSpace(params.Plan.Profile.Language) != "" {
+		lang = importPlanLanguage(params.Plan.Profile.Language)
+	}
+	primaryLabel := map[string]any{"language": lang, "label": candidate.Label, "is_primary": true}
+	if desc := entityDescriptionForCompose(candidate, params.Plan); desc != "" {
+		primaryLabel["description"] = desc
+	}
+	labels := []map[string]any{primaryLabel}
+	seenLabels := map[string]bool{strings.ToLower(strings.TrimSpace(candidate.Label)): true}
 	for _, alias := range candidate.Aliases {
-		if strings.EqualFold(strings.TrimSpace(alias), strings.TrimSpace(candidate.Label)) {
+		trimmed := strings.TrimSpace(alias)
+		key := strings.ToLower(trimmed)
+		if trimmed == "" || seenLabels[key] {
 			continue
 		}
-		labels = append(labels, map[string]any{"language": "und", "label": alias, "is_primary": false})
+		seenLabels[key] = true
+		labels = append(labels, map[string]any{"language": lang, "label": trimmed, "is_primary": false})
 	}
 	evidenceItems := candidateEvidence(candidate.Evidence, nil)
 	// canonical_key is unique across an entire Wiki while labels are allowed to
@@ -403,4 +416,26 @@ func maxImportRisk(a, b string) string {
 		return b
 	}
 	return a
+}
+
+func entityDescriptionForCompose(candidate EntityCandidate, plan *ImportPlan) string {
+	if desc := boundedRunes(candidate.Description, 500); desc != "" {
+		return desc
+	}
+	if plan == nil {
+		return ""
+	}
+	names := entityCandidateNames(candidate)
+	for _, subject := range plan.Profile.Subjects {
+		keys := map[string]bool{}
+		addPlanIdentityKeys(keys, subject.Title)
+		for key := range keys {
+			if names[key] {
+				if summary := boundedRunes(subject.Summary, 500); summary != "" {
+					return summary
+				}
+			}
+		}
+	}
+	return ""
 }

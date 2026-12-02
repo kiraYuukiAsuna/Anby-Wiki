@@ -33,8 +33,6 @@ do
     fail "$container is not running the accepted release $release"
 done
 
-rm -rf -- "$ROOT/Secret/deploy-backups" "$ROOT/data/deploy-backups"
-
 project=anby-wiki-production
 containers=$(
   for status in created exited dead; do

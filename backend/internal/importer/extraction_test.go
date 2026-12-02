@@ -430,7 +430,7 @@ func TestGenerateCandidatesSplitsInvalidStructuredBatchesAndMergesResults(t *tes
 				{ID: uuid.New(), SourceVersionID: sourceVersionID, Ordinal: 1, TextContent: "Beta", LocatorJSON: []byte(`{}`)},
 			}
 			gateway := &splittingExtractionGenerator{failureCode: failureCode}
-			service := NewExtractionService(nil, nil, gateway, id.NewGenerator())
+			service := NewExtractionService(nil, gateway, id.NewGenerator())
 
 			result, err := service.generateCandidates(context.Background(), ExtractParams{
 				SourceVersionID: sourceVersionID, SourceLabel: "test", Chunks: chunks,
@@ -475,7 +475,7 @@ func TestMergeCandidateBatchesDeduplicatesAndRemapsClaimSubject(t *testing.T) {
 			}},
 		}}
 	}
-	service := NewExtractionService(nil, nil, nil, id.NewGenerator())
+	service := NewExtractionService(nil, nil, id.NewGenerator())
 	merged, err := service.mergeCandidateBatches(sourceVersionID, []extractionBatchResult{
 		part(firstEntityID, firstChunkID), part(secondEntityID, secondChunkID),
 	})
@@ -510,7 +510,7 @@ func TestMergeCandidateBatchesRemapsEntityValuedClaimCandidate(t *testing.T) {
 			PropertyKey: "author", Value: json.RawMessage(`{"entity_candidate_id":"` + valueID.String() + `"}`),
 			Confidence: 0.9, Evidence: []CandidateEvidence{{ChunkID: chunkID, Quotation: "Author", CharStart: 6, CharEnd: 12}}}},
 	}}
-	service := NewExtractionService(nil, nil, nil, id.NewGenerator())
+	service := NewExtractionService(nil, nil, id.NewGenerator())
 	merged, err := service.mergeCandidateBatches(sourceVersionID, []extractionBatchResult{part})
 	if err != nil {
 		t.Fatal(err)

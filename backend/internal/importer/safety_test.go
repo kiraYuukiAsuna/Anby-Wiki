@@ -174,7 +174,7 @@ func testSafetyReviewLifecycle(t *testing.T, ctx context.Context, pool *pgxpool.
 			}
 			pipeline := NewPipeline(PipelineServices{
 				Jobs: jobs, Repository: repo, Evidence: sources,
-				Extraction: NewExtractionService(repo, evidenceRepo, generator, ids),
+				Extraction: NewExtractionService(repo, generator, ids),
 				Planner:    NewPagePlanner(repo, pages, generator, ids),
 				Matcher:    NewEntityMatcher(graph), Classifier: NewClaimClassifier(graph),
 				Composer: NewProposalComposer(sources, proposals, graph, pages, components, ids), Reviews: reviews,

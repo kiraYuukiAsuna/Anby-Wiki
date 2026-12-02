@@ -174,9 +174,6 @@ func (q *Queries) Backlinks(
 	cursor string,
 	limit int,
 ) (*BacklinkPage, error) {
-	if err := q.ensurePageExists(ctx, pageID); err != nil {
-		return nil, err
-	}
 	var after *backlinkRow
 	if cursor != "" {
 		c, err := decodeBacklinkCursor(cursor)
@@ -249,9 +246,6 @@ func (q *Queries) Backlinks(
 // 两表由 OutlineBuilder 同事务写入）。按 position_key 数值序（'1.10' 排在 '1.2' 后）。
 // 页面不存在返回 page.ErrPageNotFound；页面未发布过返回空目录。
 func (q *Queries) Outline(ctx context.Context, pageID uuid.UUID) ([]OutlineItem, error) {
-	if err := q.ensurePageExists(ctx, pageID); err != nil {
-		return nil, err
-	}
 	rows, err := q.pool.Query(ctx, `
 		SELECT o.heading_block_id, o.parent_heading_block_id, o.level, o.title,
 		       a.current_slug, o.position_key
@@ -287,9 +281,6 @@ func (q *Queries) Sections(
 	pageID uuid.UUID,
 	rendererVersion string,
 ) (*SectionManifest, error) {
-	if err := q.ensurePageExists(ctx, pageID); err != nil {
-		return nil, err
-	}
 	rows, err := q.pool.Query(ctx, `
 		SELECT rs.revision_id,rs.renderer_version,rs.section_key,rs.position,
 			rs.heading_block_id,rs.level,rs.title,rs.size_bytes,rs.citation_order
@@ -346,9 +337,6 @@ func (q *Queries) Section(
 	pageID uuid.UUID,
 	sectionKey, rendererVersion string,
 ) (*RenderedSection, error) {
-	if err := q.ensurePageExists(ctx, pageID); err != nil {
-		return nil, err
-	}
 	var item RenderedSection
 	err := q.pool.QueryRow(ctx, `
 		SELECT rs.revision_id,rs.section_key,rs.position,rs.heading_block_id,
@@ -381,9 +369,6 @@ func (q *Queries) LocateSection(
 	pageID, blockID uuid.UUID,
 	rendererVersion string,
 ) (string, error) {
-	if err := q.ensurePageExists(ctx, pageID); err != nil {
-		return "", err
-	}
 	var key string
 	err := q.pool.QueryRow(ctx, `
 		SELECT b.section_key
@@ -867,20 +852,6 @@ func encodeUsageCursor(pageID, blockID uuid.UUID, nodeID string) string {
 		},
 		sourceNodeID: nodeID,
 	})
-}
-
-// ensurePageExists 断言页面存在（含软删除页，410/404 语义由 handler 层区分）。
-func (q *Queries) ensurePageExists(ctx context.Context, pageID uuid.UUID) error {
-	var deletedAt any
-	err := q.pool.QueryRow(ctx,
-		`SELECT deleted_at FROM page WHERE id = $1`, pageID).Scan(&deletedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("%w: id=%s", page.ErrPageNotFound, pageID)
-	}
-	if err != nil {
-		return fmt.Errorf("projection: 查询页面失败: %w", err)
-	}
-	return nil
 }
 
 func (q *Queries) ensureWikiPageExists(ctx context.Context, wikiID, pageID uuid.UUID) error {

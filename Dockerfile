@@ -10,6 +10,7 @@ ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
 WORKDIR /src/backend
+COPY contracts/ /src/contracts/
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
@@ -24,11 +25,11 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
     CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
     go build -trimpath -ldflags="-s -w" -o /out/wiki-doctor ./cmd/doctor && \
     CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
-    go build -trimpath -ldflags="-s -w" -o /out/wiki-ai-config-import-env ./cmd/ai-config-import-env && \
-    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
-    go build -trimpath -ldflags="-s -w" -o /out/wiki-system-admin ./cmd/system-admin && \
-    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
-    go build -trimpath -ldflags="-s -w" -o /out/wiki-perf ./cmd/perf
+    go build -trimpath -ldflags="-s -w" -o /out/wiki-system-admin ./cmd/system-admin
+
+FROM go-builder AS cli-downloads
+COPY scripts/build-cli-downloads.sh /src/scripts/build-cli-downloads.sh
+RUN sh /src/scripts/build-cli-downloads.sh /out/cli-downloads
 
 FROM go-builder AS cli-downloads
 COPY scripts/build-cli-downloads.sh /src/scripts/build-cli-downloads.sh
@@ -40,7 +41,6 @@ ENV API_BASE_URL=${API_BASE_URL}
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /src/apps/web
 COPY apps/web/package.json apps/web/package-lock.json ./
-COPY apps/web/scripts/patch-minimatch-brace-expansion.mjs ./scripts/
 RUN npm ci
 COPY apps/web/ ./
 COPY contracts/ /src/contracts/
@@ -106,9 +106,7 @@ LABEL org.opencontainers.image.title="Anby Wiki Migration Tools" \
       org.opencontainers.image.created="${BUILD_DATE}"
 COPY --from=go-builder /out/wiki-migrate /usr/local/bin/wiki-migrate
 COPY --from=go-builder /out/wiki-doctor /usr/local/bin/wiki-doctor
-COPY --from=go-builder /out/wiki-ai-config-import-env /usr/local/bin/wiki-ai-config-import-env
 COPY --from=go-builder /out/wiki-system-admin /usr/local/bin/wiki-system-admin
-COPY --from=go-builder /out/wiki-perf /usr/local/bin/wiki-perf
 COPY --chown=10001:10001 backend/migrations/ /app/migrations/
 CMD ["wiki-migrate"]
 

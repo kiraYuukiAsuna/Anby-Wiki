@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/anby/wiki/backend/internal/platform/db"
+	"github.com/anby/wiki/backend/internal/platform/testmigrate"
 )
 
 func TestTOTPRFC6238AndReplay(t *testing.T) {
@@ -76,11 +77,7 @@ func TestAccountSecurityE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	up, err := os.ReadFile("../../migrations/000001_initial_schema.up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, string(up)); err != nil {
+	if err := testmigrate.Up(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
 	service := NewService(pool, db.NewTxManager(pool), testIDGenerator{}, time.Hour)
@@ -126,7 +123,7 @@ func TestAccountSecurityE2E(t *testing.T) {
 		}
 	})
 
-	otherSession, other := register("security_other")
+	_, other := register("security_other")
 	if _, err := service.GetMailConfig(ctx, other); !errors.Is(err, ErrSecurityForbidden) {
 		t.Fatal("Wiki admin obtained SMTP authority")
 	}
@@ -495,39 +492,10 @@ func TestAccountSecurityE2E(t *testing.T) {
 		t.Fatal("fresh challenge bypassed account security lock")
 	}
 
-	upgrade, err := os.ReadFile("../../../scripts/upgrade-account-security.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Reproduce the pre-security schema while retaining the existing accounts,
-	// private Wikis and session tokens in this disposable test schema.
-	if _, err := pool.Exec(ctx, `DROP TABLE account_security_token,account_recovery_code,system_mail_config,account_security_event;
-		ALTER TABLE local_account DROP COLUMN email_verified_at,DROP COLUMN system_admin,
-		DROP COLUMN totp_ciphertext,DROP COLUMN totp_pending_ciphertext,DROP COLUMN totp_pending_expires_at,
-		DROP COLUMN totp_last_step,DROP COLUMN security_failures,DROP COLUMN security_locked_until;
-		ALTER TABLE auth_session DROP COLUMN user_agent,DROP COLUMN last_seen_at,DROP COLUMN mfa_verified`); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if _, err := pool.Exec(ctx, string(upgrade)); err != nil {
-			t.Fatalf("idempotent existing database upgrade: %v", err)
-		}
-	}
-	if _, err := service.ResolveSession(ctx, otherSession.Token, uuid.Nil); err != nil {
-		t.Fatalf("upgrade lost the existing session: %v", err)
-	}
-	if _, err := service.Login(ctx, LoginInput{Identifier: "security_other", Password: initialPassword}); err != nil {
-		t.Fatalf("upgrade changed the existing account: %v", err)
-	}
-
-	down, err := os.ReadFile("../../migrations/000001_initial_schema.down.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, string(down)); err != nil {
+	if err := testmigrate.Down(ctx, pool); err != nil {
 		t.Fatalf("complete down: %v", err)
 	}
-	if _, err := pool.Exec(ctx, string(up)); err != nil {
+	if err := testmigrate.Up(ctx, pool); err != nil {
 		t.Fatalf("second up: %v", err)
 	}
 }

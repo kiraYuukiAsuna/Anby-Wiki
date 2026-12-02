@@ -96,7 +96,7 @@ func (s *MergeWorkingDocumentService) Merge(
 		return nil, nil, ErrInvalidTransition
 	}
 	if s.auth != nil {
-		wikiID := wikiIDForProposal(ctx, nil, s.repo, proposal)
+		wikiID := wikiIDForProposal(proposal)
 		if err := s.auth.Check(ctx, params.ActorID, wikiID, ActionApply, proposal.TargetID); err != nil {
 			return nil, nil, err
 		}

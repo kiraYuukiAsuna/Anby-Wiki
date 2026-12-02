@@ -266,20 +266,8 @@ func (r *Repository) GetNamespaceIDByKey(ctx context.Context, tx pgx.Tx, wikiID 
 // 不存在/停用返回 ErrInvalidActor；类型不允许（含 ai）返回 ErrActorNotAllowed。
 // 导出供其他领域模块（knowledge 等）复用同一 Actor 准入规则，规则只允许维护这一份。
 func (r *Repository) CheckWriteActor(ctx context.Context, tx pgx.Tx, actorID uuid.UUID) error {
-	actor, err := r.GetActorByID(ctx, tx, actorID)
-	if errors.Is(err, errActorNotFound) {
-		return fmt.Errorf("%w: id=%s 不存在", ErrInvalidActor, actorID)
-	}
-	if err != nil {
-		return err
-	}
-	if actor.Status != StatusActive {
-		return fmt.Errorf("%w: id=%s 状态 %q", ErrInvalidActor, actorID, actor.Status)
-	}
-	if !allowedWriteActorTypes[actor.ActorType] {
-		return fmt.Errorf("%w: actor_type=%q", ErrActorNotAllowed, actor.ActorType)
-	}
-	return nil
+	_, err := r.checkWriteActor(ctx, tx, actorID)
+	return err
 }
 
 func (r *Repository) CheckWriteActorInWiki(
@@ -287,10 +275,7 @@ func (r *Repository) CheckWriteActorInWiki(
 	tx pgx.Tx,
 	actorID, wikiID uuid.UUID,
 ) error {
-	if err := r.CheckWriteActor(ctx, tx, actorID); err != nil {
-		return err
-	}
-	actor, err := r.GetActorByID(ctx, tx, actorID)
+	actor, err := r.checkWriteActor(ctx, tx, actorID)
 	if err != nil {
 		return err
 	}
@@ -299,6 +284,23 @@ func (r *Repository) CheckWriteActorInWiki(
 		return fmt.Errorf("%w: actor 不属于目标 Wiki", ErrActorNotAllowed)
 	}
 	return nil
+}
+
+func (r *Repository) checkWriteActor(ctx context.Context, tx pgx.Tx, actorID uuid.UUID) (*Actor, error) {
+	actor, err := r.GetActorByID(ctx, tx, actorID)
+	if errors.Is(err, errActorNotFound) {
+		return nil, fmt.Errorf("%w: id=%s 不存在", ErrInvalidActor, actorID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if actor.Status != StatusActive {
+		return nil, fmt.Errorf("%w: id=%s 状态 %q", ErrInvalidActor, actorID, actor.Status)
+	}
+	if !allowedWriteActorTypes[actor.ActorType] {
+		return nil, fmt.Errorf("%w: actor_type=%q", ErrActorNotAllowed, actor.ActorType)
+	}
+	return actor, nil
 }
 
 // GetActorByID 按 ID 查 Actor，未命中返回 errActorNotFound。

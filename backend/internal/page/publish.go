@@ -231,9 +231,8 @@ func (s *Service) insertNewSnapshot(ctx context.Context, tx pgx.Tx, snap *Conten
 	return s.repo.InsertContentSnapshot(ctx, tx, snap)
 }
 
-// buildSnapshot 校验 AST 并构造快照：ast.ValidateJSON 按 v1 Schema 校验
-// （Schema 已约束 type='document' 且 schema_version=1，此处显式断言以给出稳定错误），
-// canonical 序列化后计算 SHA-256 content hash 与 size_bytes。
+// buildSnapshot 校验 AST 并构造快照：一次解码完成 AST v1 Schema 校验与 canonical 序列化，
+// 再直接计算 SHA-256 content hash 与 size_bytes。
 func buildSnapshot(raw json.RawMessage) (*ContentSnapshot, error) {
 	var head struct {
 		Type          string `json:"type"`
@@ -248,10 +247,7 @@ func buildSnapshot(raw json.RawMessage) (*ContentSnapshot, error) {
 	if head.SchemaVersion != ast.SchemaVersion {
 		return nil, fmt.Errorf("%w: schema_version=%d, 期望 %d", ErrInvalidAST, head.SchemaVersion, ast.SchemaVersion)
 	}
-	if err := ast.ValidateJSON(raw); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidAST, err)
-	}
-	canonical, err := ast.CanonicalizeJSON(raw)
+	canonical, err := ast.ValidateAndCanonicalizeJSON(raw)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidAST, err)
 	}

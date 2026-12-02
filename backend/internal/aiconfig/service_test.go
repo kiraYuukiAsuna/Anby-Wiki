@@ -18,27 +18,6 @@ func TestDefaultConfigUsesCurrentContextAndChunkSizes(t *testing.T) {
 	}
 }
 
-func TestEffectiveMaxInputTokensDefaultsLegacyConfiguration(t *testing.T) {
-	if got := effectiveMaxInputTokens(0); got != DefaultMaxInputTokens {
-		t.Fatalf("effective max input tokens=%d, want %d", got, DefaultMaxInputTokens)
-	}
-}
-
-func TestEffectiveChunkCharactersDefaultsLegacyConfiguration(t *testing.T) {
-	if got := effectiveChunkCharacters(0); got != DefaultChunkCharacters {
-		t.Fatalf("effective chunk characters=%d, want %d", got, DefaultChunkCharacters)
-	}
-}
-
-func TestEffectiveMaxAttemptsUpgradesOnlyLegacyConfiguration(t *testing.T) {
-	if got := effectiveMaxAttempts(0, 2); got != 3 {
-		t.Fatalf("legacy max attempts=%d, want 3", got)
-	}
-	if got := effectiveMaxAttempts(DefaultMaxInputTokens, 2); got != 2 {
-		t.Fatalf("explicit max attempts=%d, want 2", got)
-	}
-}
-
 func TestValidateValuesChecksMaxInputTokens(t *testing.T) {
 	valid := func(tokens int) error {
 		return validateValues(

@@ -7,6 +7,7 @@ SH := sh
 PYTHON ?= python3.12
 AI_KERNEL_VENV := $(AI_KERNEL_DIR)/.venv
 AI_KERNEL_PYTHON := $(CURDIR)/$(AI_KERNEL_VENV)/bin/python
+SEMANTIC_KERNEL_VERSION := 1.44.1
 GOVULNCHECK_VERSION := v1.1.4
 GITLEAKS_VERSION := v8.28.0
 
@@ -21,15 +22,14 @@ endif
 	dev dev-api dev-worker dev-web \
 	cli-build cli-install cli-downloads \
 	pg-start pg-stop pg-reset migrate-up migrate-down migrate-version migration-check \
-	test test-go test-ai \
+	test test-go test-ai test-web \
 	format-check typecheck lint lint-go lint-web shell-check \
 	build build-go build-web check \
-	gen-client contracts-check web-api-coverage gen-check \
+	gen-client gen-check \
 	deploy-check \
 	security security-go security-web security-secrets \
 	perf-db perf-smoke perf-full \
-	ci \
-	contract-schema-check deploy-config-check
+	ci
 
 ## Makefile 是仓库命令的公共入口；scripts/ 保存实现脚本与需显式执行的运维操作。
 
@@ -46,7 +46,7 @@ bootstrap: ## 安装 Go 与 Web 依赖
 	cd $(WEB_DIR) && npm ci
 	$(PYTHON) -m venv $(AI_KERNEL_VENV)
 	$(AI_KERNEL_PYTHON) -m pip install --requirement $(AI_KERNEL_DIR)/requirements.txt
-	$(AI_KERNEL_PYTHON) -m pip install --no-deps semantic-kernel==1.44.1
+	$(AI_KERNEL_PYTHON) -m pip install --no-deps semantic-kernel==$(SEMANTIC_KERNEL_VERSION)
 	$(AI_KERNEL_PYTHON) -m pip install --requirement $(AI_KERNEL_DIR)/requirements-test.txt
 
 dev: ## 从根目录 .env 启动 API、Worker 与 Web
@@ -96,7 +96,7 @@ migration-check: ## 校验迁移文件命名、配对与连续性
 
 ##@ 测试
 
-test: test-go test-ai ## 执行 Go 与 AI Kernel 测试
+test: test-go test-ai test-web ## 执行 Go、AI Kernel 与 Web 测试
 
 test-go: ## 执行 Go 测试并要求复杂 PDF 运行时可用
 	command -v pdfinfo >/dev/null
@@ -108,10 +108,18 @@ test-ai: ## 执行 AI Kernel 测试
 	@test -x "$(AI_KERNEL_PYTHON)" || { echo 'Run make bootstrap with Python 3.12 first.' >&2; exit 1; }
 	cd $(AI_KERNEL_DIR) && $(AI_KERNEL_PYTHON) -m pytest -q
 
+test-web: ## 执行 Web 单元测试
+	cd $(WEB_DIR) && npm test
+
 ##@ 质量检查
 
 format-check: ## 检查 Go 文件是否经过 gofmt
-	$(SH) scripts/check-go-format.sh
+	@out=$$(gofmt -l $(BACKEND_DIR) contracts); \
+	if [ -n "$$out" ]; then \
+		echo "gofmt check failed:"; \
+		echo "$$out"; \
+		exit 1; \
+	fi
 
 typecheck: ## 执行 Web TypeScript 类型检查
 	cd $(WEB_DIR) && npm run typecheck
@@ -135,20 +143,14 @@ build-go: ## 构建全部 Go 命令与包
 build-web: ## 构建 Next.js Web
 	cd $(WEB_DIR) && npm run build
 
-check: lint build contracts-check web-api-coverage migration-check deploy-check ## 执行提交前静态与构建门禁
+check: lint test-web build migration-check deploy-check ## 执行提交前静态与构建门禁
 
 ##@ 契约与生成物
 
 gen-client: ## 从 OpenAPI 重新生成 TypeScript 客户端
 	cd $(WEB_DIR) && npm run gen:client
 
-contracts-check: ## 校验权威 Schema 与嵌入副本一致
-	$(SH) scripts/check-contracts.sh
-
-web-api-coverage: ## 校验每个 OpenAPI operation 都有可达的 Web 页面或全局操作
-	node scripts/check-web-api-coverage.mjs
-
-gen-check: contracts-check gen-client ## 校验生成客户端没有漂移
+gen-check: gen-client ## 校验生成客户端没有漂移
 	git diff --exit-code -- contracts/generated/typescript
 
 ##@ 部署与运维检查
@@ -184,7 +186,3 @@ perf-full: ## 执行完整性能压测
 ##@ 汇总
 
 ci: test check gen-check security ## 执行本地等价 CI
-
-# 兼容旧入口；不在 help 中展示。
-contract-schema-check: contracts-check
-deploy-config-check: deploy-check

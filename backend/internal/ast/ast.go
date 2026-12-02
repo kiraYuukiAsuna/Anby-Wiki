@@ -1,23 +1,19 @@
 // Package ast 提供 Typed Block AST v1 的 Go 类型与 Schema 校验。
 //
-// 权威契约是 contracts/schemas/ast/v1/ast.schema.json（JSON Schema draft 2020-12），
-// 本包内嵌其字节级副本（schema/ast.schema.json）用于运行时校验；
-// 副本与原文件的一致性由单测与 scripts/check-contracts.sh 保证。
+// 权威契约来自 contracts/schemas/ast/v1/ast.schema.json（JSON Schema draft 2020-12），
+// 直接通过 contracts 包共享字节用于运行时校验。
 package ast
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/anby/wiki/backend/internal/platform/id"
+	"github.com/anby/wiki/contracts"
 )
-
-//go:embed schema/ast.schema.json
-var schemaJSON []byte
 
 // SchemaURL 是 AST v1 Schema 的 $id。
 const SchemaURL = "https://anby.wiki/schemas/ast/v1/ast.schema.json"
@@ -331,7 +327,7 @@ var blockSchemaDefinitions = map[BlockType]string{
 var compiledDocumentEnvelope, compiledBlockSchemas = mustCompileSchemas()
 
 func mustCompileSchemas() (*jsonschema.Schema, map[BlockType]*jsonschema.Schema) {
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemaJSON))
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(contracts.ASTSchemaJSON))
 	if err != nil {
 		panic(fmt.Sprintf("ast: 解析内嵌 Schema 失败: %v", err))
 	}
@@ -350,7 +346,7 @@ func mustCompileSchemas() (*jsonschema.Schema, map[BlockType]*jsonschema.Schema)
 		blockSchemas[blockType] = schema
 	}
 
-	envelope, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemaJSON))
+	envelope, err := jsonschema.UnmarshalJSON(bytes.NewReader(contracts.ASTSchemaJSON))
 	if err != nil {
 		panic(fmt.Sprintf("ast: 解析文档外壳 Schema 失败: %v", err))
 	}
@@ -386,6 +382,29 @@ func ValidateJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("ast: 解析 JSON 失败: %w", err)
 	}
+	return validateDocumentInstance(inst)
+}
+
+// ValidateAndCanonicalizeJSON 一次解码原始 JSON 文档，完成 AST v1 Schema 校验并返回 canonical 字节。
+func ValidateAndCanonicalizeJSON(data []byte) ([]byte, error) {
+	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("ast: 解析 JSON 失败: %w", err)
+	}
+	object, ok := inst.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("ast: 非合法 JSON 对象")
+	}
+	if rawType, _ := object["type"].(string); rawType != "document" {
+		return nil, fmt.Errorf("ast: type=%q, 期望 document", rawType)
+	}
+	if err := validateDocumentInstance(inst); err != nil {
+		return nil, err
+	}
+	return appendCanonical(nil, inst)
+}
+
+func validateDocumentInstance(inst any) error {
 	if err := compiledDocumentEnvelope.Validate(inst); err != nil {
 		return fmt.Errorf("ast: Schema 校验失败: %w", err)
 	}
@@ -441,6 +460,19 @@ func Parse(data []byte) (*Document, error) {
 	var doc Document
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return nil, fmt.Errorf("ast: 解码文档失败: %w", err)
+	}
+	return &doc, nil
+}
+
+// ParseSnapshot 解码已入库的不可变快照 AST，不重复执行完整 JSON Schema 校验。
+// 写入路径与冷归档回水仍必须使用 ValidateJSON / Parse。
+func ParseSnapshot(data []byte) (*Document, error) {
+	var doc Document
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("ast: 解码文档失败: %w", err)
+	}
+	if doc.Type != "document" || doc.SchemaVersion != SchemaVersion || doc.Children == nil {
+		return nil, fmt.Errorf("ast: 非法快照文档头 type=%q schema_version=%d", doc.Type, doc.SchemaVersion)
 	}
 	return &doc, nil
 }

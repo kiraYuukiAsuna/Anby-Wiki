@@ -30,72 +30,79 @@ type preformattedSourceBlock struct {
 }
 
 // ensurePlanPreformattedBlocks preserves layout-bearing source material that a
-// prose model cannot safely summarize. Mapping is intentionally limited to one
-// create/update route so a diagram is never attached to a guessed page.
+// prose model cannot safely summarize. In multi-route plans, a diagram is
+// attached only when its chunk belongs unambiguously to one actionable route.
 func ensurePlanPreformattedBlocks(plan *ImportPlan, chunks []evidence.SourceChunk, instructions string) int {
-	if plan == nil || actionablePageRouteCount(plan.Routes) != 1 ||
-		instructionsExcludePreformatted(instructions) {
+	if instructionsExcludePreformatted(instructions) {
 		return 0
 	}
-	routeIndex := -1
-	for index := range plan.Routes {
-		if plan.Routes[index].Action == RouteCreate || plan.Routes[index].Action == RouteUpdate {
-			routeIndex = index
-			break
+	owners := newChunkRouteOwners(plan, chunks)
+	if owners == nil {
+		return 0
+	}
+	actionableIndexes := owners.actionableIndexes
+
+	allSources := sourcePreformattedBlocks(chunks)
+	sourcesByRoute := map[int][]preformattedSourceBlock{}
+	for _, source := range allSources {
+		if owner, ok := owners.resolveChunkID(source.evidence.ChunkID); ok {
+			sourcesByRoute[owner] = append(sourcesByRoute[owner], source)
 		}
-	}
-	if routeIndex < 0 {
-		return 0
 	}
 
-	sources := sourcePreformattedBlocks(chunks)
-	sourceKeys := make(map[string]bool, len(sources))
-	for _, source := range sources {
-		sourceKeys[preformattedKey(source.text)] = true
-	}
-	existing := map[string]bool{}
-	blocks := make([]PlannedBlock, 0, len(plan.Routes[routeIndex].Blocks)+len(sources))
+	added := 0
 	onlyPreformatted := instructionsRequireOnlyPreformatted(instructions)
-	for _, block := range plan.Routes[routeIndex].Blocks {
-		if block.Type != string(ast.BlockPreformatted) {
-			if block.Type == string(ast.BlockCode) &&
-				plannedBlockOverlapsPreformatted(block, sources) {
+	for _, routeIndex := range actionableIndexes {
+		sources := sourcesByRoute[routeIndex]
+		if len(sources) == 0 {
+			continue
+		}
+		sourceKeys := make(map[string]bool, len(sources))
+		for _, source := range sources {
+			sourceKeys[preformattedKey(source.text)] = true
+		}
+		existing := map[string]bool{}
+		blocks := make([]PlannedBlock, 0, len(plan.Routes[routeIndex].Blocks)+len(sources))
+		for _, block := range plan.Routes[routeIndex].Blocks {
+			if block.Type != string(ast.BlockPreformatted) {
+				if block.Type == string(ast.BlockCode) &&
+					plannedBlockOverlapsPreformatted(block, sources) {
+					continue
+				}
+				if !onlyPreformatted {
+					blocks = append(blocks, block)
+				}
 				continue
 			}
-			if !onlyPreformatted {
-				blocks = append(blocks, block)
+			key := preformattedKey(block.Text)
+			if sourceKeys[key] {
+				existing[key] = true
+				continue
 			}
-			continue
+			if plannedBlockOverlapsPreformatted(block, sources) {
+				continue
+			}
+			blocks = append(blocks, block)
 		}
-		key := preformattedKey(block.Text)
-		if sourceKeys[key] {
-			existing[key] = true
-			continue
+		appended := map[string]bool{}
+		for _, source := range sources {
+			key := preformattedKey(source.text)
+			if key == "" || appended[key] {
+				continue
+			}
+			blocks = append(blocks, PlannedBlock{
+				Type: string(ast.BlockPreformatted), Mode: BlockAppend,
+				Text: source.text, Kind: sourcePreformattedKind(source.text),
+				Evidence: []CandidateEvidence{source.evidence},
+			})
+			appended[key] = true
+			if !existing[key] {
+				added++
+			}
 		}
-		if plannedBlockOverlapsPreformatted(block, sources) {
-			continue
-		}
-		blocks = append(blocks, block)
+		sortPlanCodeBlocksByEvidence(blocks, chunks)
+		plan.Routes[routeIndex].Blocks = blocks
 	}
-	added := 0
-	appended := map[string]bool{}
-	for _, source := range sources {
-		key := preformattedKey(source.text)
-		if key == "" || appended[key] {
-			continue
-		}
-		blocks = append(blocks, PlannedBlock{
-			Type: string(ast.BlockPreformatted), Mode: BlockAppend,
-			Text: source.text, Kind: sourcePreformattedKind(source.text),
-			Evidence: []CandidateEvidence{source.evidence},
-		})
-		appended[key] = true
-		if !existing[key] {
-			added++
-		}
-	}
-	sortPlanCodeBlocksByEvidence(blocks, chunks)
-	plan.Routes[routeIndex].Blocks = blocks
 	return added
 }
 

@@ -1339,7 +1339,6 @@ paths:
   /api/v1/datasets:
     get:
       operationId: listDatasets
-      x-anby-web-owned: false
       tags: [datasets]
       summary: 列出站点 Dataset
       parameters:
@@ -1354,7 +1353,6 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
     post:
       operationId: createDataset
-      x-anby-web-owned: false
       tags: [datasets]
       summary: 创建带 JSON Schema 的 Dataset
       security:
@@ -1378,7 +1376,6 @@ paths:
   /api/v1/datasets/{id}:
     get:
       operationId: getDataset
-      x-anby-web-owned: false
       tags: [datasets]
       summary: 读取 Dataset 定义
       parameters:
@@ -1394,7 +1391,6 @@ paths:
   /api/v1/datasets/{id}/records:
     get:
       operationId: listDatasetRecords
-      x-anby-web-owned: false
       tags: [datasets]
       summary: 按稳定默认顺序列出 DatasetRecord
       parameters:
@@ -1411,7 +1407,6 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
     post:
       operationId: createDatasetRecord
-      x-anby-web-owned: false
       tags: [datasets]
       summary: 创建经 Dataset Schema 校验的记录
       security:
@@ -1437,7 +1432,6 @@ paths:
   /api/v1/datasets/{id}/views:
     get:
       operationId: listDatasetViews
-      x-anby-web-owned: false
       tags: [datasets]
       summary: 列出 Dataset 的保存视图
       parameters:
@@ -1451,7 +1445,6 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
     post:
       operationId: createDatasetView
-      x-anby-web-owned: false
       tags: [datasets]
       summary: 创建筛选、排序与分组视图
       security:
@@ -1477,7 +1470,6 @@ paths:
   /api/v1/dataset-records/{id}:
     put:
       operationId: updateDatasetRecord
-      x-anby-web-owned: false
       tags: [datasets]
       summary: 更新记录并重新执行 Dataset Schema 校验
       security:
@@ -1503,7 +1495,6 @@ paths:
   /api/v1/dataset-views/{id}:
     get:
       operationId: getDatasetView
-      x-anby-web-owned: false
       tags: [datasets]
       summary: 读取保存的 DatasetView
       parameters:
@@ -1518,7 +1509,6 @@ paths:
   /api/v1/dataset-views/{id}/records:
     get:
       operationId: queryDatasetView
-      x-anby-web-owned: false
       tags: [datasets]
       summary: 执行保存视图的筛选、排序与分组
       parameters:
@@ -1536,7 +1526,6 @@ paths:
   /api/v1/dataset-views/{id}/query:
     post:
       operationId: queryDatasetViewWithFilter
-      x-anby-web-owned: false
       tags: [datasets]
       summary: 使用运行时过滤器执行保存视图
       parameters:
@@ -1561,7 +1550,6 @@ paths:
   /api/v1/public/dataset-forms/{id}:
     get:
       operationId: getPublicDatasetForm
-      x-anby-web-owned: false
       tags: [datasets]
       summary: 读取当前 Wiki 已启用的 Dataset Form 定义
       parameters:
@@ -1576,7 +1564,6 @@ paths:
   /api/v1/public/dataset-forms/{id}/submissions:
     post:
       operationId: submitPublicDatasetForm
-      x-anby-web-owned: false
       tags: [datasets]
       summary: 向当前 Wiki 已启用的 Form 提交记录
       parameters:
@@ -1983,7 +1970,6 @@ paths:
   /api/v1/proposals:
     get:
       operationId: listProposals
-      x-anby-web-owned: false
       tags: [governance]
       summary: 列出当前 Actor 创建的 Proposal
       security:
@@ -2508,7 +2494,6 @@ paths:
   /api/v1/admin/users:
     get:
       operationId: listAdminUsers
-      x-anby-web-owned: false
       tags: [admin]
       summary: 管理员列出本地用户与角色
       description: 仅 admin 可用；角色变更不会写入 session，下一次授权检查即时生效。
@@ -2535,7 +2520,6 @@ paths:
   /api/v1/admin/users/{actor_id}:
     delete:
       operationId: deleteAdminUser
-      x-anby-web-owned: false
       tags: [admin]
       summary: 管理员删除本地注册用户
       description: 删除本地登录账号并使其 Session 与 CLI Token 失效；历史内容保留 disabled actor 作为审计主体。不能删除当前账号或最后一个 active admin。
@@ -2561,7 +2545,6 @@ paths:
   /api/v1/admin/users/{actor_id}/roles/{role_key}:
     put:
       operationId: grantAdminUserRole
-      x-anby-web-owned: false
       tags: [admin]
       summary: 管理员授予用户角色
       description: 幂等操作；角色已存在时返回 changed=false。
@@ -2591,7 +2574,6 @@ paths:
         "422": { $ref: "#/components/responses/UnprocessableEntity" }
     delete:
       operationId: revokeAdminUserRole
-      x-anby-web-owned: false
       tags: [admin]
       summary: 管理员撤销用户角色
       description: 幂等操作；角色不存在时返回 changed=false。最后一个 active human admin 不能被撤销。
@@ -5282,7 +5264,6 @@ paths:
   /healthz:
     get:
       operationId: getHealthz
-      x-anby-web-owned: false
       summary: 存活探针
       description: 恒 200，仅表示进程存活，不检查任何依赖。
       tags: [meta]
@@ -5300,7 +5281,6 @@ paths:
   /readyz:
     get:
       operationId: getReadyz
-      x-anby-web-owned: false
       summary: 就绪探针
       description: 逐项检查依赖（postgres、redis 等）；任一不可达或未配置返回 503。
       tags: [meta]

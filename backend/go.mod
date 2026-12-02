@@ -3,6 +3,7 @@ module github.com/anby/wiki/backend
 go 1.26.10
 
 require (
+	github.com/anby/wiki/contracts v0.0.0
 	github.com/aws/aws-sdk-go-v2 v1.43.0
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.30
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.106.0
@@ -62,3 +63,5 @@ require (
 	google.golang.org/grpc v1.83.1 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 )
+
+replace github.com/anby/wiki/contracts => ../contracts

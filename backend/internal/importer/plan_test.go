@@ -278,25 +278,22 @@ func TestValidateImportPlanRepairsEvidenceAndRejectsInventedTargets(t *testing.T
 	if len(repairedEvidence) != 1 {
 		t.Fatal("evidence catalog did not repair a uniquely matching quotation")
 	}
-	plan := ImportPlan{
-		SchemaVersion: 1, SourceVersionID: sourceVersionID,
-		Profile:      SourceProfile{Title: "Alpha source", Summary: "A source", Language: "en", Useful: true, Subjects: []SourceSubject{}},
-		QualityScore: 0.9, Routes: []PageRoute{
+	plan := generatedImportPlanDocument{
+		Profile: SourceProfile{Title: "Alpha source", Summary: "A source", Language: "en", Useful: true, Subjects: []SourceSubject{}},
+		Routes: []generatedPageRoute{
 			{Action: RouteUpdate, Title: "model title", PageID: &pageID, Reason: "new verified detail", Confidence: 0.9,
-				RelatedTo: []string{}, Evidence: []CandidateEvidence{},
-				Blocks: []PlannedBlock{{Type: string(ast.BlockParagraph), Mode: BlockReplace, TargetBlockID: &blockID,
-					Text: "Alpha is a documented topic.", Evidence: []CandidateEvidence{{ChunkID: wrongChunkID, Quotation: "Alpha is a documented topic.", CharStart: 99, CharEnd: 100}}}}},
+				Blocks: []generatedPlannedBlock{{Type: string(ast.BlockParagraph), ReplaceBlockID: &blockID,
+					Text: "Alpha is a documented topic.", Evidence: []generatedPlanEvidence{{ChunkID: wrongChunkID, Quotation: "Alpha is a documented topic."}}}}},
 			{Action: RouteUpdate, Title: "invented", PageID: &inventedPageID, Reason: "invalid target", Confidence: 0.8,
-				RelatedTo: []string{}, Evidence: []CandidateEvidence{},
-				Blocks: []PlannedBlock{{Type: string(ast.BlockParagraph), Mode: BlockAppend, Text: "Alpha is a documented topic.",
-					Evidence: []CandidateEvidence{{ChunkID: chunkID, Quotation: "Alpha is a documented topic.", CharStart: 0, CharEnd: 28}}}}},
+				Blocks: []generatedPlannedBlock{{Type: string(ast.BlockParagraph), Text: "Alpha is a documented topic.",
+					Evidence: []generatedPlanEvidence{{ChunkID: chunkID, Quotation: "Alpha is a documented topic."}}}}},
 		},
 	}
 	raw, err := json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)
 	}
-	validated, _, err := ValidateImportPlan(raw, sourceVersionID, chunks, candidates, RouteModeAuto, "")
+	validated, _, err := DecodeGeneratedImportPlan(raw, sourceVersionID, chunks, candidates, nil, RouteModeAuto)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,26 +410,24 @@ func TestValidateImportPlanRestoresLineWrappedEvidenceVerbatim(t *testing.T) {
 	sourceVersionID, chunkID := uuid.New(), uuid.New()
 	sourceText := "Clients MUST validate\n      the assertion before use."
 	modelQuotation := "Clients MUST validate the assertion before use."
-	plan := ImportPlan{
-		SchemaVersion: 1, SourceVersionID: sourceVersionID,
+	plan := generatedImportPlanDocument{
 		Profile: SourceProfile{Title: "Subject", Summary: "Summary", Language: "en", Useful: true, Subjects: []SourceSubject{}},
-		Routes: []PageRoute{{
+		Routes: []generatedPageRoute{{
 			Action: RouteCreate, Title: "Subject", Reason: "documented", Confidence: 0.9,
-			RelatedTo: []string{}, Evidence: []CandidateEvidence{}, Blocks: []PlannedBlock{{
-				Type: string(ast.BlockParagraph), Mode: BlockAppend, Text: "客户端必须在使用前验证断言。",
-				Evidence: []CandidateEvidence{{ChunkID: chunkID, Quotation: modelQuotation, CharStart: 0, CharEnd: len([]rune(modelQuotation))}},
+			Blocks: []generatedPlannedBlock{{
+				Type: string(ast.BlockParagraph), Text: "客户端必须在使用前验证断言。",
+				Evidence: []generatedPlanEvidence{{ChunkID: chunkID, Quotation: modelQuotation}},
 			}},
 		}},
-		QualityScore: 0.9,
 	}
 	raw, err := json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	validated, _, err := ValidateImportPlan(raw, sourceVersionID, []evidence.SourceChunk{{
+	validated, _, err := DecodeGeneratedImportPlan(raw, sourceVersionID, []evidence.SourceChunk{{
 		ID: chunkID, SourceVersionID: sourceVersionID, TextContent: sourceText, LocatorJSON: json.RawMessage(`{}`),
-	}}, nil, RouteModeAuto, "")
+	}}, nil, nil, RouteModeAuto)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -760,21 +755,10 @@ func TestPlanSimilarityPreservesNormativeDifferencesAndSupportsCJK(t *testing.T)
 	}
 }
 
-func TestValidateImportPlanForceCreateRequiresExactTitle(t *testing.T) {
-	sourceVersionID, chunkID := uuid.New(), uuid.New()
-	chunks := []evidence.SourceChunk{{ID: chunkID, SourceVersionID: sourceVersionID, TextContent: "Evidence text", LocatorJSON: json.RawMessage(`{}`)}}
-	plan := ImportPlan{
-		SchemaVersion: 1, SourceVersionID: sourceVersionID,
-		Profile:      SourceProfile{Title: "Source", Summary: "", Language: "en", Useful: true, Subjects: []SourceSubject{}},
-		QualityScore: 0.9, Routes: []PageRoute{{Action: RouteCreate, Title: "Different", Reason: "new", Confidence: 0.9,
-			RelatedTo: []string{}, Evidence: []CandidateEvidence{},
-			Blocks: []PlannedBlock{{Type: string(ast.BlockParagraph), Mode: BlockAppend, Text: "Evidence text",
-				Evidence: []CandidateEvidence{{ChunkID: chunkID, Quotation: "Evidence text", CharStart: 0, CharEnd: 13}}}}}},
-	}
-	raw, _ := json.Marshal(plan)
-	_, _, err := ValidateImportPlan(raw, sourceVersionID, chunks, nil, RouteModeForceCreate, "Wanted")
-	if !errors.Is(err, ErrNoPagePlan) {
-		t.Fatalf("error=%v, want ErrNoPagePlan", err)
+func TestHasForcedCreateRouteRequiresExactTitle(t *testing.T) {
+	routes := []PageRoute{{Action: RouteCreate, Title: "Different", Reason: "new", Confidence: 0.9}}
+	if hasForcedCreateRoute(routes, "Wanted") {
+		t.Fatal("expected mismatching forced create route title to be rejected")
 	}
 }
 
@@ -1347,24 +1331,20 @@ func TestValidateImportPlanAcceptsGroundedExplicitLink(t *testing.T) {
 	chunks := []evidence.SourceChunk{{
 		ID: chunkID, SourceVersionID: sourceVersionID, TextContent: text, LocatorJSON: json.RawMessage(`{}`),
 	}}
-	plan := ImportPlan{
-		SchemaVersion: 1, SourceVersionID: sourceVersionID,
-		Profile:      SourceProfile{Title: "Alpha", Summary: "", Language: "en", Useful: true, Subjects: []SourceSubject{}},
-		QualityScore: 0.9,
-		Routes: []PageRoute{
+	plan := generatedImportPlanDocument{
+		Profile: SourceProfile{Title: "Alpha", Summary: "", Language: "en", Useful: true, Subjects: []SourceSubject{}},
+		Routes: []generatedPageRoute{
 			{Action: RouteCreate, Title: "Alpha", Reason: "new subject", Confidence: 0.9,
-				RelatedTo: []string{}, Evidence: []CandidateEvidence{},
-				Blocks: []PlannedBlock{{Type: string(ast.BlockParagraph), Mode: BlockAppend,
-					Text: text, Evidence: []CandidateEvidence{{ChunkID: chunkID, Quotation: text, CharStart: 0, CharEnd: len([]rune(text))}}}}},
+				Blocks: []generatedPlannedBlock{{Type: string(ast.BlockParagraph),
+					Text: text, Evidence: []generatedPlanEvidence{{ChunkID: chunkID, Quotation: text}}}}},
 			{Action: RouteLink, Title: "Gamma", PageID: &targetPageID, Reason: "explicit relation", Confidence: 0.8,
 				RelatedTo: []string{"Alpha"},
-				Evidence:  []CandidateEvidence{{ChunkID: chunkID, Quotation: text, CharStart: 0, CharEnd: len([]rune(text))}},
-				Blocks:    []PlannedBlock{}},
+				Evidence:  []generatedPlanEvidence{{ChunkID: chunkID, Quotation: text}}},
 		},
 	}
 	raw, _ := json.Marshal(plan)
-	validated, _, err := ValidateImportPlan(raw, sourceVersionID, chunks,
-		[]PageCandidate{{PageID: targetPageID, Title: "Gamma", Blocks: []PageCandidateBlock{}}}, RouteModeAuto, "")
+	validated, _, err := DecodeGeneratedImportPlan(raw, sourceVersionID, chunks,
+		[]PageCandidate{{PageID: targetPageID, Title: "Gamma", Blocks: []PageCandidateBlock{}}}, nil, RouteModeAuto)
 	if err != nil {
 		t.Fatal(err)
 	}

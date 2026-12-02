@@ -4,9 +4,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
-
 	authdomain "github.com/anby/wiki/backend/internal/auth"
 	"github.com/anby/wiki/backend/internal/platform/httpx"
 )
@@ -72,9 +69,8 @@ func (a *AuthAPI) setMachineActorStatus(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	actorID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "路径 id 不是合法 UUID")
+	actorID, ok := pageIDFrom(w, r)
+	if !ok {
 		return
 	}
 	var request setMachineActorStatusRequest

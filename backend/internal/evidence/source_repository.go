@@ -60,25 +60,6 @@ func (r *Repository) GetExternalResourceByID(ctx context.Context, tx pgx.Tx, id 
 	return r.getExternalResource(ctx, tx, `id = $1`, id)
 }
 
-// InsertExternalResource 插入规范化外部资源，created_at/updated_at 由 DB 默认值回填。
-// normalized_url 唯一索引冲突返回 ErrExternalResourceExists（服务层转幂等返回）。
-func (r *Repository) InsertExternalResource(ctx context.Context, tx pgx.Tx, e *ExternalResource) error {
-	err := r.q(tx).QueryRow(ctx, `
-		INSERT INTO external_resource (id, original_url, normalized_url, domain, path, status)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING next_check_at, consecutive_failures, created_at, updated_at`,
-		e.ID, e.OriginalURL, e.NormalizedURL, e.Domain, e.Path, e.Status,
-	).Scan(&e.NextCheckAt, &e.ConsecutiveFailures, &e.CreatedAt, &e.UpdatedAt)
-	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation {
-			return fmt.Errorf("%w: normalized_url=%q", ErrExternalResourceExists, e.NormalizedURL)
-		}
-		return fmt.Errorf("evidence: 插入 external_resource 失败: %w", err)
-	}
-	return nil
-}
-
 // InsertExternalResourceIfAbsent 以 normalized_url 唯一键做无异常 upsert。
 // 返回 inserted=false 表示已有并发行抢先创建；ON CONFLICT 不使调用方事务失效。
 func (r *Repository) InsertExternalResourceIfAbsent(ctx context.Context, tx pgx.Tx, e *ExternalResource) (bool, error) {
@@ -96,37 +77,6 @@ func (r *Repository) InsertExternalResourceIfAbsent(ctx context.Context, tx pgx.
 		return false, fmt.Errorf("evidence: upsert external_resource 失败: %w", err)
 	}
 	return true, nil
-}
-
-// UpdateExternalResourceStatus 更新健康检查字段并返回更新后的资源。
-func (r *Repository) UpdateExternalResourceStatus(
-	ctx context.Context,
-	id uuid.UUID,
-	status string,
-	httpStatus *int32,
-	contentHash, canonicalURL *string,
-	redirectTargetID *uuid.UUID,
-) (*ExternalResource, error) {
-	resource, err := scanExternalResource(r.q(nil).QueryRow(ctx, `
-		UPDATE external_resource SET
-			status = $2,
-			http_status = $3,
-			content_hash = $4,
-			canonical_url = $5,
-			redirect_target_id = $6,
-			last_checked_at = now(),
-			last_success_at = CASE WHEN $2 IN ('ok', 'redirect') THEN now() ELSE last_success_at END,
-			updated_at = now()
-		WHERE id = $1
-		RETURNING `+externalResourceColumns,
-		id, status, httpStatus, contentHash, canonicalURL, redirectTargetID))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("%w: id=%s", ErrExternalResourceNotFound, id)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("evidence: 更新 external_resource 状态失败: %w", err)
-	}
-	return resource, nil
 }
 
 // ClaimDueExternalResources atomically leases due resources. SKIP LOCKED lets
