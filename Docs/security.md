@@ -2,70 +2,75 @@
 
 ## Production 配置
 
-生产环境启动前必须满足以下前置条件：
+production 启动前必须满足：
 
-- 公开注册默认关闭。需要受控创建账号时显式设置 `AUTH_REGISTRATION_ENABLED=true`；每个新账号会自动创建独立私人 Wiki 并成为其管理员，创建完成后应立即改回 `false`。
-- `AUTH_DEV_HEADER_ENABLED=false`。外层提供 HTTPS 时必须设置 `SESSION_COOKIE_SECURE=true`；仅明文本地或封闭测试环境允许设为 `false`。
-- `S3_ACCESS_KEY`、`S3_SECRET_KEY` 与 `MEILI_MASTER_KEY` 严禁沿用开发默认值或模板中的 `replace-with-*` 占位符，且长度至少为 12 个字符。
+- 公开注册由系统管理台 `/admin`（持久化于 `system_runtime_config`）在线控制；
+  `AUTH_REGISTRATION_ENABLED` 仅作为数据库尚未写入运行配置时的初始默认值。一键部署完成引导账号初始化后自动关闭公开注册，每个新账号创建独立私人 Wiki 并成为其管理员。
+- `AUTH_DEV_HEADER_ENABLED=false`。外层实际提供 HTTPS 时必须设置 `SESSION_COOKIE_SECURE=true`；明文本地/封闭部署才允许 `false`。
+- `S3_ACCESS_KEY`/`S3_SECRET_KEY`、`MEILI_MASTER_KEY` 与 `AI_KERNEL_INTERNAL_TOKEN` 不使用开发值或模板中的 `replace-with-*` 占位值；机密长度至少 12 字符。`AI_CONFIG_MASTER_KEY` 必须为 32 字节随机密钥的 base64（通过独立 AAD 的 AES-256-GCM 加密 AI Provider 密钥、TOTP 密钥与系统 SMTP 密码）。
 
-## 浏览器写请求
+## 浏览器写请求（CSRF 防护）
 
-遵循 [ADR-0024](adr/0024-native-cross-origin-protection.md)，后端使用 Go 标准库 `http.CrossOriginProtection`，在认证与业务逻辑之前统一拦截非安全 HTTP 方法。注册、登录、退出与授权码兑换同样纳入保护，不以请求已携带 Cookie 或已登录为启用前提。
+[ADR-0024](adr/0024-native-cross-origin-protection.md) 使用 Go 标准库
+`http.CrossOriginProtection`，在认证与业务处理前统一保护非安全方法。
+注册、登录、退出和授权码兑换同样受校验，不以已有 Cookie 或认证身份作为启用条件。
 
-- 优先校验 `Sec-Fetch-Site`，仅放行 `same-origin` 与 `none`；同站点的其他端口或子域名均视为跨源，不放行 `same-site`。
-- 缺少 Fetch Metadata 时，校验 `Origin` 的 Host 与当前请求 Host 一致；不匹配或 `Origin: null` 时返回结构化 `403`（`forbidden`）及请求 ID。
-- 放行 `GET`、`HEAD`、`OPTIONS`；同时缺失两种浏览器来源头的 CLI、Worker 与 Server Component 请求继续按既有认证、角色授权与领域校验执行。
-- 不配置来源白名单或路径豁免，也不信任客户端传入的 `X-Forwarded-Host`。生产 Nginx 保留公开 Host，Next.js 同源 rewrite 透传浏览器原始来源头。
+- 优先检查 `Sec-Fetch-Site`，只允许 `same-origin` 和 `none`；同站点的其他端口或
+  子域属于不同来源，不放行 `same-site`。
+- 缺少 Fetch Metadata 时，比较 `Origin` 的 Host 与请求 Host；不匹配或 `null`
+  Origin 返回结构化 `forbidden/403` 和请求 ID。
+- GET、HEAD、OPTIONS 允许；两种来源头均缺失的 CLI、Worker 与 Server Component
+  调用继续执行认证、角色授权和领域校验。
+- 不配置来源白名单或路径绕过，不使用客户端提供的 `X-Forwarded-Host` 放行请求。
+  生产 Nginx 保留公开 Host，Next.js 同源 rewrite 保留浏览器来源头。
 
-Session Cookie 保持 `HttpOnly`、`Secure` 与 `SameSite=Lax`（本地 HTTP 开发环境关闭 `Secure`）。浏览器访问同源 API，不启用 CORS。WebSocket 的 `GET` 握手继续执行独立的 Origin 校验与页面权限检查。来源校验不能替代认证、授权，也不能免除读取接口保持无副作用的约束。
+Session Cookie 保持 HttpOnly、Secure 与 `SameSite=Lax`；开发 HTTP 使用非 Secure
+Cookie。浏览器访问同源 API，不启用 CORS。WebSocket 的 GET 握手使用独立 Origin
+和页面权限校验。来源校验不替代认证、授权或读取方法的无副作用约束。
 
-## 本地账号
+## 本地账号、MFA 与系统管理
 
-- 用户名与邮箱规范化后在数据库分别设唯一约束；登录失败提示不区分账号不存在、密码错误或账号停用，防止账号枚举。
-- 密码长度限定 12–128 字符，使用 Argon2id（64 MiB 内存、3 次迭代、并行度 2、16 字节随机 salt、32 字节密钥）生成带参数的哈希字符串落库，绝不在日志中输出密码或哈希。
-- 账号注册、Actor 初始化、初始角色授予与首个 Session 创建在单个事务内原子完成；借助数据库 advisory lock 确保并发注册时仅首个账号获得管理员角色。
-- Session 令牌由 32 字节 CSPRNG 生成，客户端仅持有 `HttpOnly` Cookie，数据库仅存其 SHA-256 摘要；退出登录时立即写入 `revoked_at`。
-- 邮箱验证、密码找回、MFA 与登录设备管理尚未落地，详见 [待解决问题](OutstandingIssues.md)。
+详见 [ADR-0025](adr/0025-account-security-and-system-administration.md) 与
+[账号安全与系统管理](AccountSecurity.md)：
+
+- 用户名和邮箱规范化后分别做数据库唯一约束；登录与密码恢复响应均不区分账号是否存在、密码错误或账号停用，防止账号枚举。
+- 密码要求 12–128 个字符，使用 Argon2id（64 MiB、3 次迭代、并行度 2、16-byte 随机 salt、32-byte key）保存带参数哈希字符串，不记录明文密码或哈希。
+- 注册、Actor 创建、初始角色和首个 session 在同一事务中完成；数据库 advisory lock 保证并发注册安全性。
+- 浏览器 Session 与 CLI Bearer Token 均使用高熵随机令牌，数据库仅保存 SHA-256；退出或吊销立即写入 `revoked_at`。
+- **TOTP MFA 与恢复码**：采用 RFC 6238（SHA-1、6 位、30 秒时间步，容许前后 1 步），持久记录最后消费时间步以拒绝重放；启用 MFA 的账号密码登录仅签发 5 分钟、最多 5 次尝试的 MFA challenge。绑定时生成 10 个一次性恢复码（各 80 位随机熵，仅存哈希，单次事务消费，重新生成使旧码失效）。
+- **邮箱验证与密码恢复**：验证链接（30 分钟有效）与恢复令牌（15 分钟有效）为 256 位随机值，数据库仅保存 SHA-256，通过 URL fragment 传递并仅在 `POST` 确认时消费；每账号每类邮件限每分钟 1 次、每日 20 次。密码恢复仅限已验证邮箱，且保留已有 MFA 第二凭证要求。
+- **重认证、安全冷却与凭证吊销**：个人中心安全写入与 `/admin` 系统配置修改仅接受真人浏览器会话（拒绝 CLI Token 或开发头），并强制重新验证当前密码及已启用的 MFA；连续 5 次验证失败锁定安全操作 10 分钟。修改/重置密码、确认邮箱变更、启停 MFA 或撤销全部会话时，原子吊销旧浏览器会话及本人与所属机器 Actor 的 CLI Token 和待兑换授权码。
+- **独立系统管理员（`local_account.system_admin`）**：独立于 Wiki 管理员，管理全站注册开关、强制 TLS/STARTTLS 的 SMTP 配置与安全审计（初始 `admin` 权限不可撤销）；系统管理员不能绕过用户 MFA、代改密码或读取他人私人 Wiki。
 
 ## URL 与渲染
 
-- 编辑器外链、导入 URL 与 AST `external_link` 统一复用 `apps/web/lib/http-url.ts`，仅放行绝对 `http:`/`https:` 地址。
-- AST 与 Citation 渲染层再次调用 `safeHttpUrl`，遇到异常或危险协议时降级为不可点击纯文本。
-- 严禁将未校验 URL 直接写入 `href`。仅专用组件 `ServerRenderedDocument` 可挂载后端基于已校验 AST 逐值转义生成的 `rendered_html` 投影；严禁把用户原始 HTML、Prompt、Source 全文或任意 API 字符串传入 `dangerouslySetInnerHTML`。
+- 编辑器外链、导入 URL、AST `external_link` 共用 `apps/web/lib/http-url.ts`，只接受绝对 `http:`/`https:`。
+- AST 和 Citation 渲染再次调用 `safeHttpUrl`；异常或危险协议降级为不可点击文本。
+- 禁止直接把未校验 URL 写入 `href`。只有专用 `ServerRenderedDocument` 可挂载
+  后端从已校验 AST 生成并逐值转义的 `rendered_html` 投影；不得把用户原始 HTML、
+  Prompt、Source 全文或任意 API 字符串交给 `dangerouslySetInnerHTML`。
 
-## 应用边界控制
+## 应用边界控制与客户端 IP 识别
 
-- 普通 API 请求体上限为 2 MiB；`/api/v1/import-jobs/uploads` 的 envelope 上限为 301 MiB，业务文件上限为 300 MiB，并同步受独立 Redis 限流桶、MIME/magic 校验、恶意签名扫描与内容哈希复核约束。
-- `auth`、`upload`、`general` 三类流量由 Go + Redis 分别限流，超限返回 `429`；Redis 不可达时放行并记告警日志。
-- Go API 自动清空 `X-Authenticated-User`、`X-Auth-Request-User`、`X-Remote-User`；除显式开启本地开发模式外，一并清空 `X-Actor-ID`。
-- Web 与 API 分别输出 CSP、`nosniff`、`frame` 与 `referrer` 安全响应头；Web 额外设置 Permissions Policy，仅在 `localhost` 环境下为 Next.js HMR 保留 `unsafe-eval`。COOP/CORP 已依 ADR-0020 移除。
-- Compose 本身不终结 TLS，因此应用层不发送 HSTS；当外层代理负责 HSTS 时，必须同步启用 `SESSION_COOKIE_SECURE=true`。
+- 普通 API 请求体上限 2 MiB；`/api/v1/import-jobs/uploads` envelope 上限 301 MiB，
+  业务文件上限为 300 MiB。上传受独立 Redis 速率桶、MIME/magic、恶意签名和内容哈希复核约束。
+- auth、upload、general API 由 Go + Redis 固定窗口分别限流，超限返回 429 与 `Retry-After`；Redis 不可达时放行并记录告警。
+- **右侧可信代理链（`TRUSTED_PROXY_IPS`）**：限流与请求源客户端 IP 默认取直连对端地址；仅当直连对端精确匹配 `TRUSTED_PROXY_IPS`（不支持 CIDR 网段）时，按从右往左顺序扫描 `X-Forwarded-For` 并取首个非可信代理地址，畸形转发链回退直连对端，统一归一化 IPv6/IPv4 映射表示。
+- Go API 清空 `X-Authenticated-User`、`X-Auth-Request-User`、`X-Remote-User`；除显式本地开发模式外也清空 `X-Actor-ID`。
+- Web 与 API 分别设置 CSP、nosniff、frame 和 referrer 头；Web 另设置 Permissions Policy，localhost CSP 仅为 Next HMR 保留 `unsafe-eval`。COOP/CORP 按 ADR-0020 不启用。
+- Compose 不终结 TLS，因此应用不发送 HSTS；由外层 TLS 边界负责 HSTS 时，必须同步启用 `SESSION_COOKIE_SECURE=true`。
 
-## 扫描与已知阻塞
+## 依赖与密钥扫描门禁
 
-`make security` 串联以下检查项：
+`make security` 执行：
 
 - `go mod verify`
 - `govulncheck v1.1.4`
 - `npm audit --omit=dev --audit-level=high`
 - `gitleaks v8.28.0`
 
-2026-07-23 扫描检出并修复了 Go 侧三个漏洞：`GO-2026-5970`（`x/text`）、`GO-2026-4945`（`go-jose`）与 `GO-2026-4394`（`go.opentelemetry.io/otel/sdk`）。
+当前依赖安全基线：
 
-2026-07-31 门禁检出并修复了 gRPC `GO-2026-6061` 与 OpenTelemetry `GO-2026-5158` 的可达调用链：
-
-- gRPC 升级至 `v1.82.1`，OpenTelemetry Go v1 套件统一升级至 `v1.44.0`；
-- `x/crypto`、`x/net`、`x/sys` 与 `genproto` 沿兼容依赖链同步更新；
-- `govulncheck@latest` 与 CI 锁定的 `govulncheck v1.1.4` 均确认 0 个可达漏洞。
-
-Web 安全依赖同步治理情况：
-
-- Next.js 与 `eslint-config-next` 升级至 `16.4.3`，并通过受控 npm override 固定 PostCSS `8.5.25`、Sharp `0.35.5` 与 `source-map-js` `1.2.2`；
-- Zod 升级至 `4.6.7`，修复超大受约束集合校验引发的内存耗尽漏洞；
-- `shadcn` 移入 `devDependencies`；MCP/Hono、`shell-quote` 与 `brace-expansion` 均锁定至已修复版本；
-- 针对 `brace-expansion` v5 变更 CommonJS 导出形态的问题，安装期幂等补丁脚本仅精准适配 ESLint 9 依赖的 `minimatch@3` 导入语句；遇到未知源码时主动报错并要求人工复核；
-- npm 生产依赖通过 `npm audit --omit=dev --audit-level=high` 持续审计；`npm ci`、typecheck、Lint、OpenAPI 生成与 production build 均按 CI 流程分别验收。
-
-当前 Go 构建基线为 `1.26.10`，核心安全依赖版本为 OpenTelemetry Go `1.45.0`、gRPC `1.83.1`、`golang.org/x/net` `0.62.0`、`golang.org/x/text` `0.43.0`。后续每次依赖变更均须以 `govulncheck` 的真实可达调用链扫描结果为准，不能仅凭版本号文字判定安全状态。
-
-`.gitleaks.toml` 仅精确豁免 Next.js 的 `.next` 生成目录以及部署模板中的两个完整字面占位符，不豁免整个 `.env.example`，其余规则与源码均接受全量扫描。
+- Go 构建基线为 `1.26.10`（含 `golang.org/x/net v0.62.0`、`golang.org/x/text v0.43.0`、gRPC `v1.83.1`、OpenTelemetry Go `v1.45.0`），以 `govulncheck` 实际可达调用链零漏洞作为阻断门禁。
+- Web 基于 Next.js `16.4.3` 与 Zod `4.6.7`，在 `apps/web/package.json` 的 `overrides` 中固定已修复的 `postcss`、`sharp`、`source-map-js`、`nanoid`、`shell-quote`、`@hono/node-server`、`@modelcontextprotocol/sdk` 与 `brace-expansion`（含针对 `minimatch@^3` 的 `1.1.12` 作用域覆盖），`npm audit --omit=dev --audit-level=high` 零高危/严重漏洞。
+- `.gitleaks.toml` 仅精确豁免 Next `.next` 本地生成目录与部署模板中的完整字面占位值，源码与其余模板项全量扫描。

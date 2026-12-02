@@ -1,93 +1,71 @@
-# AGENTS.md — Anby Wiki 仓库级 Agent 开发约定
+# AGENTS.md — Anby Wiki 仓库级开发约定
 
-> 适用于全仓库。`apps/web/AGENTS.md`、`backend/` 下更深层的约定优先于本文件。
-> 设计依据：[Docs/WikiDesignOnePage.md](Docs/WikiDesignOnePage.md)、[Docs/WikiImplementationPlan.md](Docs/WikiImplementationPlan.md)。
-> 当前实现与发布阻塞分别见 [Docs/CurrentImplementationStatus.md](Docs/CurrentImplementationStatus.md)、
-> [Docs/OutstandingIssues.md](Docs/OutstandingIssues.md)。
+> 适用于全仓库；前端工作优先遵循 [`apps/web/AGENTS.md`](apps/web/AGENTS.md)。
+> 架构与设计：[Docs/WikiDesignOnePage.md](Docs/WikiDesignOnePage.md)、[Docs/adr/README.md](Docs/adr/README.md)。
+> 当前能力与遗留事项：[Docs/CurrentImplementationStatus.md](Docs/CurrentImplementationStatus.md)、[Docs/OutstandingIssues.md](Docs/OutstandingIssues.md)。
 
 ## 1. 项目速览
 
-人工与 AI 共同维护的现代百科平台：模块化单体 Go API + 独立 Worker + Next.js Web。
-权威数据（Page/Revision/Entity/Claim/Source/Citation/Proposal）只能经领域服务写入；
-投影（链接、渲染、搜索）由 Outbox 驱动的 Worker 生成，可丢弃可重建。
+人工与 AI 协同维护的现代百科平台：模块化单体 Go API + 异步 Worker + Python AI Kernel + Next.js Web + `anby-wiki` CLI。
+权威数据（Page/Revision/Entity/Claim/Source/Citation/Proposal/Account）只能经领域 `service` 在事务内写入；
+投影（链接、渲染、引用、搜索）由 PostgreSQL Outbox 驱动的 Worker 构建，可丢弃、可重建。
 
 ## 2. 目录与模块边界
 
-| 路径 | 内容 | 关键约束 |
+| 路径 | 内容 | 关键约束与触发指引 |
 |---|---|---|
-| `apps/web/` | Next.js + TS 前端 | 见 `apps/web/AGENTS.md` |
-| `backend/cmd/api` | HTTP API 入口 | 只装配，无业务逻辑 |
-| `backend/cmd/worker` | 异步 Worker 入口 | Outbox/Projection/导入 |
-| `backend/cmd/migrate` | 迁移 CLI | 显式执行，启动不自动迁移 |
-| `backend/internal/<domain>` | 领域模块 | service 是唯一权威写入入口 |
-| `backend/internal/platform` | 配置/日志/DB/ID/httpx（错误模型写出） | 不依赖任何领域模块 |
-| `backend/migrations` | 预发布初始化 Schema | 只维护 `000001_initial_schema.up/down.sql` |
+| `apps/web/` | Next.js 16 + TS 前端 | 前端改动前必读 `apps/web/AGENTS.md` |
+| `backend/cmd/api` | HTTP API 入口 | 仅路由与装配，无领域业务逻辑 |
+| `backend/cmd/worker` | 异步 Worker 入口 | Outbox 消费、投影重建、导入与翻译编排 |
+| `backend/cmd/anby-wiki` | 双模式 CLI | 共享契约校验，覆盖 OpenAPI 与协作 WebSocket |
+| `backend/cmd/migrate` | 迁移 CLI | 显式执行，进程启动不自动迁移 |
+| `backend/internal/<domain>` | 领域模块 | `service` 是唯一权威写入入口 |
+| `backend/internal/platform` | 配置/日志/DB/ID/httpx | 基础层，不反向依赖任何领域模块 |
+| `backend/migrations` | 数据库迁移 | `000001` 冻结基线 + `{seq}_{name}.up/down.sql` 连续增量迁移，见 `backend/migrations/README.md` |
+| `services/ai-kernel` | FastAPI + Semantic Kernel | 内网模型与 Schema 校验边界，无数据库/存储访问 |
+| `contracts/` | 契约 Go 模块（`contracts/embed.go`） | `github.com/anby/wiki/contracts` 直接编译期嵌入 `schemas/` 与 `openapi/` |
 | `contracts/openapi` | OpenAPI 3.1 权威契约 | 改动流程见 §4 |
-| `contracts/generated/typescript` | 生成的 TS 客户端 | **禁止手改** |
-| `infra/deploy` | 生产 Compose 清单与部署模板 | 开发环境不用 Docker，见 `Deploy.md` |
-| `Docs/adr` | 架构决策记录 | 编号只增不复用 |
-| `Docs/CurrentImplementationStatus.md` | 当前阶段能力汇总 | 实现范围变化时同步更新 |
-| `Docs/OutstandingIssues.md` | 发布阻塞与遗留问题 | 关闭条件满足后更新 |
+| `contracts/generated/typescript` | 生成的 TS 客户端 | `make gen-client` 产物，禁止手改 |
+| `infra/deploy` | 生产 Compose 与 Nginx 模板 | 本地开发免 Docker，部署与运维见 `Deploy.md` |
+| `Docs/adr` | 架构决策记录 | 编号只增不复用，跨模块/公共契约决策先写 ADR |
+| `Docs/CurrentImplementationStatus.md` | 当前态能力汇总 | 系统能力或运行边界变化时同步更新 |
+| `Docs/OutstandingIssues.md` | 待解决问题清单 | 新阻塞登记与关闭条件满足时更新 |
 
 ## 3. 常用命令
 
 ```bash
-make help           # 查看按职责分组的公共命令
-make bootstrap      # 安装依赖
-# 开发环境不使用 Docker：PostgreSQL/Redis/MinIO 自备，连接串写进 .env
-# （模板见 .env.example）。
-make migrate-up     # 执行迁移
-make dev            # 读取 .env 并启动 API + Worker + Web（= sh scripts/dev.sh）
-make check          # 提交前质量门禁
-make gen-client     # 重新生成 TS 客户端（需 Java，Makefile 已处理 Homebrew keg 路径）
+make help           # 查看分组公共命令
+make bootstrap      # 安装 Go、Web 与 AI Kernel（Python 3.12）依赖
+# 本地开发免 Docker：自备 PostgreSQL/Redis/MinIO 与 Poppler，连接串写入 .env（模板见 .env.example）
+make migrate-up     # 显式执行全部向上迁移
+make dev            # 读取 .env 并启动 API + Worker + Web
+make check          # 提交前门禁
+make gen-client     # 从 OpenAPI 重新生成 TS 客户端（需 JDK）
 make ci             # 本地等价 CI
 ```
 
-仓库维护 Go 与 AI Kernel 自动化测试。`make check` 执行 gofmt、go vet、TypeScript、
-ESLint、Go/Web 构建、契约副本、迁移文件和部署静态检查；`make ci` 额外执行测试、
-生成物漂移与安全扫描。
+`make check` 执行 `gofmt`、`go vet`、Web 单元测试、TypeScript 类型检查、ESLint、Go/Web 构建、`make migration-check` 与部署静态检查；
+`make ci` 在此基础上执行 Go、AI Kernel 与 Web 全量测试、生成客户端漂移检查（`make gen-check`）及安全扫描（详见 [Docs/ci.md](Docs/ci.md)）。
 
 ## 4. 不可违反的规则
 
-1. **权威写入只经领域服务**：API handler、Worker、Agent 不得直接拼 SQL 改权威状态。
-2. **Revision/ContentSnapshot 发布后不可变**；Projection 可丢弃、可重建。
-3. **前端 API 调用必须经生成客户端**（`apps/web/lib/api.ts` 工厂函数）；SWR 是服务端数据唯一客户端缓存，Zustand 只存本地交互状态。
-4. **契约变更流程**：改 `contracts/openapi` → `make gen-client` → 提交生成物 diff → CI 漂移检查。不得反向手改生成物。
-5. **日志禁记**：来源全文、Prompt、密钥、Token、个人敏感信息。
-6. Toast=Sonner、图标=Lucide、字体=Geist、命令面板=cmdk、校验=Zod，不引入第二套。
+1. **权威写入只经领域服务**：所有权威状态变更统一调用 `backend/internal/<domain>` 的 `Service` 方法；API handler、Worker、CLI、投影 Builder 不直接拼写修改权威表的 SQL。
+2. **版本与证据不可变**：`Revision`、`ContentSnapshot`、`SourceVersion`、`SourceChunk` 与 `Citation` 发布落库后不可修改，修订与回滚一律追加新记录；Projection 保持可丢弃、可按页或全量重建。
+3. **契约单向生成**：修改 `contracts/openapi/openapi.yaml` → 运行 `make gen-client` → 提交 `contracts/generated/typescript` diff → 通过 `make gen-check`；禁止反向手改生成物。
+4. **公共契约隔离**：非契约任务基于已合入的 `contracts/` 开发业务、Adapter、UI 或测试，不顺手修改公共 Schema 与 OpenAPI。
+5. **日志脱敏**：日志、指标与错误诊断只记录稳定状态码与结构化元数据，禁止输出原始来源全文、Prompt、密钥、Token 或个人敏感信息。
 
-## 5. 高冲突资源所有权（实施方案 §8.2）
+## 5. 分支与提交
 
-以下资源同一时间只分配给一个 Task/Agent，开工前确认无并行持有者：
+- 分支聚焦单一变更，命名采用 `<area>-<slug>`。
+- 提交信息采用 `<area>: <what>`，正文写明验收命令与影响范围。
+- 每个提交须独立通过 `make ci` 中与其相关的门禁。
 
-- 数据库主 Schema（预发布阶段直接修改唯一 `000001_initial_schema.up/down.sql`）；
-- Typed Block AST 根 Schema 与 Schema version（`contracts/schemas`）；
-- ProposalOperation Union 与事件 Envelope；
-- 发布事务、Proposal Apply 事务；
-- 仓库根配置、CI、`backend/go.mod`、`apps/web/package-lock.json`。
+## 6. Definition of Done
 
-其他 Agent 基于已合入契约开发 Adapter/UI/Builder/Fixture，不顺手修改公共契约。
-
-## 6. 分支与提交
-
-- 分支应聚焦单一变更；命名使用简洁的 `<area>-<slug>`。
-- 提交信息使用 `<area>: <what>`，正文写验收命令与风险。
-- 每个提交必须能独立通过 `make ci` 中与其相关的检查。
-- 未完成里程碑冻结的 Schema/API/事件不得被下游 Task 当作稳定接口。
-
-## 7. Definition of Done（实施方案 §4.3 摘要）
-
-- 类型检查、Lint、相关构建与静态检查通过；
-- 新 API/事件/Operation 有版本化 Schema，并通过契约副本漂移检查；
-- Schema 变更同步维护初始化 up/down，并验证空库 up、完整 down、再次 up；
-- 权威写入继续只经领域服务，异步路径继续实现幂等与重试；
-- 实现范围变化时更新 `Docs/CurrentImplementationStatus.md`；
+- `make check` 及相关领域单元/集成测试通过；
+- 新增或变更 API/事件/Operation 具备版本化定义（`contracts/`），并通过 OpenAPI 校验与 `make gen-check`；
+- 数据库变更提供连续编号的 `{seq}_{name}.up.sql` 与 `.down.sql`（保持已冻结的 `000001` 基线不变），通过 `make migration-check` 与隔离空库全量 `up → down → up` 验证，并同步 `infra/deploy/.env.example` 中的 `MIGRATION_EXPECTED_VERSION`；
+- 权威写入只经领域服务，异步 Outbox/Worker 路径保持幂等与可重试；
+- 实现范围或运行边界变化时同步更新 `Docs/CurrentImplementationStatus.md`；
 - 不留无负责人 TODO。
-
-## 8. 交接清单（每个 Task 结束时）
-
-1. 变更文件清单与一句话说明；
-2. 执行的构建、Lint、类型、契约或部署静态检查与结果；
-3. 当前状态/ADR/运维文档的同步更新；
-4. 释放的高冲突资源声明；
-5. 遗留问题与建议的后续 Task ID。
