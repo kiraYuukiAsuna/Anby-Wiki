@@ -10,6 +10,7 @@ import (
 
 	"github.com/anby/wiki/backend/internal/ast"
 	"github.com/anby/wiki/backend/internal/component"
+	"github.com/anby/wiki/backend/internal/evidence"
 	"github.com/anby/wiki/backend/internal/governance"
 	"github.com/anby/wiki/backend/internal/knowledge"
 )
@@ -45,8 +46,10 @@ func (c *ProposalComposer) buildPageOperations(
 	pageReferences, entityReferences := c.enrichComposeReferences(
 		ctx, params, &plan, createPageIDs, entityReferencesForCompose(params),
 	)
+	chunks := c.loadComposeChunks(ctx, params)
+	routeImages := assignRouteSourceImages(&plan, chunks)
 	operations := make([]governance.OperationV1, 0)
-	for _, route := range plan.Routes {
+	for routeIndex, route := range plan.Routes {
 		switch route.Action {
 		case RouteCreate:
 			pageID, ok := createPageIDs[normalizedPlanText(route.Title)]
@@ -57,6 +60,7 @@ func (c *ProposalComposer) buildPageOperations(
 				ctx, params, namespaceID, pageID, route,
 				relatedPageTargets(&plan, route.Title, createPageIDs),
 				pageReferences, entityReferences,
+				routeImages[routeIndex], chunks,
 			)
 			if err != nil {
 				return nil, err
@@ -68,6 +72,7 @@ func (c *ProposalComposer) buildPageOperations(
 				ctx, params, route,
 				relatedPageTargets(&plan, route.Title, createPageIDs),
 				pageReferences, entityReferences,
+				routeImages[routeIndex], chunks,
 			)
 			if err != nil {
 				return nil, err
@@ -121,6 +126,8 @@ func (c *ProposalComposer) buildCreatePageOperations(
 	linkTargets []relatedPageTarget,
 	pageReferences []pageReferenceTarget,
 	entityReferences []entityReferenceTarget,
+	images []sourceImageItem,
+	chunks []evidence.SourceChunk,
 ) ([]governance.OperationV1, error) {
 	linkTargets = filterRelatedPageTargets(pageID, linkTargets, nil)
 	document := ast.NewDocument()
@@ -143,7 +150,27 @@ func (c *ProposalComposer) buildCreatePageOperations(
 		document.Children = append(document.Children, infobox)
 	}
 	compileCtx := newInlineCompileContext(pageID, pageReferences, entityReferences, nil, nil)
-	for _, planned := range route.Blocks {
+	imagesBySlot := mapRouteImagesByAfterBlock(route, images, chunks)
+	appendSlotImages := func(slot int) error {
+		for _, imgItem := range imagesBySlot[slot] {
+			imgBlock, err := c.newSourceImageBlock(imgItem, route.Title, params.Plan.Profile.Language)
+			if err != nil {
+				return err
+			}
+			document.Children = append(document.Children, imgBlock)
+			chunkID := imgItem.ChunkID
+			if chunkID != uuid.Nil {
+				evidenceItems = appendOperationEvidence(evidenceItems, []governance.OperationEvidence{{
+					SourceChunkID: &chunkID,
+				}})
+			}
+		}
+		return nil
+	}
+	if err := appendSlotImages(-1); err != nil {
+		return nil, err
+	}
+	for blockIndex, planned := range route.Blocks {
 		citationIDs, blockEvidence, err := c.createCitations(
 			ctx, params, plannedBlockEvidence(planned),
 		)
@@ -156,6 +183,9 @@ func (c *ProposalComposer) buildCreatePageOperations(
 		}
 		document.Children = append(document.Children, block)
 		evidenceItems = appendOperationEvidence(evidenceItems, blockEvidence)
+		if err := appendSlotImages(blockIndex); err != nil {
+			return nil, err
+		}
 	}
 	linkTargets = filterRelatedPageTargets(pageID, linkTargets, compileCtx.usedPages)
 	linkEvidence := operationEvidenceFromCandidates(relatedPageEvidence(linkTargets))
@@ -223,6 +253,8 @@ func (c *ProposalComposer) buildUpdatePageOperations(
 	linkTargets []relatedPageTarget,
 	pageReferences []pageReferenceTarget,
 	entityReferences []entityReferenceTarget,
+	images []sourceImageItem,
+	chunks []evidence.SourceChunk,
 ) ([]governance.OperationV1, error) {
 	if route.PageID == nil || *route.PageID == uuid.Nil {
 		return nil, ErrInvalidJob
@@ -267,7 +299,41 @@ func (c *ProposalComposer) buildUpdatePageOperations(
 	compileCtx := newInlineCompileContext(
 		*route.PageID, pageReferences, entityReferences, existingReferences, existingEntities,
 	)
-	for _, planned := range route.Blocks {
+	existingImages := existingImageAssetRevisions(document)
+	newImages := make([]sourceImageItem, 0, len(images))
+	for _, imgItem := range images {
+		if !existingImages[imgItem.AssetRevisionID] {
+			newImages = append(newImages, imgItem)
+		}
+	}
+	imagesBySlot := mapRouteImagesByAfterBlock(route, newImages, chunks)
+	emitSlotImages := func(slot int) error {
+		for _, imgItem := range imagesBySlot[slot] {
+			imgBlock, err := c.newSourceImageBlock(imgItem, route.Title, params.Plan.Profile.Language)
+			if err != nil {
+				return err
+			}
+			var imgEvidence []governance.OperationEvidence
+			if imgItem.ChunkID != uuid.Nil {
+				chunkID := imgItem.ChunkID
+				imgEvidence = []governance.OperationEvidence{{SourceChunkID: &chunkID}}
+			}
+			op, err := insertBlockOperation(
+				params.WikiID, *route.PageID, base, appendIndex, imgBlock,
+				imgEvidence, "import plan embeds grounded source figure",
+			)
+			if err != nil {
+				return err
+			}
+			operations = append(operations, op)
+			appendIndex++
+		}
+		return nil
+	}
+	if err := emitSlotImages(-1); err != nil {
+		return nil, err
+	}
+	for blockIndex, planned := range route.Blocks {
 		citationIDs, blockEvidence, err := c.createCitations(
 			ctx, params, plannedBlockEvidence(planned),
 		)
@@ -331,6 +397,9 @@ func (c *ProposalComposer) buildUpdatePageOperations(
 			appendIndex++
 		}
 		operations = append(operations, operation)
+		if err := emitSlotImages(blockIndex); err != nil {
+			return nil, err
+		}
 	}
 	linkTargets = filterRelatedPageTargets(*route.PageID, linkTargets, compileCtx.usedPages)
 	linkEvidence := operationEvidenceFromCandidates(relatedPageEvidence(linkTargets))

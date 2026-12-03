@@ -131,10 +131,15 @@ Worker 使用 Poppler 从标准输入读取 PDF：`pdftotext` 保留每页原生
 完整解析 manifest 另存对象存储，SourceVersion 固化 Adapter/MIME/Provider/Prompt/模型与警告。
 PNG/JPEG 共用上述 LLM 流程，限制 4000 万像素；区域始终绑定原始图像尺寸，
 不会因布局图或裁图缩小而改变 Citation 定位。PDF 渲染依赖 Poppler，视觉识别统一经 AI Kernel 调用多模态模型。
-PDF Adapter v3、图片 Adapter v2 在布局前移除全图外缘空白，并按 PDF 每页 `/Rotate`
+PDF Adapter v5、图片 Adapter v3 在布局前移除全图外缘空白，并按 PDF 每页 `/Rotate`
 还原识别方向；这里只做图像边界采样，不执行语义布局或独立 OCR。布局后合并同列、同章节的
 相邻正文，裁图留出水平 64/1000、垂直 32/1000 的边缘安全区；持久区域使用实际像素裁图并映射回原始旋转图，
-避免中文、标点和脚注被裁断。原始资产和已发布 SourceVersion 不修改。
+避免中文、标点和脚注被裁断。来源固化前，流水线将 PDF 与多图来源中的 `figure`/`chart` 裁图、单主体图片
+来源的无损原图，以及 HTML（`<figure>`/`<img>`）和 Markdown（`![alt](src "caption")`）中的 `data:image/*`
+与受 SSRF/尺寸/签名校验保护的 `http(s)` 图片（单次最多 12 张、单张不超过 16 MiB、宽高至少 32px）通过
+Evidence 服务存储为不可变 `AssetRevision`，并在对应 `SourceChunk.content_json` 写入 `asset_revision_id`、
+`alt_text` 与 `caption`；单张外链图片抓取或校验失败记录 `embedded_image_skipped` 警告，不中断正文导入。
+原始资产和已发布 SourceVersion 不修改。
 本实现不使用 embedding 或独立 OCR/布局/表格模型。设计决策与调用边界见
 [`Docs/adr/0023-llm-layout-and-region-parsing.md`](../../../Docs/adr/0023-llm-layout-and-region-parsing.md)。
 
@@ -157,7 +162,7 @@ subject/value 类型和方向；覆盖作品/规范属性（`issued_by`、`docum
 关系且分类短语直接连接候选主体和值标签的候选；同一主体的单值属性若在一个模型批次中
 出现多个值，分类器按“支持现有事实优先，其次置信度、证据覆盖、稳定 ID”只保留一个，
 Composer/Apply 前置校验与 Knowledge 写入约束继续防御不可能应用的 Proposal。
-事实候选允许为空：来源随后仍会进入 `source-import-plan-v13`，由不受固定 Entity/Claim
+事实候选允许为空：来源随后仍会进入 `source-import-plan-v15`，由不受固定 Entity/Claim
 词表限制的页面规划判断百科价值。模型提供的
 引文必须逐字存在；服务端会重新推导 rune 范围以纠正模型常见的 Unicode/字节计数偏差。
 引文重复出现时选择离模型提示位置最近的精确匹配，最近距离并列才拒绝；模糊匹配、翻译
@@ -193,7 +198,7 @@ Entity、创建新 Entity 或忽略；无法唯一匹配时不静默新建重复
 Claim 去重遍历同一主体/属性的完整现有集合，只有值和有效期都相同才视为重复；
 多值属性不会因第一条现有值不同而被误判为冲突。
 
-`source-import-plan-v13` 在事实抽取之后执行来源理解与页面路由。它先按标题、来源名、
+`source-import-plan-v15` 在事实抽取之后执行来源理解与页面路由。它先按标题、来源名、
 Entity/alias 召回已有 Page 及可替换 Block，再允许一份来源同时生成多个 `create`、
 `update`、`link` 与 `ignore` 路由。`link` 可指向已有候选页或同批新建路由页，`link.related_to` 显式选择同批
 create/update 页面并携带原文证据；多路由导入还会为同源共现页面确定性补齐双向互链。每个新写或改写
@@ -243,7 +248,8 @@ Grounding 只评价正文块；标题不会抬高平均分，任一正文块低�
 Composer 把页面路由与 Entity/Claim 决策合成为一个以 Wiki 为目标的复合 Proposal。编译正文时，
 服务端先将行内 `` `code` ``、`**加粗**` 与 `$公式$` 解析为原生 AST 行内节点（排除货币金额误判），
 再联合同批路由页、已匹配实体的主绑定条目（`ResolveEntityArticles`）与同 Wiki 精确标题/页面别名（`ResolveTitle`），
-按每页首次提及优先编织已解析的 `page_reference` 蓝链与 `entity_reference`（正文中提及但无新增写入需求的已有活跃实体同样支持只读引用）；
+按每页首次提及优先编织已解析的 `page_reference` 蓝链与 `entity_reference`（正文中提及但无新增写入需求的已有活跃实体同样支持只读引用），
+并把携带 `asset_revision_id` 的来源图片按证据引用块、章节标题或导言段落位置编织为原生 `image` AST 块（更新页自动跳过当前文档已引用的同一 `AssetRevision`）；
 标题证据继续保留在 Operation 上但不渲染多余的行内 Citation。创建页预分配 Page ID，同批页面之间既可在正文中直接互链，
 未在正文中内链的同源关联页则确定性补入文末标准 H2 `参见`/`See also` 列表。更新页带规划时的 Revision 与每个 replace Block hash 基线，审核时
 可按页面查看全部 Operation。Compose 前会再次对照 Current Revision/Block，规划后的

@@ -171,6 +171,10 @@ func analyzeVisionPage(
 		element.StructuredData = recognized.StructuredData
 		element.Confidence = recognized.Confidence
 		element.SourceRegion = originalVisionCrop(crop, rendered.Width, rendered.Height, rendered.Rotation)
+		if element.Kind == evidence.SourceChunkTypeFigure || element.Kind == evidence.SourceChunkTypeChart {
+			element.ImageData = data
+			element.ImageMIMEType = "image/jpeg"
+		}
 		analysis.Elements = append(analysis.Elements, element)
 		analysis.PromptVersion = generated.PromptVersion
 		analysis.QualityScore = min(analysis.QualityScore, recognized.Confidence)
@@ -343,7 +347,7 @@ type visionImageAdapter struct {
 }
 
 func (*visionImageAdapter) Name() string    { return "anby-vision-image" }
-func (*visionImageAdapter) Version() string { return "2" }
+func (*visionImageAdapter) Version() string { return "3" }
 func (*visionImageAdapter) Supports(mimeType string) bool {
 	return mimeType == "image/png" || mimeType == "image/jpeg"
 }

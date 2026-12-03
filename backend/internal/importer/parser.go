@@ -2,8 +2,11 @@ package importer
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -163,6 +166,16 @@ func collectHTMLBlocks(node *html.Node, sectionPath *[]string, blocks *[]TextBlo
 				})
 			}
 			return
+		case "figure":
+			if imgBlock, ok := htmlFigureBlock(node, *sectionPath); ok {
+				*blocks = append(*blocks, imgBlock)
+				return
+			}
+		case "img":
+			if imgBlock, ok := htmlImageNodeBlock(node, "", *sectionPath, false); ok {
+				*blocks = append(*blocks, imgBlock)
+			}
+			return
 		case "p":
 			if value := htmlNodeText(node); value != "" {
 				if checkbox := htmlCheckbox(node); checkbox != nil {
@@ -180,6 +193,9 @@ func collectHTMLBlocks(node *html.Node, sectionPath *[]string, blocks *[]TextBlo
 						SectionPath: append([]string(nil), (*sectionPath)...),
 					})
 				}
+				collectHTMLDescendantImages(node, *sectionPath, blocks, false)
+			} else {
+				collectHTMLDescendantImages(node, *sectionPath, blocks, true)
 			}
 			return
 		case "dt", "dd", "figcaption":
@@ -450,4 +466,108 @@ func htmlHasAttribute(node *html.Node, name string) bool {
 		}
 	}
 	return false
+}
+
+func htmlFigureBlock(node *html.Node, sectionPath []string) (TextBlock, bool) {
+	img := firstHTMLDescendant(node, "img")
+	if img == nil {
+		return TextBlock{}, false
+	}
+	caption := htmlNodeText(firstHTMLDescendant(node, "figcaption"))
+	return htmlImageNodeBlock(img, caption, sectionPath, true)
+}
+
+func collectHTMLDescendantImages(node *html.Node, sectionPath []string, blocks *[]TextBlock, standalone bool) {
+	var visit func(*html.Node)
+	visit = func(current *html.Node) {
+		if current.Type == html.ElementNode {
+			if ignoredHTMLElement(current) {
+				return
+			}
+			if current.Data == "img" {
+				if imgBlock, ok := htmlImageNodeBlock(current, "", sectionPath, standalone); ok {
+					*blocks = append(*blocks, imgBlock)
+				}
+				return
+			}
+		}
+		for child := current.FirstChild; child != nil; child = child.NextSibling {
+			visit(child)
+		}
+	}
+	visit(node)
+}
+
+func htmlImageNodeBlock(img *html.Node, caption string, sectionPath []string, allowWithoutAlt bool) (TextBlock, bool) {
+	if img == nil || ignoredHTMLElement(img) {
+		return TextBlock{}, false
+	}
+	if role := strings.ToLower(strings.TrimSpace(htmlAttribute(img, "role"))); role == "presentation" || role == "none" {
+		return TextBlock{}, false
+	}
+	for _, dimAttr := range []string{"width", "height"} {
+		if rawDim := strings.TrimSpace(strings.TrimSuffix(htmlAttribute(img, dimAttr), "px")); rawDim != "" {
+			if dim, err := strconv.Atoi(rawDim); err == nil && dim > 0 && dim < 32 {
+				return TextBlock{}, false
+			}
+		}
+	}
+	src := strings.TrimSpace(htmlAttribute(img, "src"))
+	if src == "" {
+		src = strings.TrimSpace(htmlAttribute(img, "data-src"))
+	}
+	if src == "" || strings.HasPrefix(strings.ToLower(src), "javascript:") {
+		return TextBlock{}, false
+	}
+	alt := strings.Join(strings.Fields(htmlAttribute(img, "alt")), " ")
+	title := strings.Join(strings.Fields(htmlAttribute(img, "title")), " ")
+	caption = strings.Join(strings.Fields(caption), " ")
+	if caption == "" {
+		caption = title
+	}
+	if alt == "" && caption == "" && !allowWithoutAlt {
+		return TextBlock{}, false
+	}
+	return newExternalFigureTextBlock(src, alt, caption, sectionPath)
+}
+
+func newExternalFigureTextBlock(src, alt, caption string, sectionPath []string) (TextBlock, bool) {
+	src = strings.TrimSpace(src)
+	if src == "" {
+		return TextBlock{}, false
+	}
+	label := caption
+	if label == "" {
+		label = alt
+	}
+	if label == "" && !strings.HasPrefix(strings.ToLower(src), "data:") {
+		base := filepath.Base(strings.SplitN(strings.SplitN(src, "?", 2)[0], "#", 2)[0])
+		ext := filepath.Ext(base)
+		stem := strings.TrimSpace(strings.TrimSuffix(base, ext))
+		stem = strings.NewReplacer("-", " ", "_", " ").Replace(stem)
+		if stem != "" && stem != "." && stem != "/" {
+			label = stem
+		}
+	}
+	if label == "" {
+		label = "Figure"
+	}
+	text := label
+	if alt != "" && caption != "" && !strings.EqualFold(alt, caption) {
+		text = caption + " — " + alt
+	}
+	content, _ := json.Marshal(map[string]any{
+		"source":    "embedded_image",
+		"image_src": src,
+		"alt_text":  alt,
+		"caption":   caption,
+		"title":     label,
+	})
+	return TextBlock{
+		Kind:        evidence.SourceChunkTypeFigure,
+		Title:       label,
+		Text:        text,
+		SectionPath: append([]string(nil), sectionPath...),
+		Content:     content,
+	}, true
 }

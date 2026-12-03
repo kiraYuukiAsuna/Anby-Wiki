@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	visionPDFParserVersion   = "4"
+	visionPDFParserVersion   = "5"
 	maxAdvancedPDFPages      = 500
 	maxVisionPageImageBytes  = 16 << 20
 	maxVisionNativeTextRunes = 24000
@@ -62,6 +62,8 @@ type pageElement struct {
 	StructuredData json.RawMessage       `json:"structured_data"`
 	Confidence     float64               `json:"confidence"`
 	SourceRegion   *evidence.ImageRegion `json:"-"`
+	ImageData      []byte                `json:"-"`
+	ImageMIMEType  string                `json:"-"`
 }
 
 type normalizedRegion struct {
@@ -293,9 +295,11 @@ func pageAnalysisBlocks(analysis pageAnalysis) []TextBlock {
 		blocks = append(blocks, TextBlock{
 			Kind: element.Kind, Title: element.Title, Text: element.Text,
 			Page: &page, PageEnd: &page,
-			SectionPath: append([]string(nil), sectionPath...),
-			ImageRegion: region,
-			Content:     content,
+			SectionPath:   append([]string(nil), sectionPath...),
+			ImageRegion:   region,
+			ImageData:     element.ImageData,
+			ImageMIMEType: element.ImageMIMEType,
+			Content:       content,
 		})
 	}
 	return blocks

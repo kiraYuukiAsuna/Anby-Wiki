@@ -128,22 +128,25 @@ HTML、纯文本、JSON、CSV）：
   multipart 上传，覆盖 Markdown、HTML、纯文本、JSON、CSV、PDF、PNG 与 JPEG。解析完成
   后同事务固化 `SourceVersion` 恢复点，失败重试自动跳过获取与安全扫描；超期中断的
   Worker 运行自动标记 `worker_interrupted` 并重新排队。
-- **Poppler + AI Kernel 多模态视觉解析**：文本类来源执行确定性结构化解析（DOM 主正文
-  提取、Markdown 结构保留、256 KiB 元数据推导）。PDF（上限 500 页）由无环境变量受限
+- **Poppler + AI Kernel 多模态视觉解析与来源图片资产化**：文本类来源执行确定性结构化解析（DOM 主正文与
+  `<figure>`/`<img>` 图片提取、Markdown 结构与独立图片语法保留、256 KiB 元数据推导）。PDF（上限 500 页）由无环境变量受限
   子进程调用 Poppler（`pdfinfo`/`pdftotext`/`pdftoppm`）提取原生文本并渲染页图，还原
   每页 `/Rotate` 方向与外缘空白；PDF 与 PNG/JPEG（上限 4000 万像素）共用账号配置的多模态
   模型执行两阶段视觉解析——先由 `document-page-layout-v2` 识别有序版面区域，再按带安全
   边距的原图裁图由 `document-region-analysis-v2` 识别正文、表格、图表与图片，原生 PDF
-  文本仅在精确或纯空白等价匹配时回填。
+  文本仅在精确或纯空白等价匹配时回填。解析阶段将 PDF/多图来源中的 `figure`/`chart` 裁图、单图来源的无损原图
+  以及 HTML/Markdown 中的 `data:image/*` 与受 SSRF/尺寸/签名校验保护的 `http(s)` 图片（单次上限 12 张、单张上限 16 MiB、最小边长 32px）
+  经 `evidence` 服务固化为不可变 `AssetRevision`，并在对应 `SourceChunk` 记录资产引用与题注。
 - **窗口化事实抽取与注入复核**：`source-extraction-v10` 按模型上下文预算并行分批抽取
   26 项属性词表内的 Entity/Claim 候选、来源支撑简介与括号内中英/缩写别名，支持单长分片
   语义二分重试与精确引文定位纠偏。明确控制指令注入直接拒绝；模型标记的疑似注入进入
   `action_required`，由具备权限的真人发起者经 `reviewImportSafety` 审计复核。
-- **多路由规划、保真审计与内链编织**：`source-import-plan-v13` 结合既有页面与实体召回
+- **多路由规划、保真审计与图文内链编织**：`source-import-plan-v15` 结合既有页面与实体召回
   生成 `create`/`update`/`link`/`ignore` 多路由计划、结构化块及手动专题推荐；再由
   `source-import-plan-fidelity-v7` 对照原始 Chunk 分窗做遗漏审计与证据化章节修复，
   服务端按原文保真度、证据支撑、文章结构、去重精炼与路由置信度五维计算质量门禁
-  （默认阈值 `0.70`）。Compose 阶段编译行内格式，联合同批路由页、匹配实体主条目与同
+  （默认阈值 `0.70`）。Compose 阶段编译行内格式，按证据引用块、章节标题或导言位置将来源图片编织为原生
+  `image` AST 块（更新页对已存在 `AssetRevision` 自动去重），联合同批路由页、匹配实体主条目与同
   Wiki 标题/别名编织首次提及 `page_reference` 蓝链与 `entity_reference`，为具备有效
   Claim 的主实体插入 `article-infobox`，补齐文末标准 `参见` / `See also`，合成为单一
   Wiki 级复合 `Proposal`。

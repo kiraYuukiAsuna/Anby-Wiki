@@ -26,7 +26,7 @@ import (
 
 const (
 	ImportPlanGenerationSchemaURL = "https://anby.wiki/schemas/import-plan-generation/v1/plan.schema.json"
-	ImportPlanPromptKey           = "source-import-plan-v14"
+	ImportPlanPromptKey           = "source-import-plan-v15"
 	planBatchConcurrency          = 3
 	planLeafValidationAttempts    = 3
 

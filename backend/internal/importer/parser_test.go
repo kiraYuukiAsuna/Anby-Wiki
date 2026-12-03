@@ -277,7 +277,7 @@ func TestVisionPageAnalysisPreservesChartStructureAndRegion(t *testing.T) {
 		block.ImageRegion.ImageWidth != 2000 || block.ImageRegion.ImageHeight != 1000 {
 		t.Fatalf("unexpected chart region: %#v", block.ImageRegion)
 	}
-	chunks := NewParser(1200, nil).chunk(blocks)
+	chunks, _ := NewParser(1200, nil).chunk(blocks)
 	if len(chunks) != 1 || chunks[0].ChunkType != "chart" {
 		t.Fatalf("unexpected chunks: %#v", chunks)
 	}

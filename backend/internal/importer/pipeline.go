@@ -416,7 +416,7 @@ func (p *Pipeline) run(ctx context.Context, request PipelineRequest, acquire acq
 	}
 	composed, err := p.composer.Compose(ctx, ComposeParams{ImportJobID: request.JobID, WikiID: request.WikiID,
 		SourceVersionID: version.Version.ID, ActorID: request.ActorID, Candidates: selectedCandidates,
-		AllCandidates: extracted.Candidates,
+		AllCandidates: extracted.Candidates, Chunks: version.Chunks,
 		AuthorActorID: job.AuthorActorID,
 		Plan:          planned.Plan, Resolutions: resolutions, Decisions: decisions})
 	if err != nil {
@@ -724,6 +724,7 @@ func (p *Pipeline) prepareParsedSource(
 		_, failed := fail(parseStage, parseErrorCode(err), err)
 		return nil, "", failed
 	}
+	p.materializeParsedImages(ctx, request, acquired, asset, parsed)
 	artifactJSON, err := parsed.ArtifactJSON()
 	if err != nil {
 		_, failed := fail(parseStage, ErrorParseArtifactFailed, err)

@@ -142,6 +142,13 @@ func parsePlainText(content []byte) ([]TextBlock, error) {
 			index += consumed
 			continue
 		}
+		if alt, src, caption, ok := plainImage(line); ok {
+			if imgBlock, valid := newExternalFigureTextBlock(src, alt, caption, sectionPath); valid {
+				blocks = append(blocks, imgBlock)
+				index++
+				continue
+			}
+		}
 		if expression, ok := plainEquation(line); ok {
 			appendPlainHint(&blocks, sectionPath, expression, sourceBlockHint{
 				BlockType: "equation", Expression: expression,
@@ -356,8 +363,9 @@ func plainSpecialLine(line string) bool {
 	_, bullet := plainBulletItem(line)
 	_, ordered := plainOrderedItem(line)
 	_, equation := plainEquation(line)
+	_, _, _, imageLine := plainImage(line)
 	_, _, _, callout := plainCallout(line)
-	return heading || todo || bullet || ordered || equation || callout ||
+	return heading || todo || bullet || ordered || equation || imageLine || callout ||
 		strings.HasPrefix(line, "```") || strings.HasPrefix(line, ">") ||
 		strings.Count(line, "|") >= 1 ||
 		strings.HasPrefix(strings.ToLower(line), "toggle title:")
@@ -370,4 +378,33 @@ func plainPreformattedLanguage(language string) bool {
 	default:
 		return false
 	}
+}
+
+func plainImage(line string) (alt, src, caption string, ok bool) {
+	line = strings.TrimSpace(line)
+	if !strings.HasPrefix(line, "![") || !strings.HasSuffix(line, ")") {
+		return "", "", "", false
+	}
+	closeAlt := strings.Index(line, "](")
+	if closeAlt < 2 {
+		return "", "", "", false
+	}
+	alt = strings.TrimSpace(line[2:closeAlt])
+	target := strings.TrimSpace(line[closeAlt+2 : len(line)-1])
+	if target == "" {
+		return "", "", "", false
+	}
+	if strings.HasSuffix(target, `"`) || strings.HasSuffix(target, `'`) {
+		quote := target[len(target)-1]
+		if openQuote := strings.IndexByte(target[:len(target)-1], quote); openQuote > 0 &&
+			unicode.IsSpace(rune(target[openQuote-1])) {
+			caption = strings.TrimSpace(target[openQuote+1 : len(target)-1])
+			target = strings.TrimSpace(target[:openQuote])
+		}
+	}
+	target = strings.Trim(target, "<>")
+	if target == "" || strings.HasPrefix(strings.ToLower(target), "javascript:") {
+		return "", "", "", false
+	}
+	return alt, target, caption, true
 }

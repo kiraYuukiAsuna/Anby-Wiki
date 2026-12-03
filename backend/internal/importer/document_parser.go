@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	deterministicParserVersion = "4"
+	deterministicParserVersion = "5"
 	warningNULBytesRemoved     = "nul_bytes_removed"
 )
 
@@ -49,6 +49,11 @@ type ParsePrompt struct {
 	Version int    `json:"version"`
 }
 
+type ChunkImage struct {
+	Data     []byte
+	MIMEType string
+}
+
 type ParseResult struct {
 	Track             string
 	ParserName        string
@@ -56,6 +61,7 @@ type ParseResult struct {
 	ParserFingerprint string
 	Metadata          ParseMetadata
 	Chunks            []evidence.ChunkInput
+	ChunkImages       map[int]ChunkImage
 }
 
 type ParseArtifact struct {
@@ -78,15 +84,17 @@ func (r *ParseResult) ArtifactJSON() ([]byte, error) {
 }
 
 type TextBlock struct {
-	Kind        string
-	Title       string
-	Text        string
-	Page        *int32
-	PageEnd     *int32
-	SectionPath []string
-	ImageRegion *evidence.ImageRegion
-	OCR         *evidence.OCRInfo
-	Content     json.RawMessage
+	Kind          string
+	Title         string
+	Text          string
+	Page          *int32
+	PageEnd       *int32
+	SectionPath   []string
+	ImageRegion   *evidence.ImageRegion
+	OCR           *evidence.OCRInfo
+	Content       json.RawMessage
+	ImageData     []byte
+	ImageMIMEType string
 }
 
 type adapterResult struct {
@@ -135,7 +143,7 @@ func (p *Parser) Parse(ctx context.Context, request ParseRequest) (*ParseResult,
 		if parsed == nil || !evidence.IsValidParseTrack(parsed.Track) {
 			return nil, ErrParseFailed
 		}
-		chunks := p.chunk(parsed.Blocks)
+		chunks, chunkImages := p.chunk(parsed.Blocks)
 		if len(chunks) == 0 {
 			return nil, ErrParseFailed
 		}
@@ -164,6 +172,7 @@ func (p *Parser) Parse(ctx context.Context, request ParseRequest) (*ParseResult,
 			ParserFingerprint: fingerprint,
 			Metadata:          parsed.Metadata,
 			Chunks:            chunks,
+			ChunkImages:       chunkImages,
 		}, nil
 	}
 	return nil, ErrUnsupportedMIME
@@ -188,8 +197,9 @@ func parserFingerprint(
 	return hex.EncodeToString(sum[:])
 }
 
-func (p *Parser) chunk(blocks []TextBlock) []evidence.ChunkInput {
+func (p *Parser) chunk(blocks []TextBlock) ([]evidence.ChunkInput, map[int]ChunkImage) {
 	result := []evidence.ChunkInput{}
+	var images map[int]ChunkImage
 	for _, block := range blocks {
 		text := strings.TrimSpace(block.Text)
 		if text == "" {
@@ -215,14 +225,24 @@ func (p *Parser) chunk(blocks []TextBlock) []evidence.ChunkInput {
 				CharStart:   &charStart, CharEnd: &charEnd,
 				ImageRegion: block.ImageRegion, OCR: block.OCR,
 			}
+			ordinal := len(result)
+			if start == 0 && len(block.ImageData) > 0 && block.ImageMIMEType != "" {
+				if images == nil {
+					images = make(map[int]ChunkImage)
+				}
+				images[ordinal] = ChunkImage{
+					Data:     block.ImageData,
+					MIMEType: block.ImageMIMEType,
+				}
+			}
 			result = append(result, evidence.ChunkInput{
-				Ordinal: len(result), ChunkType: chunkType, Locator: locator,
+				Ordinal: ordinal, ChunkType: chunkType, Locator: locator,
 				TextContent: string(runes[start:end]), Content: content,
 			})
 			start = end
 		}
 	}
-	return result
+	return result, images
 }
 
 // semanticChunkEnd keeps the configured size as a hard upper bound while

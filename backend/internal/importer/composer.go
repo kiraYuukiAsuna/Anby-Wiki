@@ -49,6 +49,7 @@ type ComposeParams struct {
 	AuthorActorID   uuid.UUID
 	Candidates      *Candidates
 	AllCandidates   *Candidates
+	Chunks          []evidence.SourceChunk
 	Plan            *ImportPlan
 	Resolutions     []EntityResolution
 	Decisions       []ClaimDecision
