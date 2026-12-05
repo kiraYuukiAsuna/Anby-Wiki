@@ -1,33 +1,49 @@
-// /pages/[id]/history/[rid]：单版详情（M2-T05）。
-// Revision 元信息 + 该版 canonical AST 只读渲染 + 基于此版本回滚入口。
+"use client";
+
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { useParams } from "next/navigation";
+import useSWR from "swr";
 
 import { RevisionDetailView } from "@/components/history/revision-detail-view";
+import {
+  PageErrorState,
+  PageLoadingState,
+  PageNotFoundState,
+} from "@/components/page-state";
 import { Button } from "@/components/ui/button";
 import { fetchRevisionDetail } from "@/lib/history";
 import { fetchPageById } from "@/lib/reading";
-import { serverApiOptions } from "@/lib/server-api";
 
-export const dynamic = "force-dynamic";
+export default function RevisionDetailPage() {
+  const params = useParams<{ id?: string; rid?: string }>();
+  const id = typeof params.id === "string" ? params.id : "";
+  const rid = typeof params.rid === "string" ? params.rid : "";
 
-export default async function RevisionDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string; rid: string }>;
-}) {
-  const { id, rid } = await params;
-  const apiOptions = await serverApiOptions();
-  const [pageResult, detailResult] = await Promise.all([
-    fetchPageById(id),
-    fetchRevisionDetail(id, rid, apiOptions, true),
-  ]);
+  const { data, error, isLoading, mutate } = useSWR(
+    id && rid ? ["revision-detail", id, rid] : null,
+    async ([, pageId, revisionId]) => {
+      const [pageResult, detailResult] = await Promise.all([
+        fetchPageById(pageId),
+        fetchRevisionDetail(pageId, revisionId, {}, true),
+      ]);
+      return { pageResult, detailResult };
+    },
+  );
 
-  if (pageResult.kind !== "ok" || detailResult.kind === "not_found") {
-    notFound();
+  if (!id || !rid) {
+    return <PageNotFoundState />;
+  }
+  if (isLoading && !data) {
+    return <PageLoadingState />;
+  }
+  if (error) {
+    return <PageErrorState onRetry={() => void mutate()} />;
+  }
+  if (!data || data.pageResult.kind !== "ok" || data.detailResult.kind === "not_found") {
+    return <PageNotFoundState />;
   }
 
-  const { page } = pageResult.data;
+  const { page } = data.pageResult.data;
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
@@ -46,7 +62,7 @@ export default async function RevisionDetailPage({
       </header>
       <RevisionDetailView
         pageId={page.id}
-        detail={detailResult.data}
+        detail={data.detailResult.data}
         currentRevisionId={page.currentRevisionId ?? null}
       />
     </div>

@@ -35,6 +35,9 @@ type Input struct {
 	BaseURL        string                 `json:"base_url,omitempty"`
 	ConfigPath     string                 `json:"config_path,omitempty"`
 	Code           string                 `json:"code,omitempty"`
+	CodeVerifier   string                 `json:"code_verifier,omitempty"`
+	RedirectURI    string                 `json:"redirect_uri,omitempty"`
+	Scope          string                 `json:"scope,omitempty"`
 	Persist        *bool                  `json:"persist,omitempty"`
 	OperationID    string                 `json:"operation_id,omitempty"`
 	Tag            string                 `json:"tag,omitempty"`
@@ -74,14 +77,18 @@ type Result struct {
 }
 
 type Config struct {
-	BaseURL     string     `json:"base_url"`
-	Token       string     `json:"token,omitempty"`
-	TokenPrefix string     `json:"token_prefix,omitempty"`
-	ActorID     string     `json:"actor_id,omitempty"`
-	ActorType   string     `json:"actor_type,omitempty"`
-	WikiID      string     `json:"wiki_id,omitempty"`
-	DisplayName string     `json:"display_name,omitempty"`
-	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	BaseURL          string     `json:"base_url"`
+	ClientID         string     `json:"client_id,omitempty"`
+	Token            string     `json:"token,omitempty"`
+	TokenPrefix      string     `json:"token_prefix,omitempty"`
+	RefreshToken     string     `json:"refresh_token,omitempty"`
+	Scope            string     `json:"scope,omitempty"`
+	ActorID          string     `json:"actor_id,omitempty"`
+	ActorType        string     `json:"actor_type,omitempty"`
+	WikiID           string     `json:"wiki_id,omitempty"`
+	DisplayName      string     `json:"display_name,omitempty"`
+	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
+	RefreshExpiresAt *time.Time `json:"refresh_expires_at,omitempty"`
 }
 
 type App struct {
@@ -172,6 +179,8 @@ func (a *App) Execute(ctx context.Context, input Input) (Result, int) {
 		return a.describeOperation(input)
 	case "operation.call":
 		return a.callOperation(ctx, input)
+	case "auth.login":
+		return a.loginOAuth(ctx, input)
 	case "auth.exchange":
 		return a.exchange(ctx, input)
 	case "auth.status":
@@ -490,10 +499,21 @@ func (a *App) callOperation(ctx context.Context, input Input) (Result, int) {
 	if err != nil {
 		return failure(input.Action, "config_invalid", err.Error(), nil), 2
 	}
-	_ = configPath
+	if input.OperationID != "oauthToken" && input.OperationID != "oauthRevoke" {
+		config, _ = a.ensureFreshConfig(ctx, configPath, config, input.TimeoutSeconds)
+	}
 	response, err := a.invoke(ctx, input, config)
 	if err != nil {
 		return invocationFailure(input.Action, err, nil)
+	}
+	if response.Status == http.StatusUnauthorized &&
+		input.OperationID != "oauthToken" && input.OperationID != "oauthRevoke" &&
+		config.RefreshToken != "" && strings.TrimSpace(a.getenv("ANBY_WIKI_TOKEN")) == "" {
+		if refreshed, refreshErr := a.refreshStoredToken(ctx, configPath, config, input.TimeoutSeconds); refreshErr == nil && refreshed.Token != "" && refreshed.Token != config.Token {
+			if retryResp, retryErr := a.invoke(ctx, input, refreshed); retryErr == nil {
+				response = retryResp
+			}
+		}
 	}
 	return remoteResult(input.Action, input.OperationID, response)
 }
@@ -515,9 +535,26 @@ func (a *App) exchange(ctx context.Context, input Input) (Result, int) {
 			return failure(input.Action, "config_write_failed", err.Error(), nil), 1
 		}
 	}
-	body, _ := json.Marshal(map[string]string{"code": strings.TrimSpace(input.Code)})
+	clientID := strings.TrimSpace(input.ClientID)
+	if clientID == "" {
+		clientID = defaultOAuthClientID
+	}
+	redirectURI := strings.TrimSpace(input.RedirectURI)
+	if redirectURI == "" {
+		redirectURI = oauthOOBRedirectURI
+	}
+	reqBody := map[string]any{
+		"grant_type":   "authorization_code",
+		"client_id":    clientID,
+		"code":         strings.TrimSpace(input.Code),
+		"redirect_uri": redirectURI,
+	}
+	if strings.TrimSpace(input.CodeVerifier) != "" {
+		reqBody["code_verifier"] = strings.TrimSpace(input.CodeVerifier)
+	}
+	body, _ := json.Marshal(reqBody)
 	call := Input{
-		Action: "operation.call", OperationID: "exchangeCLIAuthCode",
+		Action: "operation.call", OperationID: "oauthToken",
 		BaseURL: config.BaseURL, ConfigPath: configPath, Body: body,
 		TimeoutSeconds: input.TimeoutSeconds,
 	}
@@ -530,37 +567,54 @@ func (a *App) exchange(ctx context.Context, input Input) (Result, int) {
 	}
 	payload, ok := response.Body.(map[string]any)
 	if !ok {
-		return failure(input.Action, "response_invalid", "exchange response is not an object", response.Body), 1
+		return failure(input.Action, "response_invalid", "oauth token response is not an object", response.Body), 1
 	}
-	token, _ := payload["token"].(string)
+	accessToken, _ := payload["access_token"].(string)
+	refreshToken, _ := payload["refresh_token"].(string)
+	scope, _ := payload["scope"].(string)
 	actorID, _ := payload["actor_id"].(string)
 	displayName, _ := payload["display_name"].(string)
 	actorType, _ := payload["actor_type"].(string)
 	wikiID, _ := payload["wiki_id"].(string)
-	tokenInfo, _ := payload["token_info"].(map[string]any)
-	tokenPrefix, _ := tokenInfo["token_prefix"].(string)
-	expiresAt, err := parseJSONTime(tokenInfo["expires_at"])
-	if token == "" || actorID == "" || err != nil {
-		return failure(input.Action, "response_invalid", "exchange response lacks token metadata", nil), 1
+	expiresIn := jsonInt64(payload["expires_in"])
+	refreshExpiresIn := jsonInt64(payload["refresh_expires_in"])
+	if accessToken == "" || actorID == "" || expiresIn <= 0 {
+		return failure(input.Action, "response_invalid", "oauth token response lacks token metadata", nil), 1
 	}
+	now := time.Now().UTC()
+	expiresAt := now.Add(time.Duration(expiresIn) * time.Second).Truncate(time.Second)
+	var refreshExpiresAt *time.Time
+	if refreshExpiresIn > 0 {
+		value := now.Add(time.Duration(refreshExpiresIn) * time.Second).Truncate(time.Second)
+		refreshExpiresAt = &value
+	}
+	tokenPrefix := redactToken(accessToken)
 	data := map[string]any{
 		"actor_id": actorID, "display_name": displayName,
 		"actor_type": actorType, "wiki_id": wikiID,
+		"client_id": clientID, "scope": scope,
 		"token_prefix": tokenPrefix, "expires_at": expiresAt,
-		"persisted": persist,
+		"refresh_expires_at": refreshExpiresAt,
+		"persisted":          persist,
 	}
 	if persist {
 		config = Config{
-			BaseURL: config.BaseURL, Token: token, TokenPrefix: tokenPrefix,
+			BaseURL: config.BaseURL, ClientID: clientID,
+			Token: accessToken, TokenPrefix: tokenPrefix,
+			RefreshToken: refreshToken, Scope: scope,
 			ActorID: actorID, ActorType: actorType, WikiID: wikiID,
 			DisplayName: displayName, ExpiresAt: &expiresAt,
+			RefreshExpiresAt: refreshExpiresAt,
 		}
 		if err := saveConfig(configPath, config); err != nil {
 			return failure(input.Action, "config_write_failed", err.Error(), nil), 1
 		}
 		data["config_path"] = configPath
 	} else {
-		data["token"] = token
+		data["token"] = accessToken
+		if refreshToken != "" {
+			data["refresh_token"] = refreshToken
+		}
 	}
 	result := success(input.Action, data)
 	result.Meta = responseMeta(call.OperationID, response)
@@ -572,13 +626,24 @@ func (a *App) authStatus(ctx context.Context, input Input) (Result, int) {
 	if err != nil {
 		return failure(input.Action, "config_invalid", err.Error(), nil), 2
 	}
-	_ = configPath
+	config, _ = a.ensureFreshConfig(ctx, configPath, config, input.TimeoutSeconds)
 	response, err := a.invoke(ctx, Input{
 		Action: "operation.call", OperationID: "getSession",
 		BaseURL: config.BaseURL, TimeoutSeconds: input.TimeoutSeconds,
 	}, config)
 	if err != nil {
 		return invocationFailure(input.Action, err, nil)
+	}
+	if response.Status == http.StatusUnauthorized &&
+		config.RefreshToken != "" && strings.TrimSpace(a.getenv("ANBY_WIKI_TOKEN")) == "" {
+		if refreshed, refreshErr := a.refreshStoredToken(ctx, configPath, config, input.TimeoutSeconds); refreshErr == nil && refreshed.Token != "" && refreshed.Token != config.Token {
+			if retryResp, retryErr := a.invoke(ctx, Input{
+				Action: "operation.call", OperationID: "getSession",
+				BaseURL: refreshed.BaseURL, TimeoutSeconds: input.TimeoutSeconds,
+			}, refreshed); retryErr == nil {
+				response = retryResp
+			}
+		}
 	}
 	return remoteResult(input.Action, "getSession", response)
 }
@@ -588,24 +653,43 @@ func (a *App) logout(ctx context.Context, input Input) (Result, int) {
 	if err != nil {
 		return failure(input.Action, "config_invalid", err.Error(), nil), 2
 	}
-	if config.Token == "" {
+	if config.Token == "" && config.RefreshToken == "" {
 		return failure(input.Action, "not_authenticated", "no CLI token is configured", nil), 2
 	}
+	clientID := config.ClientID
+	if clientID == "" {
+		clientID = defaultOAuthClientID
+	}
+	revokeTarget := config.RefreshToken
+	tokenTypeHint := "refresh_token"
+	if revokeTarget == "" {
+		revokeTarget = config.Token
+		tokenTypeHint = "access_token"
+	}
+	body, _ := json.Marshal(map[string]any{
+		"client_id":       clientID,
+		"token":           revokeTarget,
+		"token_type_hint": tokenTypeHint,
+	})
 	response, invokeErr := a.invoke(ctx, Input{
-		Action: "operation.call", OperationID: "revokeCurrentCLIToken",
-		BaseURL: config.BaseURL, TimeoutSeconds: input.TimeoutSeconds,
-	}, config)
+		Action: "operation.call", OperationID: "oauthRevoke",
+		BaseURL: config.BaseURL, Body: body, TimeoutSeconds: input.TimeoutSeconds,
+	}, Config{BaseURL: config.BaseURL})
 	var inputErr *cliInputError
 	if errors.As(invokeErr, &inputErr) {
 		return invocationFailure(input.Action, invokeErr, nil)
 	}
+	config.ClientID = ""
 	config.Token = ""
 	config.TokenPrefix = ""
+	config.RefreshToken = ""
+	config.Scope = ""
 	config.ActorID = ""
 	config.ActorType = ""
 	config.WikiID = ""
 	config.DisplayName = ""
 	config.ExpiresAt = nil
+	config.RefreshExpiresAt = nil
 	if err := saveConfig(configPath, config); err != nil {
 		return failure(input.Action, "config_write_failed", err.Error(), nil), 1
 	}
@@ -614,16 +698,17 @@ func (a *App) logout(ctx context.Context, input Input) (Result, int) {
 			"local_credentials_removed": true,
 		})
 	}
-	if response.Status != http.StatusNoContent &&
+	if response.Status != http.StatusOK &&
+		response.Status != http.StatusNoContent &&
 		response.Status != http.StatusUnauthorized {
-		return remoteResult(input.Action, "revokeCurrentCLIToken", response)
+		return remoteResult(input.Action, "oauthRevoke", response)
 	}
 	result := success(input.Action, map[string]any{
-		"revoked":                   response.Status == http.StatusNoContent,
+		"revoked":                   response.Status == http.StatusOK || response.Status == http.StatusNoContent,
 		"local_credentials_removed": true,
 		"config_path":               configPath,
 	})
-	result.Meta = responseMeta("revokeCurrentCLIToken", response)
+	result.Meta = responseMeta("oauthRevoke", response)
 	return result, 0
 }
 
@@ -634,10 +719,12 @@ func (a *App) showConfig(input Input) (Result, int) {
 	}
 	return success(input.Action, map[string]any{
 		"config_path": path, "base_url": config.BaseURL,
-		"authenticated": config.Token != "", "token_prefix": config.TokenPrefix,
+		"client_id": config.ClientID, "scope": config.Scope,
+		"authenticated": config.Token != "" || config.RefreshToken != "",
+		"token_prefix":  config.TokenPrefix, "has_refresh_token": config.RefreshToken != "",
 		"actor_id": config.ActorID, "display_name": config.DisplayName,
 		"actor_type": config.ActorType, "wiki_id": config.WikiID,
-		"expires_at": config.ExpiresAt,
+		"expires_at": config.ExpiresAt, "refresh_expires_at": config.RefreshExpiresAt,
 	}), 0
 }
 

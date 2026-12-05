@@ -4,21 +4,100 @@ All URIs are relative to *http://localhost:3000*
 
 | Method | HTTP request | Description |
 |------------- | ------------- | -------------|
+| [**createOAuthClient**](AdminApi.md#createoauthclientoperation) | **POST** /api/v1/system/oauth-clients | 系统管理员重新认证后注册新的第三方 OAuth 2.0 客户端 |
 | [**deleteAdminUser**](AdminApi.md#deleteadminuser) | **DELETE** /api/v1/admin/users/{actor_id} | 管理员删除本地注册用户 |
+| [**deleteOAuthClient**](AdminApi.md#deleteoauthclient) | **POST** /api/v1/system/oauth-clients/{client_id}/delete | 系统管理员重新认证后删除第三方 OAuth 客户端并吊销其全部令牌 |
 | [**getAIConfig**](AdminApi.md#getaiconfig) | **GET** /api/v1/admin/ai-config | 读取站点 AI 运行时配置 |
 | [**getSystemAccounts**](AdminApi.md#getsystemaccounts) | **GET** /api/v1/system/accounts | 系统管理员读取账号安全概况与系统安全审计 |
 | [**getSystemMail**](AdminApi.md#getsystemmail) | **GET** /api/v1/system/mail | 系统管理员读取全站 SMTP 配置，密码永不返回 |
 | [**getSystemSettings**](AdminApi.md#getsystemsettings) | **GET** /api/v1/system/settings | 系统管理员读取全站运行设置 |
 | [**grantAdminUserRole**](AdminApi.md#grantadminuserrole) | **PUT** /api/v1/admin/users/{actor_id}/roles/{role_key} | 管理员授予用户角色 |
 | [**listAdminUsers**](AdminApi.md#listadminusers) | **GET** /api/v1/admin/users | 管理员列出本地用户与角色 |
+| [**listOAuthClients**](AdminApi.md#listoauthclients) | **GET** /api/v1/system/oauth-clients | 系统管理员列出全部已注册 OAuth 2.0 客户端 |
 | [**revokeAdminUserRole**](AdminApi.md#revokeadminuserrole) | **DELETE** /api/v1/admin/users/{actor_id}/roles/{role_key} | 管理员撤销用户角色 |
+| [**rotateOAuthClientSecret**](AdminApi.md#rotateoauthclientsecret) | **POST** /api/v1/system/oauth-clients/{client_id}/rotate-secret | 系统管理员重新认证后轮换机密 OAuth 客户端密钥 |
 | [**setSystemAdministrator**](AdminApi.md#setsystemadministratoroperation) | **PUT** /api/v1/system/administrators | 重新认证后授予或撤销独立的系统管理员权限 |
 | [**testAIConfig**](AdminApi.md#testaiconfig) | **POST** /api/v1/admin/ai-config/test | 使用已保存配置执行最小结构化模型请求 |
 | [**testSystemMail**](AdminApi.md#testsystemmailoperation) | **POST** /api/v1/system/mail/test | 系统管理员向指定收件邮箱发送测试邮件 |
 | [**updateAIConfig**](AdminApi.md#updateaiconfigoperation) | **PUT** /api/v1/admin/ai-config | 保存站点 AI 运行时配置 |
+| [**updateOAuthClient**](AdminApi.md#updateoauthclientoperation) | **PUT** /api/v1/system/oauth-clients/{client_id} | 系统管理员重新认证后更新第三方 OAuth 2.0 客户端配置或启停状态 |
 | [**updateSystemMail**](AdminApi.md#updatesystemmailoperation) | **PUT** /api/v1/system/mail | 系统管理员重新认证后保存 SMTP 配置 |
 | [**updateSystemSettings**](AdminApi.md#updatesystemsettingsoperation) | **PUT** /api/v1/system/settings | 系统管理员重新认证后保存全站运行设置 |
 
+
+
+## createOAuthClient
+
+> OAuthClientWithSecret createOAuthClient(createOAuthClientRequest)
+
+系统管理员重新认证后注册新的第三方 OAuth 2.0 客户端
+
+### Example
+
+```ts
+import {
+  Configuration,
+  AdminApi,
+} from '';
+import type { CreateOAuthClientOperationRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
+  });
+  const api = new AdminApi(config);
+
+  const body = {
+    // CreateOAuthClientRequest
+    createOAuthClientRequest: ...,
+  } satisfies CreateOAuthClientOperationRequest;
+
+  try {
+    const data = await api.createOAuthClient(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **createOAuthClientRequest** | [CreateOAuthClientRequest](CreateOAuthClientRequest.md) |  | |
+
+### Return type
+
+[**OAuthClientWithSecret**](OAuthClientWithSecret.md)
+
+### Authorization
+
+[oauth2Bearer](../README.md#oauth2Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **201** | 已创建的客户端；机密客户端密钥仅在此响应返回一次 |  -  |
+| **400** | 请求格式错误 |  -  |
+| **401** | 未认证 |  -  |
+| **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
+| **409** | 并发冲突（含陈旧基线、幂等键冲突） |  -  |
+| **429** | 触发限流，需退避后重试 |  * Retry-After - 建议等待的秒数 <br>  * X-RateLimit-Limit - 当前窗口配额 <br>  * X-RateLimit-Remaining - 当前窗口剩余配额 <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
 
 ## deleteAdminUser
@@ -41,10 +120,8 @@ import type { DeleteAdminUserRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new AdminApi(config);
 
@@ -78,7 +155,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -95,6 +172,84 @@ example().catch(console.error);
 | **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
 | **404** | 资源不存在 |  -  |
 | **409** | 并发冲突（含陈旧基线、幂等键冲突） |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## deleteOAuthClient
+
+> deleteOAuthClient(clientId, oAuthClientReauthRequest)
+
+系统管理员重新认证后删除第三方 OAuth 客户端并吊销其全部令牌
+
+### Example
+
+```ts
+import {
+  Configuration,
+  AdminApi,
+} from '';
+import type { DeleteOAuthClientRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
+  });
+  const api = new AdminApi(config);
+
+  const body = {
+    // string
+    clientId: clientId_example,
+    // OAuthClientReauthRequest
+    oAuthClientReauthRequest: ...,
+  } satisfies DeleteOAuthClientRequest;
+
+  try {
+    const data = await api.deleteOAuthClient(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **clientId** | `string` |  | [Defaults to `undefined`] |
+| **oAuthClientReauthRequest** | [OAuthClientReauthRequest](OAuthClientReauthRequest.md) |  | |
+
+### Return type
+
+`void` (Empty response body)
+
+### Authorization
+
+[oauth2Bearer](../README.md#oauth2Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **204** | 客户端已删除 |  -  |
+| **400** | 请求格式错误 |  -  |
+| **401** | 未认证 |  -  |
+| **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
+| **404** | 资源不存在 |  -  |
+| **409** | 并发冲突（含陈旧基线、幂等键冲突） |  -  |
+| **429** | 触发限流，需退避后重试 |  * Retry-After - 建议等待的秒数 <br>  * X-RateLimit-Limit - 当前窗口配额 <br>  * X-RateLimit-Remaining - 当前窗口剩余配额 <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
@@ -119,10 +274,8 @@ import type { GetAIConfigRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new AdminApi(config);
 
@@ -148,7 +301,7 @@ This endpoint does not need any parameter.
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -187,8 +340,8 @@ import type { GetSystemAccountsRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AdminApi(config);
 
@@ -231,7 +384,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -268,8 +421,8 @@ import type { GetSystemMailRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AdminApi(config);
 
@@ -295,7 +448,7 @@ This endpoint does not need any parameter.
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -331,8 +484,8 @@ import type { GetSystemSettingsRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AdminApi(config);
 
@@ -358,7 +511,7 @@ This endpoint does not need any parameter.
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -396,10 +549,8 @@ import type { GrantAdminUserRoleRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new AdminApi(config);
 
@@ -436,7 +587,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -476,10 +627,8 @@ import type { ListAdminUsersRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new AdminApi(config);
 
@@ -516,7 +665,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -531,6 +680,69 @@ example().catch(console.error);
 | **401** | 未认证 |  -  |
 | **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
 | **422** | 请求语义可理解但无法处理（如重定向环/重定向链过深） |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## listOAuthClients
+
+> OAuthClientList listOAuthClients()
+
+系统管理员列出全部已注册 OAuth 2.0 客户端
+
+### Example
+
+```ts
+import {
+  Configuration,
+  AdminApi,
+} from '';
+import type { ListOAuthClientsRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
+  });
+  const api = new AdminApi(config);
+
+  try {
+    const data = await api.listOAuthClients();
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+This endpoint does not need any parameter.
+
+### Return type
+
+[**OAuthClientList**](OAuthClientList.md)
+
+### Authorization
+
+[oauth2Bearer](../README.md#oauth2Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | OAuth 客户端列表 |  -  |
+| **401** | 未认证 |  -  |
+| **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
@@ -555,10 +767,8 @@ import type { RevokeAdminUserRoleRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new AdminApi(config);
 
@@ -595,7 +805,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -612,6 +822,84 @@ example().catch(console.error);
 | **404** | 资源不存在 |  -  |
 | **409** | 并发冲突（含陈旧基线、幂等键冲突） |  -  |
 | **422** | 请求语义可理解但无法处理（如重定向环/重定向链过深） |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## rotateOAuthClientSecret
+
+> OAuthClientWithSecret rotateOAuthClientSecret(clientId, oAuthClientReauthRequest)
+
+系统管理员重新认证后轮换机密 OAuth 客户端密钥
+
+### Example
+
+```ts
+import {
+  Configuration,
+  AdminApi,
+} from '';
+import type { RotateOAuthClientSecretRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
+  });
+  const api = new AdminApi(config);
+
+  const body = {
+    // string
+    clientId: clientId_example,
+    // OAuthClientReauthRequest
+    oAuthClientReauthRequest: ...,
+  } satisfies RotateOAuthClientSecretRequest;
+
+  try {
+    const data = await api.rotateOAuthClientSecret(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **clientId** | `string` |  | [Defaults to `undefined`] |
+| **oAuthClientReauthRequest** | [OAuthClientReauthRequest](OAuthClientReauthRequest.md) |  | |
+
+### Return type
+
+[**OAuthClientWithSecret**](OAuthClientWithSecret.md)
+
+### Authorization
+
+[oauth2Bearer](../README.md#oauth2Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | 轮换后的客户端与一次性新密钥 |  -  |
+| **400** | 请求格式错误 |  -  |
+| **401** | 未认证 |  -  |
+| **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
+| **404** | 资源不存在 |  -  |
+| **409** | 并发冲突（含陈旧基线、幂等键冲突） |  -  |
+| **429** | 触发限流，需退避后重试 |  * Retry-After - 建议等待的秒数 <br>  * X-RateLimit-Limit - 当前窗口配额 <br>  * X-RateLimit-Remaining - 当前窗口剩余配额 <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
@@ -636,8 +924,8 @@ import type { SetSystemAdministratorOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AdminApi(config);
 
@@ -671,7 +959,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -711,10 +999,8 @@ import type { TestAIConfigRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new AdminApi(config);
 
@@ -740,7 +1026,7 @@ This endpoint does not need any parameter.
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -781,8 +1067,8 @@ import type { TestSystemMailOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AdminApi(config);
 
@@ -816,7 +1102,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -857,10 +1143,8 @@ import type { UpdateAIConfigOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new AdminApi(config);
 
@@ -894,7 +1178,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -910,6 +1194,84 @@ example().catch(console.error);
 | **401** | 未认证 |  -  |
 | **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
 | **500** | 服务端内部错误 |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## updateOAuthClient
+
+> OAuthClient updateOAuthClient(clientId, updateOAuthClientRequest)
+
+系统管理员重新认证后更新第三方 OAuth 2.0 客户端配置或启停状态
+
+### Example
+
+```ts
+import {
+  Configuration,
+  AdminApi,
+} from '';
+import type { UpdateOAuthClientOperationRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
+  });
+  const api = new AdminApi(config);
+
+  const body = {
+    // string
+    clientId: clientId_example,
+    // UpdateOAuthClientRequest
+    updateOAuthClientRequest: ...,
+  } satisfies UpdateOAuthClientOperationRequest;
+
+  try {
+    const data = await api.updateOAuthClient(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **clientId** | `string` |  | [Defaults to `undefined`] |
+| **updateOAuthClientRequest** | [UpdateOAuthClientRequest](UpdateOAuthClientRequest.md) |  | |
+
+### Return type
+
+[**OAuthClient**](OAuthClient.md)
+
+### Authorization
+
+[oauth2Bearer](../README.md#oauth2Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | 已更新的客户端 |  -  |
+| **400** | 请求格式错误 |  -  |
+| **401** | 未认证 |  -  |
+| **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
+| **404** | 资源不存在 |  -  |
+| **409** | 并发冲突（含陈旧基线、幂等键冲突） |  -  |
+| **429** | 触发限流，需退避后重试 |  * Retry-After - 建议等待的秒数 <br>  * X-RateLimit-Limit - 当前窗口配额 <br>  * X-RateLimit-Remaining - 当前窗口剩余配额 <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
@@ -932,8 +1294,8 @@ import type { UpdateSystemMailOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AdminApi(config);
 
@@ -967,7 +1329,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -1006,8 +1368,8 @@ import type { UpdateSystemSettingsOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AdminApi(config);
 
@@ -1041,7 +1403,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 

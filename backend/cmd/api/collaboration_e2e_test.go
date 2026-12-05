@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,7 +24,58 @@ import (
 const collaborationE2ETimeout = 10 * time.Second
 
 type e2eAuthResult struct {
-	ActorID uuid.UUID `json:"actor_id"`
+	ActorID      uuid.UUID `json:"actor_id"`
+	AccessToken  string    `json:"access_token"`
+	RefreshToken string    `json:"refresh_token"`
+}
+
+type e2eBearerTransport struct {
+	base   http.RoundTripper
+	mu     sync.RWMutex
+	token  string
+	wikiID string
+}
+
+func (tr *e2eBearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	tr.mu.RLock()
+	token := tr.token
+	wikiID := tr.wikiID
+	tr.mu.RUnlock()
+	if token != "" && clone.Header.Get("Authorization") == "" {
+		clone.Header.Set("Authorization", "Bearer "+token)
+	}
+	if wikiID != "" && clone.Header.Get("X-Wiki-ID") == "" {
+		clone.Header.Set("X-Wiki-ID", wikiID)
+	}
+	base := tr.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(clone)
+}
+
+func newE2EBearerClient() *http.Client {
+	return &http.Client{
+		Transport: &e2eBearerTransport{base: http.DefaultTransport},
+		Timeout:   collaborationE2ETimeout,
+	}
+}
+
+func setE2EBearerToken(client *http.Client, token string) {
+	if tr, ok := client.Transport.(*e2eBearerTransport); ok {
+		tr.mu.Lock()
+		tr.token = token
+		tr.mu.Unlock()
+	}
+}
+
+func setE2EWikiID(client *http.Client, wikiID string) {
+	if tr, ok := client.Transport.(*e2eBearerTransport); ok {
+		tr.mu.Lock()
+		tr.wikiID = wikiID
+		tr.mu.Unlock()
+	}
 }
 
 type e2ePage struct {
@@ -75,18 +126,13 @@ func TestCollaborationE2E(t *testing.T) {
 	firstClient, firstActor := registerE2EUser(
 		t, baseURL, firstUsername, firstUsername+"@example.invalid", password,
 	)
-	secondJar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	secondClient := &http.Client{
-		Jar: secondJar, Timeout: collaborationE2ETimeout,
-	}
+	secondClient := newE2EBearerClient()
 	secondLogin := postE2EJSON[e2eAuthResult](
 		t, secondClient, baseURL+"/api/v1/auth/login",
 		map[string]any{"identifier": firstUsername, "password": password},
 		http.StatusOK,
 	)
+	setE2EBearerToken(secondClient, secondLogin.AccessToken)
 	if secondLogin.ActorID != firstActor {
 		t.Fatalf("second client actor=%s want=%s", secondLogin.ActorID, firstActor)
 	}
@@ -255,11 +301,7 @@ func registerE2EUser(
 	baseURL, username, email, password string,
 ) (*http.Client, uuid.UUID) {
 	t.Helper()
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := &http.Client{Jar: jar, Timeout: collaborationE2ETimeout}
+	client := newE2EBearerClient()
 	result := postE2EJSON[e2eAuthResult](
 		t, client, baseURL+"/api/v1/auth/register", map[string]any{
 			"username":     username,
@@ -268,6 +310,10 @@ func registerE2EUser(
 			"display_name": username,
 		}, http.StatusCreated,
 	)
+	if result.AccessToken == "" {
+		t.Fatal("register response missing OAuth 2.0 access_token")
+	}
+	setE2EBearerToken(client, result.AccessToken)
 	return client, result.ActorID
 }
 
@@ -325,6 +371,16 @@ func dialE2ECollaboration(
 	lastSequence int64,
 ) (*websocket.Conn, e2eRecovery) {
 	t.Helper()
+	ticketResult := postE2EJSON[struct {
+		Ticket string `json:"ticket"`
+	}](
+		t, client, fmt.Sprintf("%s/api/v1/pages/%s/collaboration/tickets", baseURL, pageID),
+		map[string]any{}, http.StatusCreated,
+	)
+	if ticketResult.Ticket == "" {
+		t.Fatal("collaboration ticket response missing ticket")
+	}
+
 	httpURL, err := url.Parse(baseURL)
 	if err != nil {
 		t.Fatal(err)
@@ -341,21 +397,12 @@ func dialE2ECollaboration(
 	query := socketURL.Query()
 	query.Set("client_id", clientID.String())
 	query.Set("last_sequence", fmt.Sprintf("%d", lastSequence))
+	query.Set("ticket", ticketResult.Ticket)
 	socketURL.RawQuery = query.Encode()
 
-	header := http.Header{}
-	cookies := client.Jar.Cookies(httpURL)
-	if len(cookies) == 0 {
-		t.Fatal("authenticated client has no session cookie")
-	}
-	for _, cookie := range cookies {
-		header.Add("Cookie", cookie.String())
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), collaborationE2ETimeout)
 	defer cancel()
-	conn, response, err := websocket.Dial(ctx, socketURL.String(), &websocket.DialOptions{
-		HTTPHeader: header,
-	})
+	conn, response, err := websocket.Dial(ctx, socketURL.String(), nil)
 	if response != nil && response.Body != nil {
 		defer response.Body.Close()
 	}

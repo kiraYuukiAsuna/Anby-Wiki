@@ -29,11 +29,6 @@ import {
     CLIAuthCodeToJSON,
 } from '../models/CLIAuthCode';
 import {
-    type CLIAuthExchangeResult,
-    CLIAuthExchangeResultFromJSON,
-    CLIAuthExchangeResultToJSON,
-} from '../models/CLIAuthExchangeResult';
-import {
     type CLITokenList,
     CLITokenListFromJSON,
     CLITokenListToJSON,
@@ -54,11 +49,6 @@ import {
     DeleteCLITokenRecordsResultToJSON,
 } from '../models/DeleteCLITokenRecordsResult';
 import {
-    type ExchangeCLIAuthCodeRequest,
-    ExchangeCLIAuthCodeRequestFromJSON,
-    ExchangeCLIAuthCodeRequestToJSON,
-} from '../models/ExchangeCLIAuthCodeRequest';
-import {
     type ForgotPassword202Response,
     ForgotPassword202ResponseFromJSON,
     ForgotPassword202ResponseToJSON,
@@ -74,6 +64,11 @@ import {
     LoginRequestToJSON,
 } from '../models/LoginRequest';
 import {
+    type LogoutRequest,
+    LogoutRequestFromJSON,
+    LogoutRequestToJSON,
+} from '../models/LogoutRequest';
+import {
     type MachineActor,
     MachineActorFromJSON,
     MachineActorToJSON,
@@ -83,6 +78,61 @@ import {
     MachineActorListFromJSON,
     MachineActorListToJSON,
 } from '../models/MachineActorList';
+import {
+    type OAuthAuthorizeDecisionRequest,
+    OAuthAuthorizeDecisionRequestFromJSON,
+    OAuthAuthorizeDecisionRequestToJSON,
+} from '../models/OAuthAuthorizeDecisionRequest';
+import {
+    type OAuthAuthorizePrompt,
+    OAuthAuthorizePromptFromJSON,
+    OAuthAuthorizePromptToJSON,
+} from '../models/OAuthAuthorizePrompt';
+import {
+    type OAuthAuthorizeResult,
+    OAuthAuthorizeResultFromJSON,
+    OAuthAuthorizeResultToJSON,
+} from '../models/OAuthAuthorizeResult';
+import {
+    type OAuthIntrospectRequest,
+    OAuthIntrospectRequestFromJSON,
+    OAuthIntrospectRequestToJSON,
+} from '../models/OAuthIntrospectRequest';
+import {
+    type OAuthIntrospectResponse,
+    OAuthIntrospectResponseFromJSON,
+    OAuthIntrospectResponseToJSON,
+} from '../models/OAuthIntrospectResponse';
+import {
+    type OAuthJWKS,
+    OAuthJWKSFromJSON,
+    OAuthJWKSToJSON,
+} from '../models/OAuthJWKS';
+import {
+    type OAuthRevokeRequest,
+    OAuthRevokeRequestFromJSON,
+    OAuthRevokeRequestToJSON,
+} from '../models/OAuthRevokeRequest';
+import {
+    type OAuthRevokeResponse,
+    OAuthRevokeResponseFromJSON,
+    OAuthRevokeResponseToJSON,
+} from '../models/OAuthRevokeResponse';
+import {
+    type OAuthServerMetadata,
+    OAuthServerMetadataFromJSON,
+    OAuthServerMetadataToJSON,
+} from '../models/OAuthServerMetadata';
+import {
+    type OAuthTokenRequest,
+    OAuthTokenRequestFromJSON,
+    OAuthTokenRequestToJSON,
+} from '../models/OAuthTokenRequest';
+import {
+    type OAuthTokenResponse,
+    OAuthTokenResponseFromJSON,
+    OAuthTokenResponseToJSON,
+} from '../models/OAuthTokenResponse';
 import {
     type RegisterRequest,
     RegisterRequestFromJSON,
@@ -108,6 +158,10 @@ export interface CreateMachineActorOperationRequest {
     createMachineActorRequest: CreateMachineActorRequest;
 }
 
+export interface DecideOAuthAuthorizeRequest {
+    oAuthAuthorizeDecisionRequest: OAuthAuthorizeDecisionRequest;
+}
+
 export interface DeleteCLIAuthCodeRequest {
     id: string;
 }
@@ -116,16 +170,38 @@ export interface DeleteCLITokenRecordRequest {
     id: string;
 }
 
-export interface ExchangeCLIAuthCodeOperationRequest {
-    exchangeCLIAuthCodeRequest: ExchangeCLIAuthCodeRequest;
-}
-
 export interface ForgotPasswordOperationRequest {
     forgotPasswordRequest: ForgotPasswordRequest;
 }
 
+export interface InspectOAuthAuthorizeRequest {
+    clientId: string;
+    redirectUri: string;
+    responseType: InspectOAuthAuthorizeResponseTypeEnum;
+    scope?: string;
+    state?: string;
+    codeChallenge?: string;
+    codeChallengeMethod?: InspectOAuthAuthorizeCodeChallengeMethodEnum;
+}
+
 export interface LoginOperationRequest {
     loginRequest: LoginRequest;
+}
+
+export interface LogoutOperationRequest {
+    logoutRequest?: LogoutRequest;
+}
+
+export interface OauthIntrospectRequest {
+    oAuthIntrospectRequest: OAuthIntrospectRequest;
+}
+
+export interface OauthRevokeRequest {
+    oAuthRevokeRequest: OAuthRevokeRequest;
+}
+
+export interface OauthTokenRequest {
+    oAuthTokenRequest: OAuthTokenRequest;
 }
 
 export interface RegisterOperationRequest {
@@ -175,6 +251,14 @@ export class AuthApi extends runtime.BaseAPI {
 
         headerParameters['Content-Type'] = 'application/json';
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/auth/cli/codes`;
 
@@ -235,6 +319,14 @@ export class AuthApi extends runtime.BaseAPI {
             headerParameters['Idempotency-Key'] = String(requestParameters['idempotencyKey']);
         }
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/machine-actors`;
 
@@ -268,6 +360,61 @@ export class AuthApi extends runtime.BaseAPI {
     }
 
     /**
+     * Creates request options for decideOAuthAuthorize without sending the request
+     */
+    async decideOAuthAuthorizeRequestOpts(requestParameters: DecideOAuthAuthorizeRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['oAuthAuthorizeDecisionRequest'] == null) {
+            throw new runtime.RequiredError(
+                'oAuthAuthorizeDecisionRequest',
+                'Required parameter "oAuthAuthorizeDecisionRequest" was null or undefined when calling decideOAuthAuthorize().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/api/v1/oauth/authorize`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: OAuthAuthorizeDecisionRequestToJSON(requestParameters['oAuthAuthorizeDecisionRequest']),
+        };
+    }
+
+    /**
+     * 提交 OAuth 2.0 授权同意或拒绝决定
+     */
+    async decideOAuthAuthorizeRaw(requestParameters: DecideOAuthAuthorizeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<OAuthAuthorizeResult>> {
+        const requestOptions = await this.decideOAuthAuthorizeRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => OAuthAuthorizeResultFromJSON(jsonValue));
+    }
+
+    /**
+     * 提交 OAuth 2.0 授权同意或拒绝决定
+     */
+    async decideOAuthAuthorize(requestParameters: DecideOAuthAuthorizeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<OAuthAuthorizeResult> {
+        const response = await this.decideOAuthAuthorizeRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
      * Creates request options for deleteCLIAuthCode without sending the request
      */
     async deleteCLIAuthCodeRequestOpts(requestParameters: DeleteCLIAuthCodeRequest): Promise<runtime.RequestOpts> {
@@ -282,6 +429,14 @@ export class AuthApi extends runtime.BaseAPI {
 
         const headerParameters: runtime.HTTPHeaders = {};
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/auth/cli/codes/{id}`;
         urlPath = urlPath.replace('{id}', encodeURIComponent(String(requestParameters['id'])));
@@ -295,7 +450,7 @@ export class AuthApi extends runtime.BaseAPI {
     }
 
     /**
-     * 仅删除待兑换且未过期的授权码；不会影响已经兑换出的 CLI Token。
+     * 仅删除待兑换且未过期的授权码；不会影响已经兑换出的 OAuth 授权。
      * 删除当前账号尚未兑换的一次性 CLI 授权码
      */
     async deleteCLIAuthCodeRaw(requestParameters: DeleteCLIAuthCodeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
@@ -306,7 +461,7 @@ export class AuthApi extends runtime.BaseAPI {
     }
 
     /**
-     * 仅删除待兑换且未过期的授权码；不会影响已经兑换出的 CLI Token。
+     * 仅删除待兑换且未过期的授权码；不会影响已经兑换出的 OAuth 授权。
      * 删除当前账号尚未兑换的一次性 CLI 授权码
      */
     async deleteCLIAuthCode(requestParameters: DeleteCLIAuthCodeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
@@ -328,6 +483,14 @@ export class AuthApi extends runtime.BaseAPI {
 
         const headerParameters: runtime.HTTPHeaders = {};
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/auth/cli/token-records/{id}`;
         urlPath = urlPath.replace('{id}', encodeURIComponent(String(requestParameters['id'])));
@@ -341,8 +504,8 @@ export class AuthApi extends runtime.BaseAPI {
     }
 
     /**
-     * 只允许删除已撤销或已过期的记录；active Token 必须先撤销。
-     * 删除当前账号的单个已失效 CLI Token 记录
+     * 只允许删除已撤销或已过期的记录；active 授权必须先撤销。
+     * 删除当前账号的单个已失效 CLI 授权记录
      */
     async deleteCLITokenRecordRaw(requestParameters: DeleteCLITokenRecordRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
         const requestOptions = await this.deleteCLITokenRecordRequestOpts(requestParameters);
@@ -352,8 +515,8 @@ export class AuthApi extends runtime.BaseAPI {
     }
 
     /**
-     * 只允许删除已撤销或已过期的记录；active Token 必须先撤销。
-     * 删除当前账号的单个已失效 CLI Token 记录
+     * 只允许删除已撤销或已过期的记录；active 授权必须先撤销。
+     * 删除当前账号的单个已失效 CLI 授权记录
      */
     async deleteCLITokenRecord(requestParameters: DeleteCLITokenRecordRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.deleteCLITokenRecordRaw(requestParameters, initOverrides);
@@ -367,6 +530,14 @@ export class AuthApi extends runtime.BaseAPI {
 
         const headerParameters: runtime.HTTPHeaders = {};
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/auth/cli/token-records`;
 
@@ -395,55 +566,6 @@ export class AuthApi extends runtime.BaseAPI {
      */
     async deleteInactiveCLITokenRecords(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DeleteCLITokenRecordsResult> {
         const response = await this.deleteInactiveCLITokenRecordsRaw(initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * Creates request options for exchangeCLIAuthCode without sending the request
-     */
-    async exchangeCLIAuthCodeRequestOpts(requestParameters: ExchangeCLIAuthCodeOperationRequest): Promise<runtime.RequestOpts> {
-        if (requestParameters['exchangeCLIAuthCodeRequest'] == null) {
-            throw new runtime.RequiredError(
-                'exchangeCLIAuthCodeRequest',
-                'Required parameter "exchangeCLIAuthCodeRequest" was null or undefined when calling exchangeCLIAuthCode().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        headerParameters['Content-Type'] = 'application/json';
-
-
-        let urlPath = `/api/v1/auth/cli/exchange`;
-
-        return {
-            path: urlPath,
-            method: 'POST',
-            headers: headerParameters,
-            query: queryParameters,
-            body: ExchangeCLIAuthCodeRequestToJSON(requestParameters['exchangeCLIAuthCodeRequest']),
-        };
-    }
-
-    /**
-     * CLI 用短时授权码换取只显示一次的 Bearer Token。
-     * 兑换一次性授权码
-     */
-    async exchangeCLIAuthCodeRaw(requestParameters: ExchangeCLIAuthCodeOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CLIAuthExchangeResult>> {
-        const requestOptions = await this.exchangeCLIAuthCodeRequestOpts(requestParameters);
-        const response = await this.request(requestOptions, initOverrides);
-
-        return new runtime.JSONApiResponse(response, (jsonValue) => CLIAuthExchangeResultFromJSON(jsonValue));
-    }
-
-    /**
-     * CLI 用短时授权码换取只显示一次的 Bearer Token。
-     * 兑换一次性授权码
-     */
-    async exchangeCLIAuthCode(requestParameters: ExchangeCLIAuthCodeOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CLIAuthExchangeResult> {
-        const response = await this.exchangeCLIAuthCodeRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -495,6 +617,80 @@ export class AuthApi extends runtime.BaseAPI {
     }
 
     /**
+     * Creates request options for getOAuthJWKS without sending the request
+     */
+    async getOAuthJWKSRequestOpts(): Promise<runtime.RequestOpts> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/.well-known/jwks.json`;
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * 获取 JWT Access Token 公钥集（RFC 7517 JWKS）
+     */
+    async getOAuthJWKSRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<OAuthJWKS>> {
+        const requestOptions = await this.getOAuthJWKSRequestOpts();
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => OAuthJWKSFromJSON(jsonValue));
+    }
+
+    /**
+     * 获取 JWT Access Token 公钥集（RFC 7517 JWKS）
+     */
+    async getOAuthJWKS(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<OAuthJWKS> {
+        const response = await this.getOAuthJWKSRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for getOAuthServerMetadata without sending the request
+     */
+    async getOAuthServerMetadataRequestOpts(): Promise<runtime.RequestOpts> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/.well-known/oauth-authorization-server`;
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * 获取 OAuth 2.0 授权服务器元数据（RFC 8414）
+     */
+    async getOAuthServerMetadataRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<OAuthServerMetadata>> {
+        const requestOptions = await this.getOAuthServerMetadataRequestOpts();
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => OAuthServerMetadataFromJSON(jsonValue));
+    }
+
+    /**
+     * 获取 OAuth 2.0 授权服务器元数据（RFC 8414）
+     */
+    async getOAuthServerMetadata(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<OAuthServerMetadata> {
+        const response = await this.getOAuthServerMetadataRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
      * Creates request options for getSession without sending the request
      */
     async getSessionRequestOpts(): Promise<runtime.RequestOpts> {
@@ -502,6 +698,14 @@ export class AuthApi extends runtime.BaseAPI {
 
         const headerParameters: runtime.HTTPHeaders = {};
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/auth/session`;
 
@@ -514,7 +718,7 @@ export class AuthApi extends runtime.BaseAPI {
     }
 
     /**
-     * 获取当前登录 Actor
+     * 获取当前 OAuth 2.0 Bearer 令牌对应的 Actor 与授权信息
      */
     async getSessionRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AuthSession>> {
         const requestOptions = await this.getSessionRequestOpts();
@@ -524,10 +728,104 @@ export class AuthApi extends runtime.BaseAPI {
     }
 
     /**
-     * 获取当前登录 Actor
+     * 获取当前 OAuth 2.0 Bearer 令牌对应的 Actor 与授权信息
      */
     async getSession(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AuthSession> {
         const response = await this.getSessionRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for inspectOAuthAuthorize without sending the request
+     */
+    async inspectOAuthAuthorizeRequestOpts(requestParameters: InspectOAuthAuthorizeRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['clientId'] == null) {
+            throw new runtime.RequiredError(
+                'clientId',
+                'Required parameter "clientId" was null or undefined when calling inspectOAuthAuthorize().'
+            );
+        }
+
+        if (requestParameters['redirectUri'] == null) {
+            throw new runtime.RequiredError(
+                'redirectUri',
+                'Required parameter "redirectUri" was null or undefined when calling inspectOAuthAuthorize().'
+            );
+        }
+
+        if (requestParameters['responseType'] == null) {
+            throw new runtime.RequiredError(
+                'responseType',
+                'Required parameter "responseType" was null or undefined when calling inspectOAuthAuthorize().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['clientId'] != null) {
+            queryParameters['client_id'] = requestParameters['clientId'];
+        }
+
+        if (requestParameters['redirectUri'] != null) {
+            queryParameters['redirect_uri'] = requestParameters['redirectUri'];
+        }
+
+        if (requestParameters['responseType'] != null) {
+            queryParameters['response_type'] = requestParameters['responseType'];
+        }
+
+        if (requestParameters['scope'] != null) {
+            queryParameters['scope'] = requestParameters['scope'];
+        }
+
+        if (requestParameters['state'] != null) {
+            queryParameters['state'] = requestParameters['state'];
+        }
+
+        if (requestParameters['codeChallenge'] != null) {
+            queryParameters['code_challenge'] = requestParameters['codeChallenge'];
+        }
+
+        if (requestParameters['codeChallengeMethod'] != null) {
+            queryParameters['code_challenge_method'] = requestParameters['codeChallengeMethod'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/api/v1/oauth/authorize`;
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * 校验 OAuth 2.0 授权请求并返回同意页所需元数据
+     */
+    async inspectOAuthAuthorizeRaw(requestParameters: InspectOAuthAuthorizeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<OAuthAuthorizePrompt>> {
+        const requestOptions = await this.inspectOAuthAuthorizeRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => OAuthAuthorizePromptFromJSON(jsonValue));
+    }
+
+    /**
+     * 校验 OAuth 2.0 授权请求并返回同意页所需元数据
+     */
+    async inspectOAuthAuthorize(requestParameters: InspectOAuthAuthorizeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<OAuthAuthorizePrompt> {
+        const response = await this.inspectOAuthAuthorizeRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -539,6 +837,14 @@ export class AuthApi extends runtime.BaseAPI {
 
         const headerParameters: runtime.HTTPHeaders = {};
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/auth/cli/actors`;
 
@@ -578,6 +884,14 @@ export class AuthApi extends runtime.BaseAPI {
 
         const headerParameters: runtime.HTTPHeaders = {};
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/auth/cli/tokens`;
 
@@ -615,6 +929,14 @@ export class AuthApi extends runtime.BaseAPI {
 
         const headerParameters: runtime.HTTPHeaders = {};
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/machine-actors`;
 
@@ -674,7 +996,7 @@ export class AuthApi extends runtime.BaseAPI {
     }
 
     /**
-     * 使用用户名或邮箱和密码登录
+     * 使用用户名或邮箱和密码登录并签发 OAuth 2.0 令牌
      */
     async loginRaw(requestParameters: LoginOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AuthResult>> {
         const requestOptions = await this.loginRequestOpts(requestParameters);
@@ -684,7 +1006,7 @@ export class AuthApi extends runtime.BaseAPI {
     }
 
     /**
-     * 使用用户名或邮箱和密码登录
+     * 使用用户名或邮箱和密码登录并签发 OAuth 2.0 令牌
      */
     async login(requestParameters: LoginOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AuthResult> {
         const response = await this.loginRaw(requestParameters, initOverrides);
@@ -694,10 +1016,12 @@ export class AuthApi extends runtime.BaseAPI {
     /**
      * Creates request options for logout without sending the request
      */
-    async logoutRequestOpts(): Promise<runtime.RequestOpts> {
+    async logoutRequestOpts(requestParameters: LogoutOperationRequest): Promise<runtime.RequestOpts> {
         const queryParameters: any = {};
 
         const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
 
 
         let urlPath = `/api/v1/auth/logout`;
@@ -707,24 +1031,176 @@ export class AuthApi extends runtime.BaseAPI {
             method: 'POST',
             headers: headerParameters,
             query: queryParameters,
+            body: LogoutRequestToJSON(requestParameters['logoutRequest']),
         };
     }
 
     /**
-     * 吊销当前服务端 session 并清除 cookie
+     * 吊销当前 OAuth 授权会话及关联 Access/Refresh Token
      */
-    async logoutRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
-        const requestOptions = await this.logoutRequestOpts();
+    async logoutRaw(requestParameters: LogoutOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        const requestOptions = await this.logoutRequestOpts(requestParameters);
         const response = await this.request(requestOptions, initOverrides);
 
         return new runtime.VoidApiResponse(response);
     }
 
     /**
-     * 吊销当前服务端 session 并清除 cookie
+     * 吊销当前 OAuth 授权会话及关联 Access/Refresh Token
      */
-    async logout(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
-        await this.logoutRaw(initOverrides);
+    async logout(requestParameters: LogoutOperationRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.logoutRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * Creates request options for oauthIntrospect without sending the request
+     */
+    async oauthIntrospectRequestOpts(requestParameters: OauthIntrospectRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['oAuthIntrospectRequest'] == null) {
+            throw new runtime.RequiredError(
+                'oAuthIntrospectRequest',
+                'Required parameter "oAuthIntrospectRequest" was null or undefined when calling oauthIntrospect().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/oauth/introspect`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: OAuthIntrospectRequestToJSON(requestParameters['oAuthIntrospectRequest']),
+        };
+    }
+
+    /**
+     * OAuth 2.0 令牌自省端点（RFC 7662）
+     */
+    async oauthIntrospectRaw(requestParameters: OauthIntrospectRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<OAuthIntrospectResponse>> {
+        const requestOptions = await this.oauthIntrospectRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => OAuthIntrospectResponseFromJSON(jsonValue));
+    }
+
+    /**
+     * OAuth 2.0 令牌自省端点（RFC 7662）
+     */
+    async oauthIntrospect(requestParameters: OauthIntrospectRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<OAuthIntrospectResponse> {
+        const response = await this.oauthIntrospectRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for oauthRevoke without sending the request
+     */
+    async oauthRevokeRequestOpts(requestParameters: OauthRevokeRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['oAuthRevokeRequest'] == null) {
+            throw new runtime.RequiredError(
+                'oAuthRevokeRequest',
+                'Required parameter "oAuthRevokeRequest" was null or undefined when calling oauthRevoke().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+
+        let urlPath = `/oauth/revoke`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: OAuthRevokeRequestToJSON(requestParameters['oAuthRevokeRequest']),
+        };
+    }
+
+    /**
+     * OAuth 2.0 令牌吊销端点（RFC 7009）
+     */
+    async oauthRevokeRaw(requestParameters: OauthRevokeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<OAuthRevokeResponse>> {
+        const requestOptions = await this.oauthRevokeRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => OAuthRevokeResponseFromJSON(jsonValue));
+    }
+
+    /**
+     * OAuth 2.0 令牌吊销端点（RFC 7009）
+     */
+    async oauthRevoke(requestParameters: OauthRevokeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<OAuthRevokeResponse> {
+        const response = await this.oauthRevokeRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for oauthToken without sending the request
+     */
+    async oauthTokenRequestOpts(requestParameters: OauthTokenRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['oAuthTokenRequest'] == null) {
+            throw new runtime.RequiredError(
+                'oAuthTokenRequest',
+                'Required parameter "oAuthTokenRequest" was null or undefined when calling oauthToken().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+
+        let urlPath = `/oauth/token`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: OAuthTokenRequestToJSON(requestParameters['oAuthTokenRequest']),
+        };
+    }
+
+    /**
+     * 符合 RFC 6749 §5.1/§5.2，同时支持 application/x-www-form-urlencoded 与 application/json， 以及 HTTP Basic 或请求体传递客户端凭证。支持 authorization_code（PKCE S256）与 refresh_token（严格轮换与重放检测）。
+     * OAuth 2.0 令牌端点（授权码兑换与刷新令牌轮换）
+     */
+    async oauthTokenRaw(requestParameters: OauthTokenRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<OAuthTokenResponse>> {
+        const requestOptions = await this.oauthTokenRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => OAuthTokenResponseFromJSON(jsonValue));
+    }
+
+    /**
+     * 符合 RFC 6749 §5.1/§5.2，同时支持 application/x-www-form-urlencoded 与 application/json， 以及 HTTP Basic 或请求体传递客户端凭证。支持 authorization_code（PKCE S256）与 refresh_token（严格轮换与重放检测）。
+     * OAuth 2.0 令牌端点（授权码兑换与刷新令牌轮换）
+     */
+    async oauthToken(requestParameters: OauthTokenRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<OAuthTokenResponse> {
+        const response = await this.oauthTokenRaw(requestParameters, initOverrides);
+        return await response.value();
     }
 
     /**
@@ -757,8 +1233,8 @@ export class AuthApi extends runtime.BaseAPI {
     }
 
     /**
-     * 用户名和邮箱均不区分大小写且全局唯一。每个账号会创建独立私有 Wiki， 并成为该 Wiki 的管理员；注册默认关闭，部署方须通过 AUTH_REGISTRATION_ENABLED 显式开启。
-     * 注册本地账号并建立会话
+     * 用户名和邮箱均不区分大小写且全局唯一。每个账号会创建独立私有 Wiki， 并成为该 Wiki 的管理员；注册开关由系统管理台（system_runtime_config）在线控制。
+     * 注册本地账号并签发 OAuth 2.0 令牌
      */
     async registerRaw(requestParameters: RegisterOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AuthResult>> {
         const requestOptions = await this.registerRequestOpts(requestParameters);
@@ -768,8 +1244,8 @@ export class AuthApi extends runtime.BaseAPI {
     }
 
     /**
-     * 用户名和邮箱均不区分大小写且全局唯一。每个账号会创建独立私有 Wiki， 并成为该 Wiki 的管理员；注册默认关闭，部署方须通过 AUTH_REGISTRATION_ENABLED 显式开启。
-     * 注册本地账号并建立会话
+     * 用户名和邮箱均不区分大小写且全局唯一。每个账号会创建独立私有 Wiki， 并成为该 Wiki 的管理员；注册开关由系统管理台（system_runtime_config）在线控制。
+     * 注册本地账号并签发 OAuth 2.0 令牌
      */
     async register(requestParameters: RegisterOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AuthResult> {
         const response = await this.registerRaw(requestParameters, initOverrides);
@@ -839,6 +1315,14 @@ export class AuthApi extends runtime.BaseAPI {
 
         const headerParameters: runtime.HTTPHeaders = {};
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/auth/cli/tokens/{id}`;
         urlPath = urlPath.replace('{id}', encodeURIComponent(String(requestParameters['id'])));
@@ -869,50 +1353,6 @@ export class AuthApi extends runtime.BaseAPI {
     }
 
     /**
-     * Creates request options for revokeCurrentCLIToken without sending the request
-     */
-    async revokeCurrentCLITokenRequestOpts(): Promise<runtime.RequestOpts> {
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/api/v1/auth/cli/token`;
-
-        return {
-            path: urlPath,
-            method: 'DELETE',
-            headers: headerParameters,
-            query: queryParameters,
-        };
-    }
-
-    /**
-     * 撤销当前 Bearer Token
-     */
-    async revokeCurrentCLITokenRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
-        const requestOptions = await this.revokeCurrentCLITokenRequestOpts();
-        const response = await this.request(requestOptions, initOverrides);
-
-        return new runtime.VoidApiResponse(response);
-    }
-
-    /**
-     * 撤销当前 Bearer Token
-     */
-    async revokeCurrentCLIToken(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
-        await this.revokeCurrentCLITokenRaw(initOverrides);
-    }
-
-    /**
      * Creates request options for setMachineActorStatus without sending the request
      */
     async setMachineActorStatusRequestOpts(requestParameters: SetMachineActorStatusOperationRequest): Promise<runtime.RequestOpts> {
@@ -936,6 +1376,14 @@ export class AuthApi extends runtime.BaseAPI {
 
         headerParameters['Content-Type'] = 'application/json';
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/machine-actors/{id}/status`;
         urlPath = urlPath.replace('{id}', encodeURIComponent(String(requestParameters['id'])));
@@ -1063,3 +1511,18 @@ export class AuthApi extends runtime.BaseAPI {
     }
 
 }
+
+/**
+ * @export
+ */
+export const InspectOAuthAuthorizeResponseTypeEnum = {
+    Code: 'code'
+} as const;
+export type InspectOAuthAuthorizeResponseTypeEnum = typeof InspectOAuthAuthorizeResponseTypeEnum[keyof typeof InspectOAuthAuthorizeResponseTypeEnum];
+/**
+ * @export
+ */
+export const InspectOAuthAuthorizeCodeChallengeMethodEnum = {
+    S256: 'S256'
+} as const;
+export type InspectOAuthAuthorizeCodeChallengeMethodEnum = typeof InspectOAuthAuthorizeCodeChallengeMethodEnum[keyof typeof InspectOAuthAuthorizeCodeChallengeMethodEnum];

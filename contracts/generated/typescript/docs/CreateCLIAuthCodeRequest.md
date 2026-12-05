@@ -8,7 +8,6 @@ Name | Type
 ------------ | -------------
 `actorId` | string
 `name` | string
-`tokenTtlDays` | number
 
 ## Example
 
@@ -19,7 +18,6 @@ import type { CreateCLIAuthCodeRequest } from ''
 const example = {
   "actorId": null,
   "name": null,
-  "tokenTtlDays": null,
 } satisfies CreateCLIAuthCodeRequest
 
 console.log(example)

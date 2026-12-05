@@ -7,6 +7,8 @@
 Name | Type
 ------------ | -------------
 `registrationEnabled` | boolean
+`accessTokenTtlSeconds` | number
+`refreshTokenTtlSeconds` | number
 `updatedAt` | Date
 
 ## Example
@@ -17,6 +19,8 @@ import type { SystemSettings } from ''
 // TODO: Update the object below with actual values
 const example = {
   "registrationEnabled": null,
+  "accessTokenTtlSeconds": null,
+  "refreshTokenTtlSeconds": null,
   "updatedAt": null,
 } satisfies SystemSettings
 

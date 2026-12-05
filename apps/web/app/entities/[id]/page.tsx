@@ -1,6 +1,9 @@
+"use client";
+
 import Link from "next/link";
 import { Network } from "lucide-react";
-import { notFound } from "next/navigation";
+import { useParams } from "next/navigation";
+import useSWR from "swr";
 
 import {
   DetailRows,
@@ -11,19 +14,35 @@ import { EntityFederationPanel } from "@/components/knowledge/entity-federation-
 import { EntityMergePanel } from "@/components/knowledge/entity-merge-panel";
 import { EntityMetadataManager } from "@/components/knowledge/entity-metadata-manager";
 import { ReferenceUsagePanel } from "@/components/knowledge/reference-usage-panel";
-import { fetchEntityDetail } from "@/lib/knowledge";
+import {
+  PageErrorState,
+  PageLoadingState,
+  PageNotFoundState,
+} from "@/components/page-state";
 import { ENTITY_STATUS_LABELS } from "@/lib/display-labels";
+import { fetchEntityDetail } from "@/lib/knowledge";
 
-export const dynamic = "force-dynamic";
+export default function EntityDetailPage() {
+  const params = useParams<{ id?: string }>();
+  const id = typeof params.id === "string" ? params.id : "";
 
-export default async function EntityDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  const result = await fetchEntityDetail(id);
-  if (result.kind === "not_found") notFound();
+  const { data: result, error, isLoading, mutate } = useSWR(
+    id ? ["entity-detail", id] : null,
+    ([, entityId]) => fetchEntityDetail(entityId),
+  );
+
+  if (!id) {
+    return <PageNotFoundState />;
+  }
+  if (isLoading && !result) {
+    return <PageLoadingState />;
+  }
+  if (error) {
+    return <PageErrorState onRetry={() => void mutate()} />;
+  }
+  if (!result || result.kind === "not_found") {
+    return <PageNotFoundState />;
+  }
 
   const { detail, usages } = result;
   const title =

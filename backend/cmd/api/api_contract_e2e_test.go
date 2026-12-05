@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -48,12 +47,14 @@ func TestAPIContractE2E(t *testing.T) {
 
 	assertE2EStatus(t, doE2ERequest(t, editor, http.MethodPost,
 		baseURL+"/api/v1/auth/logout", nil, nil), http.StatusNoContent)
+	setE2EBearerToken(editor, "")
 	covered["logout"] = true
-	assertE2EStatus(t, doE2ERequest(t, editor, http.MethodPost,
+	loginResult := postE2EJSON[e2eAuthResult](t, editor,
 		baseURL+"/api/v1/auth/login", map[string]any{
 			"identifier": "api_editor_" + runID,
 			"password":   password,
-		}, nil), http.StatusOK)
+		}, http.StatusOK)
+	setE2EBearerToken(editor, loginResult.AccessToken)
 	covered["login"] = true
 
 	operations := loadOpenAPIOperations(t)
@@ -118,11 +119,7 @@ func apiE2EAdmin(
 	}
 	username := "api_e2e_admin_" + runID
 	email := username + "@example.invalid"
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := &http.Client{Jar: jar, Timeout: collaborationE2ETimeout}
+	client := newE2EBearerClient()
 	response := postE2ERaw(t, client, baseURL+"/api/v1/auth/register",
 		map[string]any{
 			"username": username, "email": email, "password": password,
@@ -134,6 +131,7 @@ func apiE2EAdmin(
 		if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
 			t.Fatal(err)
 		}
+		setE2EBearerToken(client, result.AccessToken)
 		return client, result.ActorID
 	}
 	if response.StatusCode != http.StatusConflict {
@@ -152,6 +150,7 @@ func apiE2EAdmin(
 	if err := json.NewDecoder(login.Body).Decode(&result); err != nil {
 		t.Fatal(err)
 	}
+	setE2EBearerToken(client, result.AccessToken)
 	return client, result.ActorID
 }
 
@@ -212,6 +211,7 @@ func e2eOperationPath(operation apiE2EOperation) string {
 		"{version}":     "1",
 		"{section_key}": "missing",
 		"{slug}":        "missing",
+		"{client_id}":   "missing-client",
 	}
 	result := operation.Path
 	for placeholder, value := range replacements {

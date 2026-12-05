@@ -42,6 +42,6 @@ func run(username string, grant bool) error {
 		return err
 	}
 	defer pool.Close()
-	service := auth.NewService(pool, db.NewTxManager(pool), id.NewGenerator(), cfg.SessionTTL)
+	service := auth.NewService(pool, db.NewTxManager(pool), id.NewGenerator())
 	return service.SetSystemAdminByUsername(ctx, username, grant)
 }

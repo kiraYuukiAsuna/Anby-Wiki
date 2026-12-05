@@ -13,6 +13,12 @@ Name | Type
 `wikiName` | string
 `mainNamespaceId` | string
 `displayName` | string
+`tokenType` | string
+`accessToken` | string
+`expiresIn` | number
+`refreshToken` | string
+`refreshExpiresIn` | number
+`scope` | string
 
 ## Example
 
@@ -28,6 +34,12 @@ const example = {
   "wikiName": null,
   "mainNamespaceId": null,
   "displayName": null,
+  "tokenType": null,
+  "accessToken": null,
+  "expiresIn": null,
+  "refreshToken": null,
+  "refreshExpiresIn": null,
+  "scope": null,
 } satisfies AuthResult
 
 console.log(example)

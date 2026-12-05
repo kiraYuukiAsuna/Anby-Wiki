@@ -11,22 +11,19 @@ import (
 
 const (
 	DevActorHeader    = "X-Actor-ID"
-	WikiContextCookie = "anby_wiki_id"
 	WikiContextHeader = "X-Wiki-ID"
 )
 
-// Authenticator resolves a session cookie, or an explicitly enabled
-// development/test header. It never derives authorization permissions.
+// Authenticator resolves an OAuth 2.0 Bearer JWT access token, or an explicitly
+// enabled development/test header. It never reads cookies or caches roles.
 type Authenticator struct {
 	service        *Service
-	sessionCookie  string
 	allowDevHeader bool
 }
 
-func NewAuthenticator(service *Service, sessionCookie string, allowDevHeader bool) *Authenticator {
+func NewAuthenticator(service *Service, allowDevHeader bool) *Authenticator {
 	return &Authenticator{
 		service:        service,
-		sessionCookie:  sessionCookie,
 		allowDevHeader: allowDevHeader,
 	}
 }
@@ -39,20 +36,13 @@ func (a *Authenticator) Authenticate(ctx context.Context, request *http.Request)
 	if err != nil {
 		return Principal{}, false, nil
 	}
-	if cookie, cookieErr := request.Cookie(a.sessionCookie); cookieErr == nil {
-		principal, err = a.service.ResolveSession(ctx, cookie.Value, requestedWikiID)
-		if errors.Is(err, ErrUnauthenticated) {
-			return Principal{}, false, nil
-		}
-		return principal, err == nil, err
-	}
 	if authorization := strings.TrimSpace(request.Header.Get("Authorization")); authorization != "" {
 		scheme, token, found := strings.Cut(authorization, " ")
 		if !found || !strings.EqualFold(scheme, "Bearer") ||
 			strings.TrimSpace(token) == "" {
 			return Principal{}, false, nil
 		}
-		principal, err = a.service.ResolveCLIToken(ctx, strings.TrimSpace(token), requestedWikiID)
+		principal, err = a.service.ResolveAccessToken(ctx, strings.TrimSpace(token), requestedWikiID)
 		if errors.Is(err, ErrUnauthenticated) {
 			return Principal{}, false, nil
 		}
@@ -78,11 +68,6 @@ func (a *Authenticator) Authenticate(ctx context.Context, request *http.Request)
 
 func requestedWikiIDFrom(request *http.Request) (uuid.UUID, error) {
 	raw := strings.TrimSpace(request.Header.Get(WikiContextHeader))
-	if raw == "" {
-		if cookie, err := request.Cookie(WikiContextCookie); err == nil {
-			raw = strings.TrimSpace(cookie.Value)
-		}
-	}
 	if raw == "" {
 		return uuid.Nil, nil
 	}

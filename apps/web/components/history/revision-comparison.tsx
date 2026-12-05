@@ -9,6 +9,7 @@ import { useSession } from "@/lib/auth";
 import { historyApi } from "@/lib/api";
 import useSWR from "swr";
 import { parseDocument } from "@/lib/ast/schema";
+import { hydrateAuthenticatedAssets } from "@/lib/hydrate-asset-elements";
 import { blockElements, decorateComparison, filterComparison } from "@/lib/history/decorate-diff";
 import { buildVisualChanges, changeLabels, indexDocument } from "@/lib/history/visual-diff";
 import { cn } from "@/lib/utils";
@@ -40,6 +41,12 @@ export function RevisionComparison({ pageId, before, after, diff }: { pageId: st
     const [oldRoot, newRoot] = roots.current;
     if (!oldRoot || !newRoot) return;
     decorateComparison([oldRoot, newRoot], [oldHTML, newHTML], changes, [indexes[0], indexes[1]]);
+    const cleanupOld = hydrateAuthenticatedAssets(oldRoot);
+    const cleanupNew = hydrateAuthenticatedAssets(newRoot);
+    return () => {
+      cleanupOld();
+      cleanupNew();
+    };
   }, [oldHTML, newHTML, changes, indexes, mode]);
 
   useEffect(() => {

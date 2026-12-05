@@ -182,17 +182,19 @@ func main() {
 		governanceAPI.WithRevisionStorage(writeAPI.pages)
 		importRepo := importer.NewRepository(pool)
 		importAPI = NewImportAPI(importer.NewService(importRepo, db.NewTxManager(pool), id.NewGenerator()))
-		authService := authdomain.NewService(pool, db.NewTxManager(pool), id.NewGenerator(), cfg.SessionTTL)
+		authService := authdomain.NewService(pool, db.NewTxManager(pool), id.NewGenerator())
 		if err := authService.ConfigureSecurity(cfg.AIConfigMasterKey); err != nil {
 			logger.Error("初始化账号安全加密失败")
 			os.Exit(1)
 		}
+		if cfg.Env == "production" {
+			authService.RequireEncryptedKeys()
+		}
 		deps.Authenticator = authdomain.NewAuthenticator(
-			authService, cfg.SessionCookieName, allowDevActorHeader,
+			authService, allowDevActorHeader,
 		)
 		authAPI = NewAuthAPI(
-			authService, cfg.SessionCookieName, cfg.SessionCookieSecure,
-			cfg.AuthRegistrationEnabled,
+			authService, cfg.AuthRegistrationEnabled,
 		)
 		collaborationService := collaboration.NewService(
 			pool, db.NewTxManager(pool), id.NewGenerator(),
@@ -218,7 +220,7 @@ func main() {
 			governance.NewAuthorizationService(pool),
 			collaborationHub,
 			cfg.CollaborationOriginPatterns,
-		)
+		).WithAuthService(authService)
 		collectionAPI = NewCollectionAPI(
 			collection.NewService(
 				collection.NewRepository(pool), page.NewRepository(pool),

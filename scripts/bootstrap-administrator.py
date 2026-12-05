@@ -24,12 +24,12 @@ def main() -> None:
         return
     values = load(environment)
     base = "http://127.0.0.1:" + values.get("WEB_PORT", "60019")
-    cookie = None
+    access_token = None
 
     def request(path, payload=None, method="GET"):
         headers = {"Content-Type": "application/json"}
-        if cookie:
-            headers["Cookie"] = cookie
+        if access_token:
+            headers["Authorization"] = f"Bearer {access_token}"
         data = None if payload is None else json.dumps(payload).encode()
         req = urllib.request.Request(base + path, data=data, method=method, headers=headers)
         try:
@@ -45,9 +45,10 @@ def main() -> None:
             raise ValueError("Initial administrator requires registration enabled on the private loopback service.") from None
         response = request("/api/v1/auth/register", {key: credentials[key] for key in ["username", "email", "password", "display_name"]}, "POST")
     with response:
-        cookie = response.headers.get("Set-Cookie", "").split(";", 1)[0]
-        if not cookie:
-            raise ValueError("Administrator API did not establish a session.")
+        payload = json.loads(response.read().decode("utf-8"))
+        access_token = payload.get("access_token", "")
+        if not access_token:
+            raise ValueError("Administrator API did not issue an OAuth access token.")
     try:
         with request("/api/v1/admin/users") as response:
             if response.status != 200:

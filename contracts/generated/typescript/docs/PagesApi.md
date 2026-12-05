@@ -4,6 +4,7 @@ All URIs are relative to *http://localhost:3000*
 
 | Method | HTTP request | Description |
 |------------- | ------------- | -------------|
+| [**createCollaborationTicket**](PagesApi.md#createcollaborationticket) | **POST** /api/v1/pages/{id}/collaboration/tickets | 为浏览器协作 WebSocket 签发一次性短效票据（30 秒有效） |
 | [**createPage**](PagesApi.md#createpageoperation) | **POST** /api/v1/pages | 创建页面 |
 | [**createPageRedirect**](PagesApi.md#createpageredirectoperation) | **POST** /api/v1/pages/{id}/redirect | 创建或更新页面重定向 |
 | [**deleteBlockRedirect**](PagesApi.md#deleteblockredirect) | **DELETE** /api/v1/pages/{id}/block-redirects/{block_id} | 删除错误的章节迁移映射（审计历史保留） |
@@ -15,6 +16,82 @@ All URIs are relative to *http://localhost:3000*
 | [**renamePage**](PagesApi.md#renamepageoperation) | **POST** /api/v1/pages/{id}/rename | 页面改名 |
 | [**upsertBlockRedirect**](PagesApi.md#upsertblockredirectoperation) | **PUT** /api/v1/pages/{id}/block-redirects/{block_id} | 创建或更新稳定章节迁移映射 |
 
+
+
+## createCollaborationTicket
+
+> CollaborationTicket createCollaborationTicket(id)
+
+为浏览器协作 WebSocket 签发一次性短效票据（30 秒有效）
+
+需要当前页面编辑权限与 wiki:write Scope；票据仅可消费一次且绑定当前 Wiki 与 Page。
+
+### Example
+
+```ts
+import {
+  Configuration,
+  PagesApi,
+} from '';
+import type { CreateCollaborationTicketRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
+  });
+  const api = new PagesApi(config);
+
+  const body = {
+    // string | 页面 ID（UUIDv7）
+    id: 38400000-8cf0-11bd-b23e-10b96e4ef00d,
+  } satisfies CreateCollaborationTicketRequest;
+
+  try {
+    const data = await api.createCollaborationTicket(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **id** | `string` | 页面 ID（UUIDv7） | [Defaults to `undefined`] |
+
+### Return type
+
+[**CollaborationTicket**](CollaborationTicket.md)
+
+### Authorization
+
+[oauth2Bearer](../README.md#oauth2Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **201** | 一次性协作票据 |  -  |
+| **400** | 请求格式错误 |  -  |
+| **401** | 未认证 |  -  |
+| **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
+| **404** | 资源不存在 |  -  |
+| **500** | 服务端内部错误 |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
 
 ## createPage
@@ -37,10 +114,8 @@ import type { CreatePageOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new PagesApi(config);
 
@@ -74,7 +149,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -116,10 +191,8 @@ import type { CreatePageRedirectOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new PagesApi(config);
 
@@ -156,7 +229,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -197,10 +270,8 @@ import type { DeleteBlockRedirectRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new PagesApi(config);
 
@@ -237,7 +308,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -275,10 +346,8 @@ import type { DeletePageRedirectRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new PagesApi(config);
 
@@ -312,7 +381,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -353,10 +422,8 @@ import type { ExecutePageButtonWebhookOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new PagesApi(config);
 
@@ -396,7 +463,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -436,10 +503,8 @@ import type { GetPageRedirectRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new PagesApi(config);
 
@@ -473,7 +538,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -510,10 +575,8 @@ import type { ListBlockRedirectsRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new PagesApi(config);
 
@@ -547,7 +610,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -585,10 +648,8 @@ import type { PublishRevisionOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new PagesApi(config);
 
@@ -625,7 +686,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -667,10 +728,8 @@ import type { RenamePageOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new PagesApi(config);
 
@@ -707,7 +766,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -749,10 +808,8 @@ import type { UpsertBlockRedirectOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new PagesApi(config);
 
@@ -792,7 +849,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 

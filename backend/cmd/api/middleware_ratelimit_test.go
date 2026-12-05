@@ -55,7 +55,7 @@ func TestRateLimitSeparatesCredentialsAndQueries(t *testing.T) {
 	for range 12 {
 		request(http.MethodGet, "/api/v1/auth/session", "172.25.0.1", "203.0.113.7", http.StatusNoContent)
 	}
-	for _, path := range []string{"/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/cli/exchange"} {
+	for _, path := range []string{"/api/v1/auth/login", "/api/v1/auth/register", "/oauth/token"} {
 		w := request(http.MethodPost, path, "172.25.0.1", "203.0.113.7", http.StatusNoContent)
 		if w.Header().Get("X-RateLimit-Limit") != "3" {
 			t.Fatal("credential attempt did not use auth quota")

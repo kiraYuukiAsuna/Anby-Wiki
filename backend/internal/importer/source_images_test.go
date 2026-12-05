@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -438,7 +437,7 @@ func TestPipelineSourceImagesEndToEnd(t *testing.T) {
 	}
 
 	txm, ids := db.NewTxManager(pool), id.NewGenerator()
-	auth := authdomain.NewService(pool, txm, ids, time.Hour)
+	auth := authdomain.NewService(pool, txm, ids)
 	owner, err := auth.Register(ctx, authdomain.RegisterInput{
 		Username: "img_owner", Email: "img_owner@example.invalid",
 		Password: "image-import-test-password", DisplayName: "Image Owner",

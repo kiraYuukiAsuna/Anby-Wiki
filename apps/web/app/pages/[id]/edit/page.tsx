@@ -1,33 +1,64 @@
-// /pages/[id]/edit：编辑既有页面（M2-T03）。
-//
-// 数据边界：服务端组件经 readingApi 注入页面当前内容作为编辑会话初始值；
-// 会话状态（Zustand）与草稿恢复都在客户端（SWR 不介入编辑路径——阅读
-// 路径才有「服务端数据客户端缓存」需求，编辑会话是一次性初始注入 + 本地状态）。
-import { notFound, redirect } from "next/navigation";
+"use client";
+
+import { useEffect, useMemo } from "react";
+import { useParams, useRouter } from "next/navigation";
+import useSWR from "swr";
 
 import { EditorSessionView } from "@/components/editor/editor-session-view";
+import {
+  PageErrorState,
+  PageLoadingState,
+  PageNotFoundState,
+} from "@/components/page-state";
 import { parseDocument, type Document } from "@/lib/ast/schema";
 import { fetchPageById } from "@/lib/reading";
 
-export const dynamic = "force-dynamic";
-
-/** 未发布页面（content=null）的空文档（M2-T02：BlockEditor 对空 children 降级为单空段落）。 */
 const EMPTY_DOCUMENT: Document = {
   type: "document",
   schema_version: 1,
   children: [],
 };
 
-export default async function PageEditPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  const result = await fetchPageById(id);
+export default function PageEditPage() {
+  const params = useParams<{ id?: string }>();
+  const router = useRouter();
+  const id = typeof params.id === "string" ? params.id : "";
 
-  if (result.kind === "not_found") {
-    notFound();
+  const { data: result, error, isLoading, mutate } = useSWR(
+    id ? ["edit-page", id] : null,
+    ([, pageId]) => fetchPageById(pageId),
+    {
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+    },
+  );
+
+  const page = result?.kind === "ok" ? result.data.page : null;
+  const content = result?.kind === "ok" ? result.data.content : null;
+  const canEdit = result?.kind === "ok" ? result.data.canEdit : true;
+
+  useEffect(() => {
+    if (page && !canEdit) {
+      router.replace(`/pages/${page.id}`);
+    }
+  }, [canEdit, page, router]);
+
+  const ast = useMemo(
+    () => (content ? parseDocument(content.astJson) : EMPTY_DOCUMENT),
+    [content],
+  );
+
+  if (!id) {
+    return <PageNotFoundState />;
+  }
+  if (isLoading && !result) {
+    return <PageLoadingState label="正在加载编辑器…" />;
+  }
+  if (error) {
+    return <PageErrorState onRetry={() => void mutate()} />;
+  }
+  if (!result || result.kind === "not_found") {
+    return <PageNotFoundState />;
   }
   if (result.kind === "gone") {
     return (
@@ -39,12 +70,9 @@ export default async function PageEditPage({
       </div>
     );
   }
-
-  const { page, content, canEdit } = result.data;
-  if (!canEdit) {
-    redirect(`/pages/${page.id}`);
+  if (!canEdit || !page) {
+    return <PageLoadingState label="正在返回阅读页…" />;
   }
-  const ast = content ? parseDocument(content.astJson) : EMPTY_DOCUMENT;
 
   return (
     <EditorSessionView

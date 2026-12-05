@@ -7,7 +7,7 @@ const id = n => `0198a1b2-c3d4-7e5f-8a9b-${String(n).padStart(12, '0')}`;
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: Number(process.env.EDITOR_TEST_SCALE || 1) });
-  await context.addCookies([{ name: 'anby_session', value: 'editor-fixture', url: baseURL }]);
+  await context.addInitScript(() => { localStorage.setItem('anby:oauth:tokens', JSON.stringify({ accessToken: 'editor-fixture', accessExpiresAt: Date.now() + 28_800_000, refreshToken: 'anby_rt_fixture', refreshExpiresAt: Date.now() + 604_800_000, scope: 'wiki:read wiki:write account:manage cli:manage admin:manage', clientId: 'anby-web' })); });
   const page = await context.newPage();
   const errors = [], requests = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -21,7 +21,7 @@ try {
     if (!p.startsWith('/api/')) return route.continue();
     requests.push(u.pathname + u.search);
     const respond = json => route.fulfill({ json });
-    if (p.endsWith('/auth/session')) return respond({ actor_id: id(1), wiki_id: id(2), home_wiki_id: id(2), main_namespace_id: id(3), wiki_name: '测试 Wiki', actor_type: 'human', display_name: '编辑者', method: 'session', wikis: [] });
+    if (p.endsWith('/auth/session')) return respond({ actor_id: id(1), wiki_id: id(2), home_wiki_id: id(2), main_namespace_id: id(3), wiki_name: '测试 Wiki', actor_type: 'human', display_name: '编辑者', method: 'oauth2', client_id: 'anby-web', scopes: ['wiki:read', 'wiki:write', 'account:manage', 'cli:manage', 'admin:manage'], wikis: [] });
     if (p === '/api/v1/components') return respond(u.searchParams.has('cursor') ? { items: [component], next_cursor: '' } : { items: [{ ...component, id: id(11), name: '其他组件' }], next_cursor: 'second' });
     if (/components\/[^/]+\/versions\/\d+\/preview$/.test(p)) return respond({ html: '<p>资料卡预览</p>' });
     if (/components\/[^/]+\/versions$/.test(p)) return respond({ items: [1, 2].map(version => ({ component_id: id(10), version, props_schema: { type: 'object', properties: { title: { type: 'string', default: '默认标题' } } }, renderer_ref: 'builtin.key_value', status: 'published', created_by: id(1), created_at: '2026-01-01' })) });

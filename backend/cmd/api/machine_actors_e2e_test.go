@@ -44,13 +44,13 @@ func TestAPIMachineCLIActorsE2E(t *testing.T) {
 				t.Fatal("machine lost account ownership")
 			}
 			requestE2EMap(t, other, http.MethodPost, baseURL+"/api/v1/auth/cli/codes",
-				map[string]any{"actor_id": machineID, "name": "stolen", "token_ttl_days": 30}, http.StatusForbidden)
+				map[string]any{"actor_id": machineID, "name": "stolen"}, http.StatusForbidden)
 			choices := requestE2EMap(t, other, http.MethodGet, baseURL+"/api/v1/auth/cli/actors", nil, http.StatusOK)
 			if len(choices["items"].([]any)) != 0 {
 				t.Fatal("machine identity leaked to another account")
 			}
 			code := requestE2EMap(t, admin, http.MethodPost, baseURL+"/api/v1/auth/cli/codes",
-				map[string]any{"actor_id": machineID, "name": "Agent CLI", "token_ttl_days": 30}, http.StatusCreated)
+				map[string]any{"actor_id": machineID, "name": "Agent CLI"}, http.StatusCreated)
 			app, err := wikicli.New("machine-e2e")
 			if err != nil {
 				t.Fatal(err)
@@ -90,7 +90,7 @@ func TestAPIMachineCLIActorsE2E(t *testing.T) {
 			}
 			runCLI(wikicli.Input{Action: "operation.call", OperationID: "getPageByID", Path: map[string]any{"id": pageID.String()}}, http.StatusOK)
 			runCLI(wikicli.Input{Action: "operation.call", OperationID: "createPage", Body: json.RawMessage(`{"namespace":"main","title":"Denied machine write"}`)}, http.StatusForbidden)
-			runCLI(wikicli.Input{Action: "operation.call", OperationID: "createCLIAuthCode", Body: json.RawMessage(`{"name":"Nested","token_ttl_days":30}`)}, http.StatusForbidden)
+			runCLI(wikicli.Input{Action: "operation.call", OperationID: "createCLIAuthCode", Body: json.RawMessage(`{"name":"Nested"}`)}, http.StatusForbidden)
 			proposal := runCLI(wikicli.Input{
 				Action: "operation.call", OperationID: "createProposal", Headers: map[string]any{"Idempotency-Key": uuid.NewString()},
 				Body: json.RawMessage(`{"target_type":"entity","base_state_version":0,"risk_level":"medium"}`),

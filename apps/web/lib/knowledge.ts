@@ -1,4 +1,4 @@
-/** Knowledge/Evidence 详情页的服务端数据获取。 */
+/** Knowledge/Evidence 详情页数据获取（经由 OAuth 2.0 Bearer API 客户端）。 */
 import {
   ResponseError,
   type CitationDetail,
@@ -7,7 +7,6 @@ import {
   type ReferenceUsageListPage,
 } from "../../../contracts/generated/typescript";
 import { knowledgeApi, projectionApi } from "./api";
-import { serverApiOptions } from "./server-api";
 
 const REFERENCE_USAGE_PAGE_SIZE = 50;
 
@@ -33,11 +32,10 @@ async function fetchDetail<T>(
 export async function fetchEntityDetail(
   id: string,
 ): Promise<KnowledgeDetailResult<EntityDetail>> {
-  const options = await serverApiOptions();
   return fetchDetail(
-    () => knowledgeApi(options).getEntity({ id }),
+    () => knowledgeApi().getEntity({ id }),
     () =>
-      projectionApi(options).listEntityMentions({
+      projectionApi().listEntityMentions({
         id,
         pageSize: REFERENCE_USAGE_PAGE_SIZE,
       }),
@@ -47,11 +45,10 @@ export async function fetchEntityDetail(
 export async function fetchClaimDetail(
   id: string,
 ): Promise<KnowledgeDetailResult<ClaimDetail>> {
-  const options = await serverApiOptions();
   return fetchDetail(
-    () => knowledgeApi(options).getClaim({ id }),
+    () => knowledgeApi().getClaim({ id }),
     () =>
-      projectionApi(options).listClaimUsages({
+      projectionApi().listClaimUsages({
         id,
         pageSize: REFERENCE_USAGE_PAGE_SIZE,
       }),
@@ -61,11 +58,10 @@ export async function fetchClaimDetail(
 export async function fetchCitationDetail(
   id: string,
 ): Promise<KnowledgeDetailResult<CitationDetail>> {
-  const options = await serverApiOptions();
   return fetchDetail(
-    () => knowledgeApi(options).getCitation({ id }),
+    () => knowledgeApi().getCitation({ id }),
     () =>
-      projectionApi(options).listCitationUsages({
+      projectionApi().listCitationUsages({
         id,
         pageSize: REFERENCE_USAGE_PAGE_SIZE,
       }),

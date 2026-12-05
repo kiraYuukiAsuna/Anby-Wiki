@@ -40,7 +40,7 @@ func TestRouterCrossOriginProtection(t *testing.T) {
 		{name: "CLI without browser headers", method: http.MethodDelete, status: 204, reachesProbe: true},
 		{name: "Origin fallback same host", method: http.MethodPut, origin: "https://wiki.test", status: 204, reachesProbe: true},
 		{name: "Origin fallback same host and port", method: http.MethodPatch, host: "wiki.test:3000", origin: "http://wiki.test:3000", status: 204, reachesProbe: true},
-		{name: "cross site with session cookie", method: http.MethodPost, site: "cross-site", origin: "https://evil.test", withCookie: true, status: 403},
+		{name: "cross site bearer request blocked", method: http.MethodPost, site: "cross-site", origin: "https://evil.test", withCookie: true, status: 403},
 		{name: "same site other origin", method: http.MethodPost, site: "same-site", origin: "https://other.wiki.test", status: 403},
 		{name: "metadata takes precedence over matching Origin", method: http.MethodPost, site: "cross-site", origin: "https://wiki.test", status: 403},
 		{name: "Origin fallback cross host", method: http.MethodPut, origin: "https://evil.test", status: 403},
@@ -54,7 +54,7 @@ func TestRouterCrossOriginProtection(t *testing.T) {
 		{name: "register protected before any session exists", method: http.MethodPost, path: "/api/v1/auth/register", site: "cross-site", status: 403},
 		{name: "login protected before any session exists", method: http.MethodPost, path: "/api/v1/auth/login", site: "cross-site", status: 403},
 		{name: "logout remains protected", method: http.MethodPost, path: "/api/v1/auth/logout", site: "cross-site", status: 403},
-		{name: "CLI exchange browser request remains protected", method: http.MethodPost, path: "/api/v1/auth/cli/exchange", site: "cross-site", status: 403},
+		{name: "OAuth token browser request remains protected", method: http.MethodPost, path: "/oauth/token", site: "cross-site", status: 403},
 		{name: "non-browser request still needs authentication", method: http.MethodPost, path: "/api/v1/pages", status: 401},
 	}
 	for _, test := range tests {
@@ -72,7 +72,7 @@ func TestRouterCrossOriginProtection(t *testing.T) {
 			request.Header.Set("Origin", test.origin)
 			request.Header.Set("X-Forwarded-Host", test.forwardedHost)
 			if test.withCookie {
-				request.AddCookie(&http.Cookie{Name: "anby_session", Value: "test-session"})
+				request.Header.Set("Authorization", "Bearer test-access-token")
 			}
 			before := calls
 			response := httptest.NewRecorder()

@@ -24,6 +24,11 @@ import {
     BlockRedirectListToJSON,
 } from '../models/BlockRedirectList';
 import {
+    type CollaborationTicket,
+    CollaborationTicketFromJSON,
+    CollaborationTicketToJSON,
+} from '../models/CollaborationTicket';
+import {
     type CreatePageRedirectRequest,
     CreatePageRedirectRequestFromJSON,
     CreatePageRedirectRequestToJSON,
@@ -73,6 +78,10 @@ import {
     UpsertBlockRedirectRequestFromJSON,
     UpsertBlockRedirectRequestToJSON,
 } from '../models/UpsertBlockRedirectRequest';
+
+export interface CreateCollaborationTicketRequest {
+    id: string;
+}
 
 export interface CreatePageOperationRequest {
     createPageRequest: CreatePageRequest;
@@ -128,6 +137,61 @@ export interface UpsertBlockRedirectOperationRequest {
 export class PagesApi extends runtime.BaseAPI {
 
     /**
+     * Creates request options for createCollaborationTicket without sending the request
+     */
+    async createCollaborationTicketRequestOpts(requestParameters: CreateCollaborationTicketRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling createCollaborationTicket().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/api/v1/pages/{id}/collaboration/tickets`;
+        urlPath = urlPath.replace('{id}', encodeURIComponent(String(requestParameters['id'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * 需要当前页面编辑权限与 wiki:write Scope；票据仅可消费一次且绑定当前 Wiki 与 Page。
+     * 为浏览器协作 WebSocket 签发一次性短效票据（30 秒有效）
+     */
+    async createCollaborationTicketRaw(requestParameters: CreateCollaborationTicketRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CollaborationTicket>> {
+        const requestOptions = await this.createCollaborationTicketRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => CollaborationTicketFromJSON(jsonValue));
+    }
+
+    /**
+     * 需要当前页面编辑权限与 wiki:write Scope；票据仅可消费一次且绑定当前 Wiki 与 Page。
+     * 为浏览器协作 WebSocket 签发一次性短效票据（30 秒有效）
+     */
+    async createCollaborationTicket(requestParameters: CreateCollaborationTicketRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CollaborationTicket> {
+        const response = await this.createCollaborationTicketRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
      * Creates request options for createPage without sending the request
      */
     async createPageRequestOpts(requestParameters: CreatePageOperationRequest): Promise<runtime.RequestOpts> {
@@ -146,7 +210,7 @@ export class PagesApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -210,7 +274,7 @@ export class PagesApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -273,7 +337,7 @@ export class PagesApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -326,7 +390,7 @@ export class PagesApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -394,7 +458,7 @@ export class PagesApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -451,7 +515,7 @@ export class PagesApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -504,7 +568,7 @@ export class PagesApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -566,7 +630,7 @@ export class PagesApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -631,7 +695,7 @@ export class PagesApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -703,7 +767,7 @@ export class PagesApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;

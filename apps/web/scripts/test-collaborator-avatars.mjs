@@ -6,13 +6,14 @@ const id=n=>`0198a1b2-c3d4-7e5f-8a9b-${String(n).padStart(12,'0')}`;
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try {
   const context=await browser.newContext({viewport:{width:1280,height:900},hasTouch:true});
-  await context.addCookies([{name:'anby_session',value:'collaboration-fixture',url:baseURL}]);
+  await context.addInitScript(()=>{localStorage.setItem('anby:oauth:tokens',JSON.stringify({accessToken:'collaboration-fixture',accessExpiresAt:Date.now()+28_800_000,refreshToken:'anby_rt_fixture',refreshExpiresAt:Date.now()+604_800_000,scope:'wiki:read wiki:write account:manage cli:manage admin:manage',clientId:'anby-web'}));});
   const page=await context.newPage(),errors=[],outgoing=[],sockets=[];
   page.on('pageerror',error=>errors.push(error.message));
   await page.clock.install();
   await page.route('**/*',route=>{
     const u=new URL(route.request().url()),p=u.pathname;if(u.origin!==baseURL)return route.fulfill({body:''});if(!p.startsWith('/api/'))return route.continue();
-    if(p.endsWith('/auth/session'))return route.fulfill({json:{actor_id:id(1),wiki_id:id(2),home_wiki_id:id(2),main_namespace_id:id(3),wiki_name:'测试 Wiki',actor_type:'human',display_name:'当前编辑者',method:'session',wikis:[]}});
+    if(p.endsWith('/auth/session'))return route.fulfill({json:{actor_id:id(1),wiki_id:id(2),home_wiki_id:id(2),main_namespace_id:id(3),wiki_name:'测试 Wiki',actor_type:'human',display_name:'当前编辑者',method:'oauth2',client_id:'anby-web',scopes:['wiki:read','wiki:write','account:manage','cli:manage','admin:manage'],wikis:[]}});
+    if(p.endsWith('/collaboration/tickets'))return route.fulfill({status:201,json:{ticket:'anby_ws_fixture',expires_at:new Date(Date.now()+30_000).toISOString()}});
     if(/pages\/[^/]+$/.test(p))return route.fulfill({json:{page:{id:id(10),display_title:'协作成员显示验证'},content:null,can_edit:true,via_alias:false}});
     return route.fulfill({json:{items:[]}});
   });

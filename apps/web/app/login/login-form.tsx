@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authApi, readApiError } from "@/lib/api";
 import { AUTH_SESSION_KEY, useSession } from "@/lib/auth";
+import { saveOAuthTokensFromResponse } from "@/lib/oauth-tokens";
 import { persistSelectedWikiID } from "@/lib/wiki-context";
 
 const loginSchema = z.object({
@@ -70,6 +71,13 @@ export function LoginForm() {
         setPassword("");
         return;
       }
+      saveOAuthTokensFromResponse({
+        accessToken: result.accessToken,
+        expiresIn: result.expiresIn,
+        refreshToken: result.refreshToken,
+        refreshExpiresIn: result.refreshExpiresIn,
+        scope: result.scope,
+      });
       persistSelectedWikiID(result.wikiId);
       await mutate(AUTH_SESSION_KEY);
       toast.success(`已登录为 ${result.displayName}`);

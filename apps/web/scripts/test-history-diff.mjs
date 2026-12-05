@@ -35,10 +35,10 @@ const render=b=>{
 const revision=n=>({id:id(n),page_id:id(1),content_snapshot_id:id(n+10),actor_id:id(2),actor_display_name:n===3?'小林':'小陈',summary:'资料校对',created_at:n===3?'2026-11-10T00:00:00Z':'2026-11-11T00:00:00Z',is_minor:false});
 let failPreview=false;const requests=[];
 const api=createServer((req,res)=>{
- const u=new URL(req.url,'http://fixture'),path=u.pathname;requests.push({method:req.method,path,query:u.search,cookie:req.headers.cookie});
+ const u=new URL(req.url,'http://fixture'),path=u.pathname;requests.push({method:req.method,path,query:u.search,authorization:req.headers.authorization});
  const json=(value,status=200)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(value));};
  if(req.method!=='GET')return json({code:'read_only'},405);
- if(path.endsWith('/auth/session'))return json({actor_id:id(2),wiki_id:id(7),home_wiki_id:id(7),main_namespace_id:id(8),wiki_name:'测试 Wiki',actor_type:'human',display_name:'编辑者',method:'session',wikis:[]});
+ if(path.endsWith('/auth/session'))return json({actor_id:id(2),wiki_id:id(7),home_wiki_id:id(7),main_namespace_id:id(8),wiki_name:'测试 Wiki',actor_type:'human',display_name:'编辑者',method:'oauth2',client_id:'anby-web',scopes:['wiki:read','wiki:write','account:manage','cli:manage','admin:manage'],wikis:[]});
  if(/\/pages\/[0-9a-f-]+$/.test(path))return json({page:{id:id(1),wiki_id:id(7),namespace_id:id(8),normalized_title:'anby',display_title:'安比资料',language:'zh-CN',content_model:'block-v1',status:'active',current_revision_id:id(4),created_by:id(2),created_at:'2026-01-01',updated_at:'2026-01-01'},content:null,can_edit:true,via_alias:false});
  if(path.endsWith('/diff'))return json({changes:u.searchParams.get('from')===u.searchParams.get('to')?[]:diff.changes});
  if(/\/revisions\/[0-9a-f-]+$/.test(path)){
@@ -54,7 +54,7 @@ const next=spawn(process.execPath,['node_modules/next/dist/bin/next','dev','--ho
 let browser;
 try{
  let ready=false;for(let i=0;i<120;i++){if(next.exitCode!==null)throw new Error('Next failed; see /tmp/anby-history-dev.log');try{if((await fetch(baseURL+'/login')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,200));}assert(ready);
- browser=await chromium.launch({channel:'chrome',headless:true});const context=await browser.newContext({viewport:{width:1440,height:1000},hasTouch:true});await context.addCookies([{name:'anby_session',value:'history-fixture',url:baseURL}]);
+ browser=await chromium.launch({channel:'chrome',headless:true});const context=await browser.newContext({viewport:{width:1440,height:1000},hasTouch:true});await context.addInitScript(()=>{localStorage.setItem('anby:oauth:tokens',JSON.stringify({accessToken:'history-fixture',accessExpiresAt:Date.now()+28_800_000,refreshToken:'anby_rt_fixture',refreshExpiresAt:Date.now()+604_800_000,scope:'wiki:read wiki:write account:manage cli:manage admin:manage',clientId:'anby-web'}));});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  const visit=async(from=3,to=4)=>{await page.goto(`${baseURL}/pages/${id(1)}/diff?from=${id(from)}&to=${id(to)}`);};
  const section=()=>page.getByRole('region',{name:'版本对比'}),nav=()=>page.getByRole('navigation',{name:'变更位置'});
@@ -106,5 +106,5 @@ try{
  await check('preview failure retries independently',async()=>{
   await page.setViewportSize({width:1440,height:1000});failPreview=true;await visit();await page.getByRole('button',{name:'重试预览',exact:true}).waitFor();assert(await block('after',11).isVisible());failPreview=false;await page.getByRole('button',{name:'重试预览',exact:true}).click();await block('before',11).waitFor();assert.equal(await block('before',11).locator('mark').innerText(),'记录');
  });
- assert(requests.every(r=>r.method==='GET'));assert(requests.filter(r=>r.path.includes('/revisions/')).every(r=>r.cookie?.includes('anby_session=history-fixture')));assert(requests.some(r=>r.query.includes('include_render=true')));assert.deepEqual(errors,[]);console.log('PASS authenticated read-only previews and no browser runtime errors');
+ assert(requests.every(r=>r.method==='GET'));assert(requests.filter(r=>r.path.includes('/revisions/')).every(r=>r.authorization==='Bearer history-fixture'));assert(requests.some(r=>r.query.includes('include_render=true')));assert.deepEqual(errors,[]);console.log('PASS authenticated read-only previews and no browser runtime errors');
 }finally{await browser?.close();try{process.kill(-next.pid,'SIGTERM');}catch{}await new Promise(resolve=>api.close(resolve));closeSync(log);}

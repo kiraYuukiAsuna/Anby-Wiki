@@ -1,25 +1,44 @@
+"use client";
+
 import { ArrowLeft, Wrench } from "lucide-react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { useParams } from "next/navigation";
+import useSWR from "swr";
 
-import { BlockRedirectManager } from "@/components/page-tools/block-redirect-manager";
 import { BacklinksPanel } from "@/components/page-tools/backlinks-panel";
+import { BlockRedirectManager } from "@/components/page-tools/block-redirect-manager";
 import { PageEntityBindingManager } from "@/components/page-tools/page-entity-binding-manager";
 import { PageRedirectManager } from "@/components/page-tools/page-redirect-manager";
 import { PageShareManager } from "@/components/page-tools/page-share-manager";
+import {
+  PageErrorState,
+  PageLoadingState,
+  PageNotFoundState,
+} from "@/components/page-state";
 import { Button } from "@/components/ui/button";
 import { fetchPageById } from "@/lib/reading";
 
-export const dynamic = "force-dynamic";
+export default function PageToolsPage() {
+  const params = useParams<{ id?: string }>();
+  const id = typeof params.id === "string" ? params.id : "";
 
-export default async function PageToolsPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  const pageResult = await fetchPageById(id);
-  if (pageResult.kind !== "ok") notFound();
+  const { data: pageResult, error, isLoading, mutate } = useSWR(
+    id ? ["page-tools", id] : null,
+    ([, pageId]) => fetchPageById(pageId),
+  );
+
+  if (!id) {
+    return <PageNotFoundState />;
+  }
+  if (isLoading && !pageResult) {
+    return <PageLoadingState />;
+  }
+  if (error) {
+    return <PageErrorState onRetry={() => void mutate()} />;
+  }
+  if (!pageResult || pageResult.kind !== "ok") {
+    return <PageNotFoundState />;
+  }
 
   const { page, redirect } = pageResult.data;
   const managedPage = redirect

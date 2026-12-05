@@ -36,7 +36,8 @@ make cli-install
 ```sh
 bin/anby-wiki --help
 bin/anby-wiki version
-bin/anby-wiki auth exchange anby_code_... --base-url https://anbywiki.example.com
+bin/anby-wiki auth login --base-url https://anbywiki.example.com
+bin/anby-wiki auth exchange anby_ac_... --base-url https://anbywiki.example.com
 bin/anby-wiki auth status
 bin/anby-wiki operations list --tag pages --search page
 bin/anby-wiki describe create-page
@@ -135,31 +136,41 @@ go test -race ./internal/wikicli ./internal/clicontract -count=1
 ```sh
 cd backend
 CLI_E2E_BASE_URL=http://127.0.0.1:14545 \
-CLI_E2E_TOKEN='anby_token_...' \
+CLI_E2E_TOKEN='<oauth-access-token>' \
 go test ./internal/wikicli \
   -run '^TestAllOperationsAgainstAPI$' -count=1 -v
 ```
 
-该测试会创建、修改和查询数据，并把 `revokeCurrentCLIToken` 放在最后调用，因此 Token
-执行后会被撤销。只能使用独立 database、bucket、Meilisearch index、Redis DB 和专用
+该测试会创建、修改和查询数据，并可配合专用测试 Token 执行完整回归。只能使用独立 database、bucket、Meilisearch index、Redis DB 和专用
 测试 Token，禁止指向生产数据。
 
-## 授权
+## 授权（OAuth 2.0）
 
-1. 浏览器登录站点。
-2. 打开 `/settings/cli`。
-3. 选择绑定身份、输入 Agent 名称和 Token 有效期，生成一次性授权码。
-4. 在十分钟内兑换：
+`anby-wiki` 统一使用内置 OAuth 2.0 公共客户端 `anby-cli`，支持两种授权方式，签发的 ES256 JWT Access Token（默认 8 小时）与 Refresh Token（默认 7 天）有效期遵循系统管理台 `/admin` 配置，CLI 在 Access Token 临近过期时自动通过 `POST /oauth/token`（`grant_type=refresh_token`）轮换续期：
+
+### 方式一：浏览器 OAuth 2.0 PKCE 登录（推荐）
+
+```sh
+bin/anby-wiki auth login --base-url https://anbywiki.example.com
+```
+
+CLI 启动本机回环回调端口（RFC 8252）并生成 PKCE S256 参数，打开 `/oauth/authorize` 授权确认页；在浏览器确认授权（可选绑定本人或机器 Actor）后自动通过 `POST /oauth/token` 兑换并保存 Access Token 与 Refresh Token。
+
+### 方式二：手动一次性授权码兑换（无浏览器/远程环境）
+
+1. 浏览器登录站点并打开 `/settings/cli`。
+2. 选择绑定身份并输入 Agent 名称，生成 10 分钟有效的一次性 OAuth 授权码（`anby_ac_...`）。
+3. 通过 CLI 兑换（底层调用 `POST /oauth/token`，`redirect_uri=urn:ietf:wg:oauth:2.0:oob`）：
 
 ```json
 {
   "action": "auth.exchange",
   "base_url": "https://anbywiki.example.com",
-  "code": "anby_code_..."
+  "code": "anby_ac_..."
 }
 ```
 
-默认把 Token 保存到系统用户配置目录：
+默认把 Token 与过期元数据保存到系统用户配置目录：
 
 - macOS：`~/Library/Application Support/anby-wiki/cli.json`
 - Linux：`~/.config/anby-wiki/cli.json`
@@ -170,8 +181,7 @@ go test ./internal/wikicli \
 - `ANBY_WIKI_BASE_URL`
 - `ANBY_WIKI_TOKEN`
 
-授权码只能兑换一次；服务端只保存授权码和 Token 的 SHA-256。本人身份继续按该
-真人 Actor 的 RBAC 和 PageProtection 授权。后台撤销、账号停用或角色撤销会立即生效。
+授权码只能兑换一次；服务端仅保存授权码与 Refresh Token 的 SHA-256，并在每次 API 请求时实时校验 Access Token 签名、撤销状态、OAuth Scope 及所属 Actor 的实时 RBAC/PageProtection 权限。后台撤销、账号停用或角色撤销立即生效。
 
 机器身份先在 `/governance/ai-trust` 的「创建机器 Actor」填写名称，选择 `ai` 或
 `import`。创建者必须是当前 Wiki 的活跃真人管理员；新 Actor 默认
@@ -357,11 +367,10 @@ bin/anby-wiki collaboration run \
 {"action":"auth.status"}
 ```
 
-撤销当前 Token 并删除本地明文：
+撤销当前 OAuth 授权（调用 `POST /oauth/revoke` 吊销 Refresh/Access Token）并删除本地凭据：
 
 ```json
 {"action":"auth.logout"}
 ```
 
-网页 `/settings/cli` 也可撤销任意已签发 Token。Token 明文在授权兑换后不会由服务端
-再次返回。
+网页 `/settings/cli` 与 `/account` 也可撤销任意已签发 OAuth 授权。Refresh Token 与授权码明文在签发后不会由服务端再次返回。

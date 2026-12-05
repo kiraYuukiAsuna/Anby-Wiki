@@ -80,7 +80,7 @@ func TestAccountSecurityE2E(t *testing.T) {
 	if err := testmigrate.Up(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	service := NewService(pool, db.NewTxManager(pool), testIDGenerator{}, time.Hour)
+	service := NewService(pool, db.NewTxManager(pool), testIDGenerator{})
 	if err := service.ConfigureSecurity(base64.StdEncoding.EncodeToString(make([]byte, 32))); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestAccountSecurityE2E(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		principal, err := service.ResolveSession(ctx, session.Token, uuid.Nil)
+		principal, err := service.ResolveAccessToken(ctx, session.AccessToken, uuid.Nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -137,23 +137,36 @@ func TestAccountSecurityE2E(t *testing.T) {
 		t.Fatal("Wiki admin obtained system runtime settings")
 	}
 	settings, err := service.GetSystemSettings(ctx, principal, true)
-	if err != nil || !settings.RegistrationEnabled {
-		t.Fatalf("registration fallback not visible to system administrator: %+v, %v", settings, err)
+	if err != nil || !settings.RegistrationEnabled ||
+		settings.AccessTokenTTLSeconds != DefaultAccessTokenTTLSeconds ||
+		settings.RefreshTokenTTLSeconds != DefaultRefreshTokenTTLSeconds {
+		t.Fatalf("default settings not visible to system administrator: %+v, %v", settings, err)
 	}
-	settings, err = service.UpdateSystemSettings(ctx, principal, SystemSettingsInput{RegistrationEnabled: false, Password: password})
-	if err != nil || settings.RegistrationEnabled {
-		t.Fatalf("registration disable failed: %+v, %v", settings, err)
+	settings, err = service.UpdateSystemSettings(ctx, principal, SystemSettingsInput{
+		RegistrationEnabled:    false,
+		AccessTokenTTLSeconds:  3600,
+		RefreshTokenTTLSeconds: 86400,
+		Password:               password,
+	})
+	if err != nil || settings.RegistrationEnabled || settings.AccessTokenTTLSeconds != 3600 || settings.RefreshTokenTTLSeconds != 86400 {
+		t.Fatalf("registration disable / TTL update failed: %+v, %v", settings, err)
 	}
 	registrationAllowed, err := service.RegistrationEnabled(ctx, true)
 	if err != nil || registrationAllowed {
 		t.Fatalf("registration gate ignored stored setting: %t, %v", registrationAllowed, err)
 	}
-	settings, err = service.UpdateSystemSettings(ctx, principal, SystemSettingsInput{RegistrationEnabled: true, Password: password})
+	settings, err = service.UpdateSystemSettings(ctx, principal, SystemSettingsInput{
+		RegistrationEnabled:    true,
+		AccessTokenTTLSeconds:  DefaultAccessTokenTTLSeconds,
+		RefreshTokenTTLSeconds: DefaultRefreshTokenTTLSeconds,
+		Password:               password,
+	})
 	if err != nil || !settings.RegistrationEnabled || settings.UpdatedAt == nil {
 		t.Fatalf("registration enable failed: %+v, %v", settings, err)
 	}
 	cliPrincipal := principal
-	cliPrincipal.Method = "cli_token"
+	cliPrincipal.ClientID = OAuthClientCLI
+	cliPrincipal.Scopes = CLIDefaultScopes
 	if _, err := service.GetSecurity(ctx, cliPrincipal); !errors.Is(err, ErrSecurityForbidden) {
 		t.Fatal("CLI bypassed security session requirement")
 	}
@@ -227,11 +240,15 @@ func TestAccountSecurityE2E(t *testing.T) {
 		t.Fatal("unknown account received recovery mail")
 	default:
 	}
-	code, err := service.CreateCLIAuthorizationCode(ctx, CreateCLIAuthCodeParams{IssuedBy: owner.ActorID, Name: "test", TokenTTLDays: 1})
+	code, err := service.CreateCLIAuthorizationCode(ctx, CreateCLIAuthCodeParams{IssuedBy: owner.ActorID, Name: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cli, err := service.ExchangeCLIAuthorizationCode(ctx, code.Code)
+	cli, err := service.ExchangeOAuthAuthorizationCode(ctx, OAuthCodeExchangeInput{
+		ClientID:    OAuthClientCLI,
+		Code:        code.Code,
+		RedirectURI: OAuthOOBRedirectURI,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,10 +279,10 @@ func TestAccountSecurityE2E(t *testing.T) {
 	if successes != 1 {
 		t.Fatal("concurrent reset token consumption is not atomic")
 	}
-	if _, err := service.ResolveSession(ctx, owner.Token, uuid.Nil); !errors.Is(err, ErrUnauthenticated) {
-		t.Fatal("password reset retained browser session")
+	if _, err := service.ResolveAccessToken(ctx, owner.AccessToken, uuid.Nil); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatal("password reset retained browser token")
 	}
-	if _, err := service.ResolveCLIToken(ctx, cli.Token, uuid.Nil); !errors.Is(err, ErrUnauthenticated) {
+	if _, err := service.ResolveAccessToken(ctx, cli.AccessToken, uuid.Nil); !errors.Is(err, ErrUnauthenticated) {
 		t.Fatal("password reset retained CLI token")
 	}
 	if err := service.TestMail(ctx, principal, "recipient@example.invalid"); !errors.Is(err, ErrUnauthenticated) {
@@ -283,7 +300,7 @@ func TestAccountSecurityE2E(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		principal, err := service.ResolveSession(ctx, session.Token, uuid.Nil)
+		principal, err := service.ResolveAccessToken(ctx, session.AccessToken, uuid.Nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -296,14 +313,14 @@ func TestAccountSecurityE2E(t *testing.T) {
 	}
 	proof := testTOTP(setup.SetupSecret, now)
 	enabled, err := service.MutateSecurity(ctx, principal, SecurityInput{Action: SecurityEnableMFA, Password: password, Code: proof})
-	if err != nil || len(enabled.RecoveryCodes) != 10 || enabled.Session == nil {
+	if err != nil || len(enabled.RecoveryCodes) != 10 || enabled.OAuthTokens == nil {
 		t.Fatalf("TOTP enable: %v", err)
 	}
-	if _, err := service.ResolveSession(ctx, owner.Token, uuid.Nil); !errors.Is(err, ErrUnauthenticated) {
-		t.Fatal("MFA activation retained old session")
+	if _, err := service.ResolveAccessToken(ctx, owner.AccessToken, uuid.Nil); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatal("MFA activation retained old token")
 	}
 	challenge, err := service.Login(ctx, LoginInput{Identifier: "security_owner", Password: password})
-	if err != nil || challenge.Token != "" || challenge.MFAChallenge == "" {
+	if err != nil || challenge.AccessToken != "" || challenge.MFAChallenge == "" {
 		t.Fatal("password-only login bypassed MFA")
 	}
 	if _, err := service.CompleteMFALogin(ctx, challenge.MFAChallenge, proof); !errors.Is(err, ErrInvalidCredentials) {
@@ -317,7 +334,7 @@ func TestAccountSecurityE2E(t *testing.T) {
 	if _, err := service.CompleteMFALogin(ctx, challenge.MFAChallenge, enabled.RecoveryCodes[0]); !errors.Is(err, ErrSecurityToken) {
 		t.Fatal("MFA challenge replay accepted")
 	}
-	principal, err = service.ResolveSession(ctx, validSession.Token, uuid.Nil)
+	principal, err = service.ResolveAccessToken(ctx, validSession.AccessToken, uuid.Nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,8 +385,8 @@ func TestAccountSecurityE2E(t *testing.T) {
 	if err := service.VerifyEmail(ctx, changeToken, SecurityChangeEmail); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.ResolveSession(ctx, validSession.Token, uuid.Nil); !errors.Is(err, ErrUnauthenticated) {
-		t.Fatal("email change did not revoke sessions")
+	if _, err := service.ResolveAccessToken(ctx, validSession.AccessToken, uuid.Nil); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatal("email change did not revoke tokens")
 	}
 	if err := service.SetSystemAdminByUsername(ctx, "security_other", true); err != nil {
 		t.Fatal(err)

@@ -36,7 +36,6 @@ def main() -> None:
             "MEILI_MASTER_KEY": secrets.token_hex(32),
             "AI_CONFIG_MASTER_KEY": base64.b64encode(secrets.token_bytes(32)).decode(),
             "AI_KERNEL_INTERNAL_TOKEN": secrets.token_hex(32),
-            "SESSION_COOKIE_SECURE": "true",
             "AUTH_REGISTRATION_ENABLED": "true",
         })
         values = load(environment)
@@ -52,8 +51,6 @@ def main() -> None:
     values = load(environment)
     if values.get("ENV") != "production":
         raise ValueError("Production deployment requires ENV=production.")
-    if values.get("SESSION_COOKIE_SECURE") != "true":
-        raise ValueError("HTTPS deployment requires SESSION_COOKIE_SECURE=true.")
     settings = domain(values)
     revision = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
     latest_migration = max(

@@ -4,7 +4,7 @@
  * 客户端由 `npm run gen:client` 从 contracts/openapi/openapi.yaml 生成
  * （产物：contracts/generated/typescript，禁止手改）。
  * 页面与组件禁止手写 fetch URL 或 DTO 类型，一律经由本模块导出的客户端访问后端；
- * 远端数据缓存统一走 SWR。
+ * 所有鉴权统一走 OAuth 2.0 `Authorization: Bearer` 与自动单飞刷新，不使用认证 Cookie。
  */
 import { toast } from "sonner";
 import {
@@ -31,18 +31,17 @@ import {
 } from "../../../contracts/generated/typescript";
 import { clientUUID } from "@/lib/client-uuid";
 import {
+  clearStoredTokens,
+  ensureValidAccessToken,
+  readStoredTokens,
+} from "@/lib/oauth-tokens";
+import {
   selectedWikiIDFromDocument,
   WIKI_CONTEXT_HEADER,
 } from "@/lib/wiki-context";
 
 /**
- * 后端 API 基础地址，本地开发默认指向 Go API 服务。
- *
- * 配置优先级（服务端）：API_BASE_URL > NEXT_PUBLIC_API_BASE_URL > 默认值。
- * 原因：NEXT_PUBLIC_* 变量在客户端构建期内联，无法支持运行时配置；
- * 服务端组件（SSR）允许读取运行时环境变量，因此部署时如需不改构建产物
- * 就切换后端地址，应设置 API_BASE_URL（仅服务端可见，不会泄漏到客户端）。
- * 客户端组件（SWR 等）只能使用构建期内联的 NEXT_PUBLIC_API_BASE_URL。
+ * 后端 API 基础地址。
  */
 export function getBaseUrl(): string {
   if (typeof window === "undefined") {
@@ -52,8 +51,6 @@ export function getBaseUrl(): string {
       "http://localhost:8080"
     );
   }
-  // 浏览器默认走当前 Next.js origin；next.config.ts 将 /api 代理到 Go API。
-  // 开发与生产均由 Next.js 同源转发 /api，浏览器不依赖跨域放行。
   return process.env.NEXT_PUBLIC_API_BASE_URL ?? window.location.origin;
 }
 
@@ -65,6 +62,8 @@ export function makeRequestId(): string {
 export interface ApiErrorBody {
   code?: string;
   message?: string;
+  error?: string;
+  error_description?: string;
   request_id?: string;
   details?: Record<string, unknown>;
 }
@@ -91,7 +90,11 @@ export async function readApiError(
 ): Promise<string> {
   const body = await readApiErrorBody(error);
   const message =
-    typeof body?.message === "string" ? body.message.trim() : "";
+    typeof body?.message === "string"
+      ? body.message.trim()
+      : typeof body?.error_description === "string"
+        ? body.error_description.trim()
+        : "";
   return message || fallback;
 }
 
@@ -118,14 +121,47 @@ export function retryAfterSeconds(response: Response): number {
     : 60;
 }
 
-/** 为每个请求注入请求 ID 和当前 Wiki 上下文。 */
-const requestIdMiddleware: Middleware = {
+const PUBLIC_UNAUTHENTICATED_PATHS = [
+  "/api/v1/auth/login",
+  "/api/v1/auth/register",
+  "/api/v1/auth/mfa/verify",
+  "/api/v1/auth/forgot-password",
+  "/api/v1/auth/reset-password",
+  "/api/v1/auth/verify-email",
+  "/oauth/token",
+  "/oauth/revoke",
+  "/.well-known/",
+];
+
+function isPublicAuthPath(rawUrl: string): boolean {
+  try {
+    const pathname = new URL(rawUrl, "http://localhost").pathname;
+    return PUBLIC_UNAUTHENTICATED_PATHS.some((prefix) =>
+      pathname.startsWith(prefix),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** 为每个请求注入 X-Request-ID、X-Wiki-ID 与 OAuth 2.0 Bearer Token，并在 401 时单飞刷新重试一次。 */
+const authAndRequestMiddleware: Middleware = {
   pre: async (context) => {
     const headers = new Headers(context.init.headers);
     headers.set("X-Request-ID", makeRequestId());
     const wikiID = selectedWikiIDFromDocument();
-    if (wikiID) {
+    if (wikiID && !headers.has(WIKI_CONTEXT_HEADER)) {
       headers.set(WIKI_CONTEXT_HEADER, wikiID);
+    }
+    if (
+      typeof window !== "undefined" &&
+      !headers.has("Authorization") &&
+      !isPublicAuthPath(context.url)
+    ) {
+      const token = await ensureValidAccessToken(getBaseUrl());
+      if (token) {
+        headers.set("Authorization", `Bearer ${token}`);
+      }
     }
     return {
       url: context.url,
@@ -135,14 +171,39 @@ const requestIdMiddleware: Middleware = {
       },
     };
   },
-  post: async ({ response }) => {
+  post: async ({ url, init, response }) => {
     if (response.status === 429) {
-      rateLimitDeadlines.set(response, Date.now() + retryAfterSeconds(response) * 1000);
+      rateLimitDeadlines.set(
+        response,
+        Date.now() + retryAfterSeconds(response) * 1000,
+      );
       if (typeof window !== "undefined") {
         toast.warning("请求过于频繁", {
           id: "api-rate-limit",
           description: `请在 ${retryAfterSeconds(response)} 秒后重试。`,
         });
+      }
+      return response;
+    }
+    if (
+      response.status === 401 &&
+      typeof window !== "undefined" &&
+      !isPublicAuthPath(url) &&
+      readStoredTokens()?.refreshToken
+    ) {
+      const refreshedToken = await ensureValidAccessToken(getBaseUrl(), true);
+      if (refreshedToken) {
+        const retryHeaders = new Headers(init.headers);
+        retryHeaders.set("Authorization", `Bearer ${refreshedToken}`);
+        retryHeaders.set("X-Request-ID", makeRequestId());
+        const retryResponse = await fetch(url, {
+          ...init,
+          headers: retryHeaders,
+        });
+        if (retryResponse.status === 401) {
+          clearStoredTokens();
+        }
+        return retryResponse;
       }
     }
     return response;
@@ -152,23 +213,23 @@ const requestIdMiddleware: Middleware = {
 function makeConfig(overrides: ConfigurationParameters = {}): Configuration {
   return new Configuration({
     basePath: getBaseUrl(),
-    credentials: "same-origin",
-    middleware: [requestIdMiddleware],
+    credentials: "omit",
+    middleware: [authAndRequestMiddleware],
     ...overrides,
   });
 }
 
-/** 本地账号注册、密码登录与服务端 session 客户端。 */
+/** 本地账号注册、密码/MFA 登录与 OAuth 2.0 授权客户端。 */
 export function authApi(overrides: ConfigurationParameters = {}): AuthApi {
   return new AuthApi(makeConfig(overrides));
 }
 
-/** 当前登录账号资料与模型配置客户端。 */
+/** 当前登录账号资料、安全设置与模型配置客户端。 */
 export function accountApi(overrides: ConfigurationParameters = {}): AccountApi {
   return new AccountApi(makeConfig(overrides));
 }
 
-/** 管理员站点运行时配置客户端。 */
+/** 管理员站点运行时配置、邮件与 OAuth 客户端管理。 */
 export function adminApi(overrides: ConfigurationParameters = {}): AdminApi {
   return new AdminApi(makeConfig(overrides));
 }
@@ -178,74 +239,72 @@ export function assetsApi(overrides: ConfigurationParameters = {}): AssetsApi {
   return new AssetsApi(makeConfig(overrides));
 }
 
-/** 来源目录、不可变版本、分片与 Citation 证据客户端。 */
-export function sourcesApi(
-  overrides: ConfigurationParameters = {},
-): SourcesApi {
+/** 来源目录、版本、分片与 Citation 证据客户端。 */
+export function sourcesApi(overrides: ConfigurationParameters = {}): SourcesApi {
   return new SourcesApi(makeConfig(overrides));
 }
 
-/** 页面写 API 客户端（创建/改名/发布 Revision）。 */
+/** 页面写 API 客户端（创建、改名、发布 Revision、协作票据等）。 */
 export function pagesApi(overrides: ConfigurationParameters = {}): PagesApi {
   return new PagesApi(makeConfig(overrides));
 }
 
-/** 当前登录 Wiki 的页面阅读 API 客户端。 */
+/** 当前 Wiki 页面阅读客户端。 */
 export function readingApi(overrides: ConfigurationParameters = {}): ReadingApi {
   return new ReadingApi(makeConfig(overrides));
 }
 
-/** 当前登录 Wiki 的 Revision 列表、详情、结构 Diff 与回滚客户端。 */
+/** 页面 Revision 历史、结构 Diff 与回滚客户端。 */
 export function historyApi(overrides: ConfigurationParameters = {}): HistoryApi {
   return new HistoryApi(makeConfig(overrides));
 }
 
-/** 当前登录 Wiki 的反向链接与文档目录投影客户端。 */
-export function projectionApi(overrides: ConfigurationParameters = {}): ProjectionApi {
+/** 页面与知识/证据关系投影查询客户端。 */
+export function projectionApi(
+  overrides: ConfigurationParameters = {},
+): ProjectionApi {
   return new ProjectionApi(makeConfig(overrides));
 }
 
-/** 当前登录 Wiki 的页面搜索客户端。 */
+/** 当前 Wiki 搜索客户端。 */
 export function searchApi(overrides: ConfigurationParameters = {}): SearchApi {
   return new SearchApi(makeConfig(overrides));
 }
 
-/** 当前登录 Wiki 的 Knowledge 客户端；Entity 合并需要管理员权限。 */
+/** Entity、Claim 与 Citation 稳定 ID 详情客户端。 */
 export function knowledgeApi(
   overrides: ConfigurationParameters = {},
 ): KnowledgeApi {
   return new KnowledgeApi(makeConfig(overrides));
 }
 
-/** 当前登录 Wiki 的 Manual/Rule Collection 与物化成员客户端。 */
+/** Manual/Rule/Dynamic Collection 客户端。 */
 export function collectionsApi(
   overrides: ConfigurationParameters = {},
 ): CollectionsApi {
   return new CollectionsApi(makeConfig(overrides));
 }
 
-/** 信息框组件注册、版本生命周期与可信服务端预览客户端。 */
+/** 信息框组件注册、不可变版本与预览客户端。 */
 export function componentsApi(
   overrides: ConfigurationParameters = {},
 ): ComponentsApi {
   return new ComponentsApi(makeConfig(overrides));
 }
 
-/** Proposal、Preview、Review、Apply 与 ChangeBatch 回滚客户端。 */
+/** Proposal、审核、预览、Apply、批量审核与保护策略客户端。 */
 export function governanceApi(
   overrides: ConfigurationParameters = {},
 ): GovernanceApi {
   return new GovernanceApi(makeConfig(overrides));
 }
 
-/** 当前 Wiki 的成员、协作者与角色客户端。 */
+/** Wiki 成员、角色与页面分享客户端。 */
 export function wikiApi(overrides: ConfigurationParameters = {}): WikiApi {
   return new WikiApi(makeConfig(overrides));
 }
 
-/** AI 来源导入任务、阶段进度、取消与重试客户端。 */
-export function importsApi(
-  overrides: ConfigurationParameters = {},
-): ImportsApi {
+/** AI 来源导入任务客户端。 */
+export function importsApi(overrides: ConfigurationParameters = {}): ImportsApi {
   return new ImportsApi(makeConfig(overrides));
 }

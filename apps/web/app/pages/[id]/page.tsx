@@ -1,23 +1,39 @@
-// /pages/[id]：按页面 ID 阅读（已解析 page_reference 的落地路由）。
-import { notFound } from "next/navigation";
+"use client";
 
+import { Suspense } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import useSWR from "swr";
+
+import {
+  PageErrorState,
+  PageLoadingState,
+  PageNotFoundState,
+} from "@/components/page-state";
 import { PageView } from "@/components/page-view";
 import { fetchPageById } from "@/lib/reading";
 
-export const dynamic = "force-dynamic";
+function PageByIdContent() {
+  const params = useParams<{ id?: string }>();
+  const searchParams = useSearchParams();
+  const id = typeof params.id === "string" ? params.id : "";
+  const language = searchParams.get("language") ?? undefined;
 
-export default async function PageByIdPage({
-  params,
-  searchParams,
-}: {
-  searchParams: Promise<{ language?: string }>;
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  const result = await fetchPageById(id);
+  const { data: result, error, isLoading, mutate } = useSWR(
+    id ? ["reading-id", id] : null,
+    ([, pageId]) => fetchPageById(pageId),
+  );
 
-  if (result.kind === "not_found") {
-    notFound();
+  if (!id) {
+    return <PageNotFoundState />;
+  }
+  if (isLoading && !result) {
+    return <PageLoadingState />;
+  }
+  if (error) {
+    return <PageErrorState onRetry={() => void mutate()} />;
+  }
+  if (!result || result.kind === "not_found") {
+    return <PageNotFoundState />;
   }
   if (result.kind === "gone") {
     return (
@@ -30,5 +46,13 @@ export default async function PageByIdPage({
     );
   }
 
-  return <PageView data={result.data} language={(await searchParams).language} />;
+  return <PageView data={result.data} language={language} />;
+}
+
+export default function PageByIdPage() {
+  return (
+    <Suspense fallback={<PageLoadingState />}>
+      <PageByIdContent />
+    </Suspense>
+  );
 }

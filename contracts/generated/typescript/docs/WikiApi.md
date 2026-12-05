@@ -38,10 +38,8 @@ import type { AcceptPageShareLinkOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new WikiApi(config);
 
@@ -75,7 +73,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -115,10 +113,8 @@ import type { AddWikiMemberOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new WikiApi(config);
 
@@ -152,7 +148,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -192,10 +188,8 @@ import type { CreatePageShareLinkOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new WikiApi(config);
 
@@ -232,7 +226,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -272,10 +266,8 @@ import type { GrantWikiMemberRoleRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new WikiApi(config);
 
@@ -312,7 +304,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -352,10 +344,8 @@ import type { ListMemberOptionsRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new WikiApi(config);
 
@@ -395,7 +385,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -434,10 +424,8 @@ import type { ListPageSharesRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new WikiApi(config);
 
@@ -471,7 +459,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -510,10 +498,8 @@ import type { ListWikiMembersRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new WikiApi(config);
 
@@ -550,7 +536,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -589,10 +575,8 @@ import type { RemovePageShareRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new WikiApi(config);
 
@@ -629,7 +613,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -669,10 +653,8 @@ import type { RemoveWikiMemberRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new WikiApi(config);
 
@@ -706,7 +688,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -747,10 +729,8 @@ import type { RevokeWikiMemberRoleRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new WikiApi(config);
 
@@ -787,7 +767,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -827,10 +807,8 @@ import type { UpsertPageShareOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new WikiApi(config);
 
@@ -867,7 +845,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 

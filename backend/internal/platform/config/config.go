@@ -96,10 +96,7 @@ type Config struct {
 	// open collaboration WebSockets when an upstream rewrite changes Host.
 	CollaborationOriginPatterns []string `env:"COLLABORATION_ORIGIN_PATTERNS" envSeparator:","`
 	// AuthDevHeaderEnabled permits X-Actor-ID only in development/test.
-	AuthDevHeaderEnabled bool          `env:"AUTH_DEV_HEADER_ENABLED" envDefault:"false"`
-	SessionCookieName    string        `env:"SESSION_COOKIE_NAME" envDefault:"anby_session"`
-	SessionCookieSecure  bool          `env:"SESSION_COOKIE_SECURE" envDefault:"true"`
-	SessionTTL           time.Duration `env:"SESSION_TTL" envDefault:"24h"`
+	AuthDevHeaderEnabled bool `env:"AUTH_DEV_HEADER_ENABLED" envDefault:"false"`
 }
 
 // Load 从进程环境变量加载配置并校验必填项。
@@ -211,12 +208,6 @@ func (c Config) validate() error {
 		if weakSecret(c.S3AccessKey) || weakSecret(c.S3SecretKey) {
 			return fmt.Errorf("config: production 拒绝 S3 弱默认 Secret")
 		}
-	}
-	if strings.TrimSpace(c.SessionCookieName) == "" {
-		return fmt.Errorf("config: SESSION_COOKIE_NAME 不能为空")
-	}
-	if c.SessionTTL <= 0 {
-		return fmt.Errorf("config: SESSION_TTL 必须大于 0")
 	}
 	if c.ObservabilityDBInterval < 5*time.Second {
 		return fmt.Errorf("config: OBSERVABILITY_DB_INTERVAL 不得小于 5s")

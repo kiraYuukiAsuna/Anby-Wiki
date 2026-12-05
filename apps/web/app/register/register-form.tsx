@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authApi } from "@/lib/api";
 import { AUTH_SESSION_KEY } from "@/lib/auth";
+import { saveOAuthTokensFromResponse } from "@/lib/oauth-tokens";
 import { persistSelectedWikiID } from "@/lib/wiki-context";
 
 const registerSchema = z
@@ -75,6 +76,13 @@ export function RegisterForm() {
           password: parsed.data.password,
           displayName: parsed.data.displayName || undefined,
         },
+      });
+      saveOAuthTokensFromResponse({
+        accessToken: result.accessToken,
+        expiresIn: result.expiresIn,
+        refreshToken: result.refreshToken,
+        refreshExpiresIn: result.refreshExpiresIn,
+        scope: result.scope,
       });
       persistSelectedWikiID(result.wikiId);
       await mutate(AUTH_SESSION_KEY);

@@ -31,10 +31,8 @@ import type { DiffRevisionsRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new HistoryApi(config);
 
@@ -74,7 +72,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -113,10 +111,8 @@ import type { GetRevisionRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new HistoryApi(config);
 
@@ -156,7 +152,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -195,10 +191,8 @@ import type { ListRevisionsRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new HistoryApi(config);
 
@@ -238,7 +232,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -277,10 +271,8 @@ import type { RollbackPageRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new HistoryApi(config);
 
@@ -317,7 +309,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 

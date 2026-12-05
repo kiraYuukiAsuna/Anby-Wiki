@@ -83,6 +83,26 @@ const nextConfig: NextConfig = {
         destination: `${apiBaseUrl}/readyz`,
       },
       {
+        source: "/.well-known/oauth-authorization-server",
+        destination: `${apiBaseUrl}/.well-known/oauth-authorization-server`,
+      },
+      {
+        source: "/.well-known/jwks.json",
+        destination: `${apiBaseUrl}/.well-known/jwks.json`,
+      },
+      {
+        source: "/oauth/token",
+        destination: `${apiBaseUrl}/oauth/token`,
+      },
+      {
+        source: "/oauth/revoke",
+        destination: `${apiBaseUrl}/oauth/revoke`,
+      },
+      {
+        source: "/oauth/introspect",
+        destination: `${apiBaseUrl}/oauth/introspect`,
+      },
+      {
         source: "/api/:path*",
         destination: `${apiBaseUrl}/api/:path*`,
       },

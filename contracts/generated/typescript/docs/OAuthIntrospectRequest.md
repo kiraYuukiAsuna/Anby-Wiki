@@ -1,32 +1,26 @@
 
-# CLIAuthExchangeResult
+# OAuthIntrospectRequest
 
 
 ## Properties
 
 Name | Type
 ------------ | -------------
-`wikiId` | string
-`actorType` | string
+`clientId` | string
+`clientSecret` | string
 `token` | string
-`actorId` | string
-`displayName` | string
-`tokenInfo` | [CLIToken](CLIToken.md)
 
 ## Example
 
 ```typescript
-import type { CLIAuthExchangeResult } from ''
+import type { OAuthIntrospectRequest } from ''
 
 // TODO: Update the object below with actual values
 const example = {
-  "wikiId": null,
-  "actorType": null,
+  "clientId": null,
+  "clientSecret": null,
   "token": null,
-  "actorId": null,
-  "displayName": null,
-  "tokenInfo": null,
-} satisfies CLIAuthExchangeResult
+} satisfies OAuthIntrospectRequest
 
 console.log(example)
 
@@ -35,7 +29,7 @@ const exampleJSON: string = JSON.stringify(example)
 console.log(exampleJSON)
 
 // Parse the JSON string back to an object
-const exampleParsed = JSON.parse(exampleJSON) as CLIAuthExchangeResult
+const exampleParsed = JSON.parse(exampleJSON) as OAuthIntrospectRequest
 console.log(exampleParsed)
 ```
 

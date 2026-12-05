@@ -1,10 +1,12 @@
+"use client";
+
 // 阅读页内容视图：/wiki/[...title] 与 /pages/[id] 共用。
 // 渲染重定向/别名提示条、正文 AST、目录与 Revision 信息条；
-// 标题行右侧的「编辑」入口由当前请求的页面编辑权限控制。
+// 所有衍生数据通过 OAuth 2.0 Bearer API 客户端经 SWR 加载。
 import Link from "next/link";
-import { preferredPageVariant } from "@/lib/reading-language";
-import { redirect as navigate } from "next/navigation";
-import { PageLanguageSwitcher } from "@/components/page-language-switcher";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo } from "react";
+import useSWR from "swr";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -22,6 +24,7 @@ import { ConceptArticleLinks } from "@/components/concept-article-links";
 import { LazySectionDocument } from "@/components/lazy-section-document";
 import { PageGraphButton } from "@/components/page-graph-button";
 import { PageButtonRuntime } from "@/components/page-button-runtime";
+import { PageLanguageSwitcher } from "@/components/page-language-switcher";
 import { PageShareLinkDialog } from "@/components/page-share-link-dialog";
 import { RenamePageButton } from "@/components/rename-page-button";
 import { RedirectPageButton } from "@/components/redirect-page-button";
@@ -31,21 +34,15 @@ import { ServerRenderedDocument } from "@/components/server-rendered-document";
 import { StableAnchorResolver } from "@/components/stable-anchor-resolver";
 import { TableOfContents, TocSidebar } from "@/components/toc";
 import { Button } from "@/components/ui/button";
-import { accountApi, readingApi, collectionsApi, projectionApi } from "@/lib/api";
+import { accountApi, collectionsApi, projectionApi, readingApi } from "@/lib/api";
 import { parseDocument } from "@/lib/ast/schema";
 import { extractToc } from "@/lib/ast/toc";
-import { serverApiOptions } from "@/lib/server-api";
+import { useSession } from "@/lib/auth";
+import { preferredPageVariant } from "@/lib/reading-language";
 import type {
-  DocumentOutline,
-  PageCollectionList,
-  PageReferenceList,
   PageWithContent,
   RelatedPageList,
 } from "../../../contracts/generated/typescript";
-
-function fulfilled<T>(result: PromiseSettledResult<T>): T | undefined {
-  return result.status === "fulfilled" ? result.value : undefined;
-}
 
 function withoutExplicitPageLinks(
   related: RelatedPageList | undefined,
@@ -60,20 +57,18 @@ function withoutExplicitPageLinks(
   };
 }
 
-export async function PageView({ data, language }: { data: PageWithContent; language?: string }) {
+export function PageView({
+  data,
+  language,
+}: {
+  data: PageWithContent;
+  language?: string;
+}) {
+  const router = useRouter();
+  const { session } = useSession();
   const { page } = data;
-  // 生成客户端把 nullable content 标为非空类型，运行时仍可能为 null（未发布）。
   const content = data.content ?? null;
   const sectioned = content?.deliveryMode === "sections";
-  let parsedDocument: ReturnType<typeof parseDocument> | null | undefined;
-  const getDocument = () => {
-    if (parsedDocument !== undefined) return parsedDocument;
-    parsedDocument =
-      content && !sectioned && content.astJson
-        ? parseDocument(content.astJson)
-        : null;
-    return parsedDocument;
-  };
   const redirect = data.redirect ?? null;
   const redirectSourceId = redirect?.fromPageId ?? page.id;
   const redirectSourceTitle = redirect?.fromTitle ?? page.displayTitle;
@@ -82,51 +77,71 @@ export async function PageView({ data, language }: { data: PageWithContent; lang
     redirect?.target.kind === "page_section"
       ? redirect.target.anchorBlockId
       : undefined;
-  const apiOptions = await serverApiOptions();
-  const [translationsResult, profileResult] = await Promise.allSettled([
-    readingApi(apiOptions).listPageTranslations({ id: page.id }),
-    accountApi(apiOptions).getAccountProfile(),
-  ]);
-  const translations = translationsResult.status === "fulfilled" ? translationsResult.value : undefined;
-  const preferredLanguage = language ?? (profileResult.status === "fulfilled" ? profileResult.value.defaultLanguage : undefined);
-  const preferred = preferredPageVariant(translations?.items ?? [], page.id, preferredLanguage, redirect?.fromPageId);
-  if (preferred) {
-    navigate(`/pages/${preferred.pageId}?language=${encodeURIComponent(preferred.language)}`);
-  }
-  const projections = projectionApi(apiOptions);
-  const collectionsClient = collectionsApi(apiOptions);
 
-  const [outlineResult, referencesResult, relatedResult, collectionsResult] =
-    await Promise.allSettled([
-      projections.getPageOutline({ id: page.id }),
-      projections.getPageReferences({ id: page.id }),
-      projections.getRelatedPages({ id: page.id }),
-      collectionsClient.listPageCollections({ id: page.id }),
-    ]);
-  const outline = fulfilled<DocumentOutline>(outlineResult);
-  const projectedToc = (outline?.items ?? []).map((item) => ({
-    id: item.headingBlockId,
-    level: item.level,
-    text: item.title,
-    positionKey: item.positionKey,
-  }));
-  const toc = terminalRedirect
-    ? []
-    : projectedToc.length > 0
-      ? projectedToc
-      : (() => {
-          const doc = getDocument();
-          return doc ? extractToc(doc) : [];
-        })();
+  const { data: translations } = useSWR(
+    session ? ["page:translations", session.wikiId, page.id] : null,
+    () => readingApi().listPageTranslations({ id: page.id }),
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+  const { data: profile } = useSWR(
+    session ? ["account:profile", session.actorId] : null,
+    () => accountApi().getAccountProfile(),
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+
+  const preferredLanguage = language ?? profile?.defaultLanguage;
+  const preferred = useMemo(
+    () =>
+      preferredPageVariant(
+        translations?.items ?? [],
+        page.id,
+        preferredLanguage,
+        redirect?.fromPageId,
+      ),
+    [translations?.items, page.id, preferredLanguage, redirect?.fromPageId],
+  );
+
+  useEffect(() => {
+    if (preferred) {
+      router.replace(
+        `/pages/${preferred.pageId}?language=${encodeURIComponent(preferred.language)}`,
+      );
+    }
+  }, [preferred, router]);
+
+  const { data: outline } = useSWR(
+    session && !terminalRedirect ? ["page:outline", session.wikiId, page.id] : null,
+    () => projectionApi().getPageOutline({ id: page.id }),
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+  const { data: rawReferences } = useSWR(
+    session && !terminalRedirect ? ["page:references", session.wikiId, page.id] : null,
+    () => projectionApi().getPageReferences({ id: page.id }),
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+  const { data: rawRelated } = useSWR(
+    session && !terminalRedirect ? ["page:related", session.wikiId, page.id] : null,
+    () => projectionApi().getRelatedPages({ id: page.id }),
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+  const { data: collectionsData } = useSWR(
+    session && !terminalRedirect ? ["page:collections", session.wikiId, page.id] : null,
+    () => collectionsApi().listPageCollections({ id: page.id }),
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+
+  const parsedDocument = useMemo(() => {
+    if (!content || sectioned || !content.astJson) return null;
+    return parseDocument(content.astJson);
+  }, [content, sectioned]);
+
   const contentRevisionId = content?.revision.id;
-  const rawReferences = fulfilled<PageReferenceList>(referencesResult);
   const references =
     contentRevisionId &&
     rawReferences &&
     rawReferences.revisionId === contentRevisionId
       ? rawReferences
       : undefined;
-  const rawRelated = fulfilled<RelatedPageList>(relatedResult);
   const related = withoutExplicitPageLinks(
     contentRevisionId &&
       rawRelated &&
@@ -134,48 +149,67 @@ export async function PageView({ data, language }: { data: PageWithContent; lang
       ? rawRelated
       : undefined,
   );
-  const collections =
-    fulfilled<PageCollectionList>(collectionsResult)?.items ?? [];
-  let nextTopLevelNumber =
-    toc.reduce((largest, entry) => {
-      const first = Number.parseInt(entry.positionKey?.split(".")[0] ?? "", 10);
-      return Number.isFinite(first) ? Math.max(largest, first) : largest;
-    }, 0) + 1;
-  if (related?.ready && related.items.length > 0) {
-    toc.push({
-      id: "related-topics",
-      level: 2,
-      text: "相关主题",
-      positionKey: String(nextTopLevelNumber),
-    });
-    nextTopLevelNumber++;
-  }
-  if (collections.length > 0) {
-    toc.push({
-      id: "related-outlines",
-      level: 2,
-      text: "相关目录",
-      positionKey: String(nextTopLevelNumber),
-    });
-    nextTopLevelNumber++;
-  }
-  const showReferences = Boolean(
-    references && (!references.ready || references.items.length > 0),
+  const collections = useMemo(
+    () => collectionsData?.items ?? [],
+    [collectionsData?.items],
   );
-  if (showReferences) {
-    toc.push({
-      id: "references",
-      level: 2,
-      text: "参考文献",
-      positionKey: String(nextTopLevelNumber),
-    });
-  }
+
+  const toc = useMemo(() => {
+    if (terminalRedirect) return [];
+    const projectedToc = (outline?.items ?? []).map((item) => ({
+      id: item.headingBlockId,
+      level: item.level,
+      text: item.title,
+      positionKey: item.positionKey,
+    }));
+    const entries =
+      projectedToc.length > 0
+        ? [...projectedToc]
+        : parsedDocument
+          ? [...extractToc(parsedDocument)]
+          : [];
+    let nextTopLevelNumber =
+      entries.reduce((largest, entry) => {
+        const first = Number.parseInt(entry.positionKey?.split(".")[0] ?? "", 10);
+        return Number.isFinite(first) ? Math.max(largest, first) : largest;
+      }, 0) + 1;
+    if (related?.ready && related.items.length > 0) {
+      entries.push({
+        id: "related-topics",
+        level: 2,
+        text: "相关主题",
+        positionKey: String(nextTopLevelNumber),
+      });
+      nextTopLevelNumber++;
+    }
+    if (collections.length > 0) {
+      entries.push({
+        id: "related-outlines",
+        level: 2,
+        text: "相关目录",
+        positionKey: String(nextTopLevelNumber),
+      });
+      nextTopLevelNumber++;
+    }
+    const showReferences = Boolean(
+      references && (!references.ready || references.items.length > 0),
+    );
+    if (showReferences) {
+      entries.push({
+        id: "references",
+        level: 2,
+        text: "参考文献",
+        positionKey: String(nextTopLevelNumber),
+      });
+    }
+    return entries;
+  }, [terminalRedirect, outline?.items, parsedDocument, related, collections, references]);
 
   const renderServerHtml = Boolean(
     !terminalRedirect && !sectioned && content?.astJson && content.html,
   );
   const fallbackDocument =
-    !terminalRedirect && !sectioned && !renderServerHtml ? getDocument() : null;
+    !terminalRedirect && !sectioned && !renderServerHtml ? parsedDocument : null;
 
   return (
     <div className="mx-auto flex w-full max-w-5xl gap-8 px-4 py-8">
@@ -208,10 +242,25 @@ export async function PageView({ data, language }: { data: PageWithContent; lang
           </p>
         ) : null}
 
-        {translations ? <PageLanguageSwitcher pageId={page.id} language={page.language} canTranslate={data.canEdit && Boolean(content)} initial={translations} /> : null}
+        {translations ? (
+          <PageLanguageSwitcher
+            pageId={page.id}
+            language={page.language}
+            canTranslate={data.canEdit && Boolean(content)}
+            initial={translations}
+          />
+        ) : null}
         <div className="mb-6 flex min-w-0 flex-col gap-3">
-          <div role="group" aria-label="页面操作" className="-mx-1 flex items-center justify-end-safe gap-2 overflow-x-auto px-1 py-1">
-            <PageGraphButton pageId={page.id} pageTitle={page.displayTitle} canEdit={data.canEdit} />
+          <div
+            role="group"
+            aria-label="页面操作"
+            className="-mx-1 flex items-center justify-end-safe gap-2 overflow-x-auto px-1 py-1"
+          >
+            <PageGraphButton
+              pageId={page.id}
+              pageTitle={page.displayTitle}
+              canEdit={data.canEdit}
+            />
             <Button variant="outline" size="sm" asChild className="gap-1">
               <Link href={`/pages/${redirectSourceId}/tools`}>
                 <Wrench aria-hidden className="size-3.5" />
@@ -301,7 +350,11 @@ export async function PageView({ data, language }: { data: PageWithContent; lang
 
         {!terminalRedirect ? <TableOfContents entries={toc} /> : null}
 
-        <ConceptArticleLinks key={page.id} wikiId={page.wikiId} language={page.language}>
+        <ConceptArticleLinks
+          key={page.id}
+          wikiId={page.wikiId}
+          language={page.language}
+        >
           {sectioned && content && !terminalRedirect ? (
             <LazySectionDocument
               pageId={page.id}

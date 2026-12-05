@@ -34,10 +34,8 @@ import type { CreateCitationOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new SourcesApi(config);
 
@@ -71,7 +69,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -112,10 +110,8 @@ import type { CreateSourceRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new SourcesApi(config);
 
@@ -149,7 +145,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -188,10 +184,8 @@ import type { GetSourceRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new SourcesApi(config);
 
@@ -225,7 +219,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -264,10 +258,8 @@ import type { ListSourceChunksRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new SourcesApi(config);
 
@@ -307,7 +299,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -344,10 +336,8 @@ import type { ListSourceVersionsRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new SourcesApi(config);
 
@@ -387,7 +377,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -426,10 +416,8 @@ import type { ListSourcesRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new SourcesApi(config);
 
@@ -472,7 +460,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -510,10 +498,8 @@ import type { ResolveLinkPreviewOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
+    // Configure HTTP bearer authorization: oauth2Bearer
     accessToken: "YOUR BEARER TOKEN",
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
   });
   const api = new SourcesApi(config);
 
@@ -547,7 +533,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[cliBearer](../README.md#cliBearer), [sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 

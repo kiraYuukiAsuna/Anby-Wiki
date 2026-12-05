@@ -1,4 +1,7 @@
-import { notFound } from "next/navigation";
+"use client";
+
+import { useParams } from "next/navigation";
+import useSWR from "swr";
 
 import {
   DetailRows,
@@ -6,6 +9,11 @@ import {
   DetailShell,
 } from "@/components/knowledge/detail-shell";
 import { ReferenceUsagePanel } from "@/components/knowledge/reference-usage-panel";
+import {
+  PageErrorState,
+  PageLoadingState,
+  PageNotFoundState,
+} from "@/components/page-state";
 import { SOURCE_TYPE_LABELS } from "@/lib/display-labels";
 import { safeHttpUrl } from "@/lib/http-url";
 import { fetchCitationDetail } from "@/lib/knowledge";
@@ -14,19 +22,29 @@ import type {
   SourceChunk,
 } from "../../../../../contracts/generated/typescript";
 
-export const dynamic = "force-dynamic";
+export default function CitationDetailPage() {
+  const params = useParams<{ id?: string }>();
+  const id = typeof params.id === "string" ? params.id : "";
 
-export default async function CitationDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  const result = await fetchCitationDetail(id);
-  if (result.kind === "not_found") notFound();
+  const { data: result, error, isLoading, mutate } = useSWR(
+    id ? ["citation-detail", id] : null,
+    ([, citationId]) => fetchCitationDetail(citationId),
+  );
+
+  if (!id) {
+    return <PageNotFoundState />;
+  }
+  if (isLoading && !result) {
+    return <PageLoadingState />;
+  }
+  if (error) {
+    return <PageErrorState onRetry={() => void mutate()} />;
+  }
+  if (!result || result.kind === "not_found") {
+    return <PageNotFoundState />;
+  }
 
   const { detail, usages } = result;
-  // OpenAPI Generator 目前未把 3.1 nullable 反映到 TS 类型；运行时 API 会返回 null。
   const chunk = detail.sourceChunk as SourceChunk | null;
   const resource = detail.externalResource as ExternalResourceSummary | null;
   const resourceUrl = resource?.canonicalUrl ?? resource?.normalizedUrl;
@@ -50,7 +68,10 @@ export default async function CitationDetailPage({
         <DetailRows
           rows={[
             { label: "标题", value: detail.source.title },
-            { label: "类型", value: SOURCE_TYPE_LABELS[detail.source.sourceType] ?? "其他" },
+            {
+              label: "类型",
+              value: SOURCE_TYPE_LABELS[detail.source.sourceType] ?? "其他",
+            },
             { label: "作者", value: detail.source.author ?? "—" },
             { label: "发布者", value: detail.source.publisher ?? "—" },
             {

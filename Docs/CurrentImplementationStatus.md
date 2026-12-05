@@ -11,7 +11,7 @@ Anby Wiki 是人工与 AI 协同维护的现代百科平台，采用模块化单
 
 | 组件 | 路径 | 当前职责 |
 |---|---|---|
-| Go HTTP API | `backend/cmd/api` | 认证会话、RBAC 与页面保护、领域服务装配、REST API、Yjs 协作 WebSocket、Prometheus `/metrics` |
+| Go HTTP API | `backend/cmd/api` | OAuth 2.0 授权服务器与 Bearer 鉴权、RBAC 与页面保护、领域服务装配、REST API、Yjs 协作 WebSocket、Prometheus `/metrics` |
 | Go Worker | `backend/cmd/worker` | Outbox 消费、可重建投影构建、来源导入七阶段编排、中英异步翻译、外链巡检、Revision 冷归档、`:9091` 指标 |
 | AI Kernel Sidecar | `services/ai-kernel` | Python 3.12 + FastAPI + Semantic Kernel 内网边界，执行多模态/结构化调用、Schema 纠正重试与 NDJSON 协议 v2 回执 |
 | Next.js 16 Web | `apps/web` | 百科阅读与目录、Tiptap 块编辑器、知识图谱与证据浏览、导入与治理工作台、个人中心 `/account`、系统管理台 `/admin` |
@@ -45,14 +45,14 @@ Anby Wiki 是人工与 AI 协同维护的现代百科平台，采用模块化单
 - **连续编号数据库迁移**：`backend/migrations/` 由 `cmd/migrate`（golang-migrate v4）
   显式执行，进程启动不自动改库。`000001_initial_schema` 为冻结基线 Schema，
   `000002` 至 `000008` 为连续编号双向增量迁移（覆盖跨 Wiki 协作角色、页面分享、
-  分享链接、AI Trust `full_access`、系统运行时配置、26 项内置知识属性、中英页面翻译
-  与数据视图扩展），生产目标迁移版本为 `MIGRATION_EXPECTED_VERSION=7`。
+  分享链接、AI Trust `full_access`、系统运行时配置、26 项内置知识属性、中英页面翻译、
+  数据视图扩展与 OAuth 2.0 授权服务器），生产目标迁移版本为 `MIGRATION_EXPECTED_VERSION=8`。
 
 ## 3. 多租户 Wiki、页面核心与中英双语翻译
 
 - **私人 Wiki 与协作共享**：每个本地账号注册时原子创建独立私人 Wiki 并成为其管理员。
   管理员可添加跨 Wiki 协作者（`editor`/`reviewer`/`applier`/`admin`），用户通过请求级
-  上下文（`anby_wiki_id` Cookie 与 `X-Wiki-ID` 头）切换当前 Wiki；协作 Wiki 自动收口
+  上下文（前端 `localStorage` 与 `X-Wiki-ID` 请求头）切换当前 Wiki；协作 Wiki 自动收口
   非本人账户的管理与资产入口。单文档分享（`page_share` 及 `/share#token=...` 一次性或
   永久分享链接）支持在不授予整站成员身份的前提下按页授予 `viewer` 或 `editor` 权限。
 - **页面生命周期与富块模型**：支持多命名空间、标题 NFC 规范化、页面别名、
@@ -79,8 +79,9 @@ Anby Wiki 是人工与 AI 协同维护的现代百科平台，采用模块化单
 ## 4. 实时与离线协作编辑
 
 - **Yjs WorkingDocument**：`/api/v1/pages/{id}/collaboration` WebSocket 会话维护页面级
-  Yjs CRDT 工作文档，增量 update 经幂等 `update_id` 落库 PostgreSQL 并分配递增
-  sequence，达到阈值自动生成压缩 snapshot。
+  Yjs CRDT 工作文档，浏览器端先经 `POST /api/v1/pages/{id}/collaboration/tickets` 申请
+  30 秒一次性 Ticket 建连，CLI 直接使用 `Authorization: Bearer` 握手；增量 update 经幂等
+  `update_id` 落库 PostgreSQL 并分配递增 sequence，达到阈值自动生成压缩 snapshot。
 - **离线恢复与多实例广播**：浏览器端通过 IndexedDB 按账号与页面持久化未确认更新，
   断网或重启后幂等重放；权限失效或页面受保护时立即终止连接与重连队列。Redis Pub/Sub
   按数据库编号隔离跨 API 副本实时广播 update、快照事件及带用户名与字符光标的 Presence。
@@ -167,19 +168,28 @@ HTML、纯文本、JSON、CSV）：
   `related_pages`、`component_dependency` 与 `search_document` 十类投影。生产强制启用
   Meilisearch，支持关键词、构面过滤、纯文本标记高亮及基于本地 HuggingFace 或 OpenAI
   embedder 的语义/混合检索；PostgreSQL FTS 作为 staging 与本地开发回退。
-- **Web 信息架构**：桌面优先百科 Shell 提供 `/wiki/[...title]` 与 `/pages/[id]` 阅读、
-  编辑、历史、Diff 与分享；`/explore` 搜索与 `/explore/graph` 图谱工作台；`/entities`、
-  `/concepts/[id]`、`/claims/[id]`、`/citations/[id]`、`/sources`、`/assets`、
-  `/components`、`/collections`；`/imports` 队列与详情；`/governance` 提案、审核、
-  待应用批次、审计、保护、AI Trust、事实一致性与归档；`/account` 个人中心、
-  `/settings/cli` CLI 授权与下载，以及 `/admin` 系统管理台。
-- **账号安全、网关防护与部署灾备**：
-  - 本地账号采用 Argon2id 密码哈希与服务端 HttpOnly 会话，支持 RFC 6238 TOTP MFA
-    （防时间步重放、5 分钟登录 challenge）、10 个一次性恢复码、URL fragment 令牌邮箱
-    验证/变更与保留 MFA 要求的密码恢复、登录设备管理，以及连续 5 次重认证失败后的
-    10 分钟安全冷却；敏感变更同步吊销旧浏览器会话及本人/机器 CLI Token 与待兑换码。
-  - 独立 `local_account.system_admin` 管理台（`/admin`）控制在线注册开关、TLS/STARTTLS
-    SMTP 配置与测试投递、全站安全概况及分页审计（初始 `admin` 权限受不可撤销保护）。
+- **Web 信息架构**：纯客户端 Bearer 桌面优先百科 Shell（无认证 Cookie）提供
+  `/wiki/[...title]` 与 `/pages/[id]` 阅读、编辑、历史、Diff 与分享；`/explore` 搜索与
+  `/explore/graph` 图谱工作台；`/entities`、`/concepts/[id]`、`/claims/[id]`、
+  `/citations/[id]`、`/sources`、`/assets`、`/components`、`/collections`；`/imports`
+  队列与详情；`/governance` 提案、审核、待应用批次、审计、保护、AI Trust、事实一致性与
+  归档；`/oauth/authorize` OAuth 2.0 授权确认页、`/account` 个人中心、`/settings/cli`
+  CLI 授权与下载，以及 `/admin` 系统管理台。
+- **OAuth 2.0 授权服务器、账号安全与部署灾备**：
+  - 全站统一基于标准 OAuth 2.0（ADR-0026）：暴露 `/.well-known/oauth-authorization-server`
+    与 `/.well-known/jwks.json` 发现端点、`/oauth/authorize`（Authorization Code + PKCE
+    S256 + 授权确认 UI）、`/oauth/token`、`/oauth/revoke`、`/oauth/introspect`；Access
+    Token 为 ES256（ECDSA P-256）签名的 `at+jwt` 并经服务端数据库实时核验撤销、MFA 与
+    角色权限，Refresh Token 为高熵不透明令牌并执行严格轮换与重放全族吊销；内置第一方客户端
+    `anby-web` 与 `anby-cli`，并支持第三方 `public`/`confidential` 客户端注册。
+  - 本地账号采用 Argon2id 密码哈希，支持 RFC 6238 TOTP MFA（防时间步重放、5 分钟登录
+    challenge）、10 个一次性恢复码、URL fragment 令牌邮箱验证/变更与保留 MFA 要求的密码
+    恢复、活跃 OAuth 授权设备管理，以及连续 5 次重认证失败后的 10 分钟安全冷却；敏感变更
+    同步吊销旧浏览器与第三方/CLI 的 OAuth 授权及待兑换授权码。
+  - 独立 `local_account.system_admin` 管理台（`/admin`）在线管理公开注册开关、OAuth 2.0
+    令牌有效期（Access Token 默认 8 小时、Refresh Token 默认 7 天，持久化于
+    `system_runtime_config`）、第三方 OAuth 客户端 CRUD 与密钥轮换、TLS/STARTTLS SMTP
+    配置与测试投递、全站安全概况及分页审计（初始 `admin` 权限受不可撤销保护）。
   - Go API 使用标准库 `http.CrossOriginProtection` 校验浏览器写请求来源；Redis 固定窗口
     分认证、上传、常规三桶限流，客户端 IP 默认取直连对端，仅在直连对端精确匹配
     `TRUSTED_PROXY_IPS` 时从右往左选取 `X-Forwarded-For` 中首个非可信地址。

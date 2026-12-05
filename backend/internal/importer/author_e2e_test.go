@@ -8,7 +8,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -99,7 +98,7 @@ func TestWebImportActorE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	txm, ids := db.NewTxManager(pool), id.NewGenerator()
-	auth := authdomain.NewService(pool, txm, ids, time.Hour)
+	auth := authdomain.NewService(pool, txm, ids)
 	register := func(name string) authdomain.Session {
 		t.Helper()
 		session, err := auth.Register(ctx, authdomain.RegisterInput{

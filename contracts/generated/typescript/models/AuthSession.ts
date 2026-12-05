@@ -83,6 +83,36 @@ export interface AuthSession {
     method: AuthSessionMethodEnum;
     /**
      *
+     * @type {string}
+     * @memberof AuthSession
+     */
+    clientId: string;
+    /**
+     *
+     * @type {Array<string>}
+     * @memberof AuthSession
+     */
+    scopes: Array<string>;
+    /**
+     *
+     * @type {string}
+     * @memberof AuthSession
+     */
+    grantId?: string;
+    /**
+     *
+     * @type {Date}
+     * @memberof AuthSession
+     */
+    accessExpiresAt?: Date;
+    /**
+     *
+     * @type {Date}
+     * @memberof AuthSession
+     */
+    grantExpiresAt?: Date;
+    /**
+     *
      * @type {Array<AuthWikiMembership>}
      * @memberof AuthSession
      */
@@ -94,8 +124,7 @@ export interface AuthSession {
  * @export
  */
 export const AuthSessionMethodEnum = {
-    Session: 'session',
-    CliToken: 'cli_token',
+    Oauth2: 'oauth2',
     DevelopmentHeader: 'development_header',
     TestHeader: 'test_header'
 } as const;
@@ -114,6 +143,8 @@ export function instanceOfAuthSession(value: object): value is AuthSession {
     if ((!('actorType' in (value as Record<string, any>)) && !('actor_type' in (value as Record<string, any>))) || ((value as Record<string, any>)['actorType'] === undefined && (value as Record<string, any>)['actor_type'] === undefined)) return false;
     if ((!('displayName' in (value as Record<string, any>)) && !('display_name' in (value as Record<string, any>))) || ((value as Record<string, any>)['displayName'] === undefined && (value as Record<string, any>)['display_name'] === undefined)) return false;
     if (!('method' in value) || value['method'] === undefined) return false;
+    if ((!('clientId' in (value as Record<string, any>)) && !('client_id' in (value as Record<string, any>))) || ((value as Record<string, any>)['clientId'] === undefined && (value as Record<string, any>)['client_id'] === undefined)) return false;
+    if (!('scopes' in value) || value['scopes'] === undefined) return false;
     if (!('wikis' in value) || value['wikis'] === undefined) return false;
     return true;
 }
@@ -137,6 +168,11 @@ export function AuthSessionFromJSONTyped(json: any, ignoreDiscriminator: boolean
         'actorType': json['actor_type'],
         'displayName': json['display_name'],
         'method': json['method'],
+        'clientId': json['client_id'],
+        'scopes': json['scopes'],
+        'grantId': json['grant_id'] == null ? undefined : json['grant_id'],
+        'accessExpiresAt': json['access_expires_at'] == null ? undefined : (new Date(json['access_expires_at'])),
+        'grantExpiresAt': json['grant_expires_at'] == null ? undefined : (new Date(json['grant_expires_at'])),
         'wikis': ((json['wikis'] as Array<any>).map(AuthWikiMembershipFromJSON)),
     };
 }
@@ -161,6 +197,11 @@ export function AuthSessionToJSONTyped(value?: AuthSession | null, ignoreDiscrim
         'actor_type': value['actorType'],
         'display_name': value['displayName'],
         'method': value['method'],
+        'client_id': value['clientId'],
+        'scopes': value['scopes'],
+        'grant_id': value['grantId'],
+        'access_expires_at': value['accessExpiresAt'] == null ? value['accessExpiresAt'] : value['accessExpiresAt'].toISOString(),
+        'grant_expires_at': value['grantExpiresAt'] == null ? value['grantExpiresAt'] : value['grantExpiresAt'].toISOString(),
         'wikis': ((value['wikis'] as Array<any>).map(AuthWikiMembershipToJSON)),
     };
 }

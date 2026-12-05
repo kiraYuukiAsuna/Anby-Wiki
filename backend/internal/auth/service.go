@@ -104,9 +104,10 @@ type UpdateProfileInput struct {
 	WikiName        string
 }
 
-// Session contains the opaque cookie value. Only its SHA-256 hash is stored.
+// Session contains the OAuth 2.0 token bundle (or MFA challenge) issued on
+// registration, password login, or MFA verification.
 type Session struct {
-	Token           string
+	OAuthTokens
 	MFAChallenge    string
 	ActorID         uuid.UUID
 	WikiID          uuid.UUID
@@ -124,29 +125,29 @@ type WikiMembership struct {
 	Roles           []string
 }
 
-// Service is the sole write path for accounts, external identities and
-// authentication sessions.
+// Service is the sole write path for accounts, OAuth 2.0 clients, grants,
+// tokens, and security events.
 type Service struct {
-	pool           db.Querier
-	txm            *db.TxManager
-	ids            idGenerator
-	sessionTTL     time.Duration
-	now            func() time.Time
-	securityCipher cipher.AEAD
+	pool                 db.Querier
+	txm                  *db.TxManager
+	ids                  idGenerator
+	now                  func() time.Time
+	securityCipher       cipher.AEAD
+	requireEncryptedKeys bool
+	keys                 oauthKeyRing
 }
 
-func NewService(pool db.Querier, txm *db.TxManager, ids idGenerator, sessionTTL time.Duration) *Service {
+func NewService(pool db.Querier, txm *db.TxManager, ids idGenerator) *Service {
 	return &Service{
-		pool:       pool,
-		txm:        txm,
-		ids:        ids,
-		sessionTTL: sessionTTL,
-		now:        time.Now,
+		pool: pool,
+		txm:  txm,
+		ids:  ids,
+		now:  time.Now,
 	}
 }
 
 // Register creates a local account, its private Wiki, owner Actor, admin role
-// and first session in one transaction.
+// and initial OAuth 2.0 Web grant in one transaction.
 func (s *Service) Register(ctx context.Context, input RegisterInput) (Session, error) {
 	username, email, displayName, err := validateRegistration(input)
 	if err != nil {
@@ -154,6 +155,9 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (Session, e
 	}
 	passwordHash, err := hashPassword(input.Password)
 	if err != nil {
+		return Session{}, err
+	}
+	if _, err := s.activeSigningKey(ctx); err != nil {
 		return Session{}, err
 	}
 	accountID, err := s.ids.New()
@@ -168,13 +172,8 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (Session, e
 	if err != nil {
 		return Session{}, err
 	}
-	sessionID, session, hash, err := s.newSession(
-		actorID, wiki.ID, wiki.Name, wiki.MainNamespaceID, displayName,
-	)
-	if err != nil {
-		return Session{}, err
-	}
 
+	var session Session
 	err = s.txm.InTx(ctx, func(tx pgx.Tx) error {
 		if err := insertPersonalWiki(ctx, tx, wiki); err != nil {
 			return err
@@ -207,9 +206,7 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (Session, e
 		if tag.RowsAffected() != 1 {
 			return errors.New("auth: admin role is missing")
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO auth_session
-			(id,token_hash,actor_id,expires_at) VALUES ($1,$2,$3,$4)`,
-			sessionID, hash[:], actorID, session.ExpiresAt)
+		session, err = s.createSecuritySession(ctx, tx, actorID, false)
 		return err
 	})
 	if err != nil {
@@ -222,7 +219,8 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (Session, e
 	return session, nil
 }
 
-// Login verifies a local account password and creates a fresh opaque session.
+// Login verifies a local account password and issues an OAuth 2.0 Web token
+// bundle (or a 5-minute MFA challenge when TOTP is enabled).
 // All lookup, password and account-state failures deliberately share one error.
 func (s *Service) Login(ctx context.Context, input LoginInput) (Session, error) {
 	identifier := strings.ToLower(strings.TrimSpace(input.Identifier))
@@ -260,6 +258,9 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (Session, error) 
 	if !valid || accountStatus != "active" || actorStatus != "active" {
 		return Session{}, ErrInvalidCredentials
 	}
+	if _, err := s.activeSigningKey(ctx); err != nil {
+		return Session{}, fmt.Errorf("auth: prepare signing key: %w", err)
+	}
 
 	var session Session
 	err = s.txm.InTx(ctx, func(tx pgx.Tx) error {
@@ -291,39 +292,10 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (Session, error) 
 	return session, nil
 }
 
-// ResolveSession authenticates an opaque token and re-reads Actor status on
-// every request. No role or permission is cached in the session.
-func (s *Service) ResolveSession(ctx context.Context, token string, requestedWikiID uuid.UUID) (Principal, error) {
-	if token == "" {
-		return Principal{}, ErrUnauthenticated
-	}
-	hash := tokenHash(token)
-	var actorID, sessionID uuid.UUID
-	err := s.pool.QueryRow(ctx, `WITH touched AS (
-		UPDATE auth_session SET last_seen_at=now()
-		WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()
-			AND last_seen_at<now()-interval '5 minutes'
-	) SELECT actor_id,id FROM auth_session s
-		WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()
-			AND NOT EXISTS(SELECT 1 FROM local_account la WHERE la.actor_id=s.actor_id
-				AND la.totp_ciphertext<>'' AND NOT s.mfa_verified)`,
-		hash[:],
-	).Scan(&actorID, &sessionID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Principal{}, ErrUnauthenticated
-	}
-	if err != nil {
-		return Principal{}, fmt.Errorf("auth: resolve session: %w", err)
-	}
-	return s.resolveActorPrincipal(
-		ctx, actorID, requestedWikiID, sessionID, "session",
-	)
-}
-
 // ResolveDevActor validates an explicitly supplied development/test Actor.
 func (s *Service) ResolveDevActor(ctx context.Context, actorID, requestedWikiID uuid.UUID) (Principal, error) {
 	return s.resolveActorPrincipal(
-		ctx, actorID, requestedWikiID, uuid.Nil, "development_header",
+		ctx, actorID, requestedWikiID, uuid.Nil, MethodDevelopmentHeader,
 	)
 }
 
@@ -481,19 +453,6 @@ func (s *Service) ListWikiMemberships(ctx context.Context, actorID uuid.UUID) ([
 	return items, nil
 }
 
-// RevokeSession immediately invalidates the supplied opaque token.
-func (s *Service) RevokeSession(ctx context.Context, token string) error {
-	if token == "" {
-		return nil
-	}
-	hash := tokenHash(token)
-	if _, err := s.pool.Exec(ctx, `UPDATE auth_session SET revoked_at=now()
-		WHERE token_hash=$1 AND revoked_at IS NULL`, hash[:]); err != nil {
-		return fmt.Errorf("auth: revoke session: %w", err)
-	}
-	return nil
-}
-
 // GetProfile returns the local account profile for the authenticated Actor.
 func (s *Service) GetProfile(ctx context.Context, actorID, _ uuid.UUID) (Profile, error) {
 	profile, err := s.scanProfile(ctx, s.pool, actorID)
@@ -591,32 +550,6 @@ func (s *Service) scanProfile(
 		return Profile{}, fmt.Errorf("auth: read profile: %w", err)
 	}
 	return profile, nil
-}
-
-func (s *Service) newSession(
-	actorID, wikiID uuid.UUID,
-	wikiName string,
-	mainNamespaceID uuid.UUID,
-	displayName string,
-) (uuid.UUID, Session, [sha256.Size]byte, error) {
-	token, err := randomToken(32)
-	if err != nil {
-		return uuid.Nil, Session{}, [sha256.Size]byte{}, err
-	}
-	sessionID, err := s.ids.New()
-	if err != nil {
-		return uuid.Nil, Session{}, [sha256.Size]byte{}, fmt.Errorf("auth: generate session id: %w", err)
-	}
-	session := Session{
-		Token:           token,
-		ActorID:         actorID,
-		WikiID:          wikiID,
-		WikiName:        wikiName,
-		MainNamespaceID: mainNamespaceID,
-		DisplayName:     displayName,
-		ExpiresAt:       s.now().Add(s.sessionTTL),
-	}
-	return sessionID, session, tokenHash(token), nil
 }
 
 type personalWiki struct {

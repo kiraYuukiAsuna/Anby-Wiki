@@ -146,6 +146,20 @@ func parseAuthCommand(arguments []string, output outputMode) (
 		return wikicli.Input{}, output, authHelp(), nil
 	}
 	switch arguments[0] {
+	case "login":
+		options, positionals, persist, _, err := parseAuthExchangeOptions(arguments[1:], output)
+		mode := modeFromOptions(output, options)
+		if err != nil {
+			return wikicli.Input{}, mode, "", err
+		}
+		if len(positionals) > 0 {
+			return wikicli.Input{}, mode, "", unexpectedArgument(positionals[0])
+		}
+		input := applyCommonOptions(wikicli.Input{
+			Action: "auth.login",
+		}, options)
+		input.Persist = persist
+		return input, mode, "", nil
 	case "exchange":
 		options, positionals, persist, code, err := parseAuthExchangeOptions(arguments[1:], output)
 		mode := modeFromOptions(output, options)
@@ -186,7 +200,7 @@ func parseAuthCommand(arguments []string, output outputMode) (
 		return applyCommonOptions(wikicli.Input{Action: "auth.logout"}, options), mode, "", nil
 	default:
 		return wikicli.Input{}, output, "", fmt.Errorf(
-			"unknown auth command %q; use auth exchange, auth status, or auth logout",
+			"unknown auth command %q; use auth login, auth exchange, auth status, or auth logout",
 			arguments[0],
 		)
 	}
@@ -1162,7 +1176,7 @@ func writeHumanResult(
 		return writeOperationDescription(stdout, result.Data)
 	case "config.show":
 		return writeConfig(stdout, result.Data)
-	case "auth.exchange":
+	case "auth.login", "auth.exchange":
 		return writeAuthExchange(stdout, result.Data)
 	case "auth.logout":
 		return writeAuthLogout(stdout, result.Data)
@@ -1389,12 +1403,13 @@ Use "anby-wiki operations list" to discover commands and
 
 func authHelp() string {
 	return `Usage:
+  anby-wiki auth login --base-url URL
   anby-wiki auth exchange CODE --base-url URL
   anby-wiki auth status
   anby-wiki auth logout
 
 Flags:
-  --code CODE          One-time code from /settings/cli.
+  --code CODE          One-time OAuth code from /settings/cli.
   --no-persist         Print token instead of writing local config.
   --base-url URL       Override configured server URL.
   --config PATH        Override local config path.

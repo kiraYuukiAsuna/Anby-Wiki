@@ -73,15 +73,20 @@ type SecurityInput struct {
 }
 
 type SecurityResult struct {
-	SetupSecret   string   `json:"setup_secret,omitempty"`
-	SetupURI      string   `json:"setup_uri,omitempty"`
-	RecoveryCodes []string `json:"recovery_codes,omitempty"`
-	SignedOut     bool     `json:"signed_out"`
-	Session       *Session `json:"-"`
+	SetupSecret   string       `json:"setup_secret,omitempty"`
+	SetupURI      string       `json:"setup_uri,omitempty"`
+	RecoveryCodes []string     `json:"recovery_codes,omitempty"`
+	SignedOut     bool         `json:"signed_out"`
+	OAuthTokens   *OAuthTokens `json:"oauth_tokens,omitempty"`
+	Session       *Session     `json:"-"`
 }
 
 type DeviceSession struct {
 	ID         uuid.UUID `json:"id"`
+	ClientID   string    `json:"client_id"`
+	ClientName string    `json:"client_name"`
+	Label      string    `json:"label"`
+	Scope      string    `json:"scope"`
 	UserAgent  string    `json:"user_agent"`
 	CreatedAt  time.Time `json:"created_at"`
 	LastSeenAt time.Time `json:"last_seen_at"`
@@ -172,7 +177,7 @@ func (s *Service) openSecurity(value, purpose string) (string, error) {
 }
 
 func requireSecuritySession(principal Principal) error {
-	if principal.Method != "session" || principal.ActorType != "human" || principal.CredentialID == uuid.Nil {
+	if !principal.IsFirstPartyWeb() || !principal.HasScope(ScopeAccountManage) {
 		return ErrSecurityForbidden
 	}
 	return nil
@@ -205,7 +210,7 @@ func (s *Service) securityAccountForPrincipal(ctx context.Context, tx pgx.Tx, pr
 		return account, err
 	}
 	var active bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM auth_session WHERE id=$1 AND actor_id=$2
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM oauth_grant WHERE id=$1 AND actor_id=$2
 		AND revoked_at IS NULL AND expires_at>now() AND ($3='' OR mfa_verified))`,
 		principal.CredentialID, principal.ActorID, account.TOTP).Scan(&active)
 	if err != nil {
@@ -380,28 +385,37 @@ func (s *Service) securityAudit(ctx context.Context, tx pgx.Tx, actorID, targetI
 }
 
 func (s *Service) createSecuritySession(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, mfa bool) (Session, error) {
-	var displayName, wikiName string
-	var wikiID, namespaceID uuid.UUID
-	err := tx.QueryRow(ctx, `SELECT a.display_name,a.wiki_id,w.name,n.id FROM actor a
-		JOIN wiki_site w ON w.id=a.wiki_id JOIN namespace n ON n.wiki_id=w.id AND n.namespace_key='main'
-		WHERE a.id=$1 AND a.status='active'`, actorID).Scan(&displayName, &wikiID, &wikiName, &namespaceID)
-	if err != nil {
-		return Session{}, err
-	}
-	id, session, hash, err := s.newSession(actorID, wikiID, wikiName, namespaceID, displayName)
-	if err != nil {
-		return Session{}, err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO auth_session(id,token_hash,actor_id,expires_at,mfa_verified)
-		VALUES ($1,$2,$3,$4,$5)`, id, hash[:], actorID, session.ExpiresAt, mfa)
+	issued, err := s.issueOAuthGrantTx(ctx, tx, oauthGrantIssueParams{
+		ClientID:          OAuthClientWeb,
+		ActorID:           actorID,
+		IssuedBy:          actorID,
+		Label:             "Anby Wiki Web",
+		Scope:             strings.Join(WebDefaultScopes, " "),
+		MFAVerified:       mfa,
+		IssueRefreshToken: true,
+	})
 	if err != nil {
 		return Session{}, err
 	}
 	_, err = tx.Exec(ctx, `UPDATE local_account SET last_login_at=now() WHERE actor_id=$1`, actorID)
-	return session, err
+	if err != nil {
+		return Session{}, err
+	}
+	return Session{
+		OAuthTokens:     issued.OAuthTokens,
+		ActorID:         issued.ActorID,
+		WikiID:          issued.WikiID,
+		WikiName:        issued.WikiName,
+		MainNamespaceID: issued.MainNamespaceID,
+		DisplayName:     issued.DisplayName,
+		ExpiresAt:       issued.AccessExpiresAt,
+	}, nil
 }
 
 func (s *Service) CompleteMFALogin(ctx context.Context, token, code string) (Session, error) {
+	if _, err := s.activeSigningKey(ctx); err != nil {
+		return Session{}, err
+	}
 	var session Session
 	err := s.securityTx(ctx, func(tx pgx.Tx) error {
 		account, _, err := s.consumeSecurityToken(ctx, tx, token, securityMFALogin)
@@ -464,6 +478,26 @@ func (s *Service) markSecurityTokenUsed(ctx context.Context, tx pgx.Tx, token st
 
 func (s *Service) RevokeAccountCredentials(ctx context.Context, tx pgx.Tx, actorID uuid.UUID) error {
 	for _, statement := range []string{
+		`UPDATE oauth_grant SET revoked_at=now() WHERE actor_id=$1 AND revoked_at IS NULL`,
+		`UPDATE oauth_access_token SET revoked_at=now() WHERE actor_id=$1 AND revoked_at IS NULL`,
+		`UPDATE oauth_refresh_token SET revoked_at=now() WHERE actor_id=$1 AND revoked_at IS NULL`,
+		`UPDATE oauth_authorization_code SET used_at=now() WHERE actor_id=$1 AND used_at IS NULL`,
+		`UPDATE oauth_ws_ticket SET used_at=now() WHERE actor_id=$1 AND used_at IS NULL`,
+		`UPDATE oauth_grant SET revoked_at=now() WHERE actor_id IN
+			(SELECT id FROM actor WHERE user_id=(SELECT id FROM local_account WHERE actor_id=$1)
+				AND id<>$1) AND revoked_at IS NULL`,
+		`UPDATE oauth_access_token SET revoked_at=now() WHERE actor_id IN
+			(SELECT id FROM actor WHERE user_id=(SELECT id FROM local_account WHERE actor_id=$1)
+				AND id<>$1) AND revoked_at IS NULL`,
+		`UPDATE oauth_refresh_token SET revoked_at=now() WHERE actor_id IN
+			(SELECT id FROM actor WHERE user_id=(SELECT id FROM local_account WHERE actor_id=$1)
+				AND id<>$1) AND revoked_at IS NULL`,
+		`UPDATE oauth_authorization_code SET used_at=now() WHERE actor_id IN
+			(SELECT id FROM actor WHERE user_id=(SELECT id FROM local_account WHERE actor_id=$1)
+				AND id<>$1) AND used_at IS NULL`,
+		`UPDATE oauth_ws_ticket SET used_at=now() WHERE actor_id IN
+			(SELECT id FROM actor WHERE user_id=(SELECT id FROM local_account WHERE actor_id=$1)
+				AND id<>$1) AND used_at IS NULL`,
 		`UPDATE auth_session SET revoked_at=now() WHERE actor_id=$1 AND revoked_at IS NULL`,
 		`UPDATE cli_access_token SET revoked_at=now() WHERE actor_id=$1 AND revoked_at IS NULL`,
 		`UPDATE cli_authorization_code SET used_at=now() WHERE actor_id=$1 AND used_at IS NULL`,
@@ -496,14 +530,18 @@ func (s *Service) GetSecurity(ctx context.Context, principal Principal) (Securit
 		return state, err
 	}
 	state.Sessions = make([]DeviceSession, 0)
-	rows, err := s.pool.Query(ctx, `SELECT id,user_agent,created_at,last_seen_at,expires_at FROM auth_session
-		WHERE actor_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY created_at DESC LIMIT 100`, principal.ActorID)
+	rows, err := s.pool.Query(ctx, `SELECT g.id,g.client_id,c.name,g.label,g.scope,g.user_agent,g.created_at,g.last_seen_at,g.expires_at
+		FROM oauth_grant g
+		JOIN oauth_client c ON c.client_id=g.client_id
+		WHERE g.actor_id=$1 AND g.revoked_at IS NULL AND g.expires_at>now()
+		ORDER BY g.created_at DESC LIMIT 100`, principal.ActorID)
 	if err != nil {
 		return state, err
 	}
 	for rows.Next() {
 		var device DeviceSession
-		if err := rows.Scan(&device.ID, &device.UserAgent, &device.CreatedAt, &device.LastSeenAt, &device.ExpiresAt); err != nil {
+		if err := rows.Scan(&device.ID, &device.ClientID, &device.ClientName, &device.Label, &device.Scope,
+			&device.UserAgent, &device.CreatedAt, &device.LastSeenAt, &device.ExpiresAt); err != nil {
 			rows.Close()
 			return state, err
 		}
@@ -542,13 +580,12 @@ func (s *Service) listSecurityEvents(ctx context.Context, actorID uuid.UUID, lim
 	return events, rows.Err()
 }
 
-func (s *Service) RecordSessionDevice(ctx context.Context, token, userAgent string) error {
-	if len(userAgent) > 256 {
-		userAgent = userAgent[:256]
+func (s *Service) RecordSessionDevice(ctx context.Context, grantID uuid.UUID, userAgent string) error {
+	if grantID == uuid.Nil {
+		return nil
 	}
-	userAgent = strings.ToValidUTF8(userAgent, "")
-	hash := tokenHash(token)
-	_, err := s.pool.Exec(ctx, `UPDATE auth_session SET user_agent=$2 WHERE token_hash=$1`, hash[:], userAgent)
+	userAgent = sanitizeUserAgent(userAgent)
+	_, err := s.pool.Exec(ctx, `UPDATE oauth_grant SET user_agent=$2 WHERE id=$1`, grantID, userAgent)
 	return err
 }
 
@@ -556,6 +593,11 @@ func (s *Service) MutateSecurity(ctx context.Context, principal Principal, input
 	var result SecurityResult
 	if err := requireSecuritySession(principal); err != nil {
 		return result, err
+	}
+	if input.Action == SecurityEnableMFA {
+		if _, err := s.activeSigningKey(ctx); err != nil {
+			return result, err
+		}
 	}
 	err := s.securityTx(ctx, func(tx pgx.Tx) error {
 		account, err := s.securityAccountForPrincipal(ctx, tx, principal)
@@ -648,6 +690,8 @@ func (s *Service) MutateSecurity(ctx context.Context, principal Principal, input
 				return err
 			}
 			result.Session = &session
+			tokensCopy := session.OAuthTokens
+			result.OAuthTokens = &tokensCopy
 		case SecurityDisableMFA:
 			_, err := tx.Exec(ctx, `UPDATE local_account SET totp_ciphertext='',totp_pending_ciphertext='',
 				totp_pending_expires_at=NULL,totp_last_step=-1 WHERE actor_id=$1`, account.ActorID)
@@ -686,13 +730,16 @@ func (s *Service) MutateSecurity(ctx context.Context, principal Principal, input
 				return err
 			}
 		case SecurityRevokeSession:
-			tag, err := tx.Exec(ctx, `UPDATE auth_session SET revoked_at=now() WHERE id=$1 AND actor_id=$2
-				AND revoked_at IS NULL`, input.SessionID, account.ActorID)
-			if err != nil {
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM oauth_grant WHERE id=$1 AND actor_id=$2
+				AND revoked_at IS NULL)`, input.SessionID, account.ActorID).Scan(&exists); err != nil {
 				return err
 			}
-			if tag.RowsAffected() == 0 {
+			if !exists {
 				return ErrSecurityToken
+			}
+			if err := revokeGrantFamilyTx(ctx, tx, input.SessionID); err != nil {
+				return err
 			}
 			result.SignedOut = input.SessionID == principal.CredentialID
 		case SecurityRevokeSessions:

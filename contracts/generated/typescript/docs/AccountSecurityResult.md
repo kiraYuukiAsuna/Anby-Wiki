@@ -10,6 +10,7 @@ Name | Type
 `setupSecret` | string
 `setupUri` | string
 `recoveryCodes` | Array&lt;string&gt;
+`oauthTokens` | [OAuthTokenResponse](OAuthTokenResponse.md)
 
 ## Example
 
@@ -22,6 +23,7 @@ const example = {
   "setupSecret": null,
   "setupUri": null,
   "recoveryCodes": null,
+  "oauthTokens": null,
 } satisfies AccountSecurityResult
 
 console.log(example)

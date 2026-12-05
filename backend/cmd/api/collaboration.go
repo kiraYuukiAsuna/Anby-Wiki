@@ -30,6 +30,7 @@ const (
 type CollaborationAPI struct {
 	service        *collaboration.Service
 	authorization  *governance.AuthorizationService
+	auth           *authdomain.Service
 	hub            *collaboration.Hub
 	originPatterns []string
 }
@@ -46,14 +47,75 @@ func NewCollaborationAPI(
 	}
 }
 
-func (a *CollaborationAPI) connect(w http.ResponseWriter, r *http.Request) {
+func (a *CollaborationAPI) WithAuthService(auth *authdomain.Service) *CollaborationAPI {
+	a.auth = auth
+	return a
+}
+
+func (a *CollaborationAPI) createTicket(w http.ResponseWriter, r *http.Request) {
 	principal, ok := authdomain.PrincipalFrom(r.Context())
 	if !ok {
 		httpx.WriteError(w, r, http.StatusUnauthorized, httpx.CodeUnauthorized, "需要登录")
 		return
 	}
+	if !principal.HasScope(authdomain.ScopeWikiWrite) {
+		httpx.WriteError(w, r, http.StatusForbidden, httpx.CodeForbidden, "缺少 wiki:write 权限")
+		return
+	}
 	pageID, ok := pageIDFrom(w, r)
 	if !ok {
+		return
+	}
+	if authErr := a.authorization.Check(
+		r.Context(), principal.ActorID, wikiIDFromRequest(r), governance.ActionEdit, &pageID,
+	); authErr != nil {
+		governanceError(w, r, authErr)
+		return
+	}
+	if a.auth == nil {
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, httpx.CodeInternal, "协作鉴权服务不可用")
+		return
+	}
+	ticket, err := a.auth.CreateCollaborationTicket(r.Context(), principal, pageID)
+	if err != nil {
+		if errors.Is(err, authdomain.ErrUnauthenticated) {
+			httpx.WriteError(w, r, http.StatusUnauthorized, httpx.CodeUnauthorized, "需要登录")
+			return
+		}
+		httpx.WriteError(w, r, http.StatusInternalServerError, httpx.CodeInternal, "无法签发协作票据")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.WriteJSON(w, http.StatusCreated, ticket)
+}
+
+func (a *CollaborationAPI) connect(w http.ResponseWriter, r *http.Request) {
+	pageID, ok := pageIDFrom(w, r)
+	if !ok {
+		return
+	}
+	principal, ok := authdomain.PrincipalFrom(r.Context())
+	wikiID := wikiIDFromRequest(r)
+	if !ok {
+		ticket := r.URL.Query().Get("ticket")
+		if ticket == "" || a.auth == nil {
+			httpx.WriteError(w, r, http.StatusUnauthorized, httpx.CodeUnauthorized, "需要登录")
+			return
+		}
+		var err error
+		principal, err = a.auth.ConsumeCollaborationTicket(r.Context(), ticket, pageID)
+		if err != nil {
+			if errors.Is(err, authdomain.ErrUnauthenticated) {
+				httpx.WriteError(w, r, http.StatusUnauthorized, httpx.CodeUnauthorized, "协作票据无效或已过期")
+				return
+			}
+			httpx.WriteError(w, r, http.StatusInternalServerError, httpx.CodeInternal, "认证服务暂时不可用")
+			return
+		}
+		wikiID = principal.WikiID
+	}
+	if !principal.HasScope(authdomain.ScopeWikiWrite) {
+		httpx.WriteError(w, r, http.StatusForbidden, httpx.CodeForbidden, "缺少 wiki:write 权限")
 		return
 	}
 	clientID, err := uuid.Parse(r.URL.Query().Get("client_id"))
@@ -66,9 +128,19 @@ func (a *CollaborationAPI) connect(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "last_sequence 非法")
 		return
 	}
-	if authErr := a.authorization.Check(
-		r.Context(), principal.ActorID, wikiIDFromRequest(r), governance.ActionEdit, &pageID,
-	); authErr != nil {
+	checkLiveAuth := func(checkCtx context.Context) error {
+		if a.auth != nil && principal.Method == authdomain.MethodOAuth2 && principal.CredentialID != uuid.Nil {
+			active, err := a.auth.IsGrantActive(checkCtx, principal.CredentialID)
+			if err != nil {
+				return err
+			}
+			if !active {
+				return governance.ErrPermissionDenied
+			}
+		}
+		return a.authorization.Check(checkCtx, principal.ActorID, wikiID, governance.ActionEdit, &pageID)
+	}
+	if authErr := checkLiveAuth(r.Context()); authErr != nil {
 		governanceError(w, r, authErr)
 		return
 	}
@@ -102,7 +174,7 @@ func (a *CollaborationAPI) connect(w http.ResponseWriter, r *http.Request) {
 	writers.Go(func() {
 		defer cancel()
 		a.writeBroadcasts(ctx, conn, subscription.Messages(), recovery.Document, func() error {
-			return a.authorization.Check(ctx, principal.ActorID, wikiIDFromRequest(r), governance.ActionEdit, &pageID)
+			return checkLiveAuth(ctx)
 		})
 	})
 	defer func() {
@@ -115,9 +187,7 @@ func (a *CollaborationAPI) connect(w http.ResponseWriter, r *http.Request) {
 		if readErr != nil {
 			return
 		}
-		if authErr := a.authorization.Check(
-			ctx, principal.ActorID, wikiIDFromRequest(r), governance.ActionEdit, &pageID,
-		); authErr != nil {
+		if authErr := checkLiveAuth(ctx); authErr != nil {
 			_ = conn.Close(websocket.StatusPolicyViolation, "edit permission revoked")
 			return
 		}

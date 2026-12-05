@@ -15,6 +15,11 @@ Name | Type
 `actorType` | string
 `displayName` | string
 `method` | string
+`clientId` | string
+`scopes` | Array&lt;string&gt;
+`grantId` | string
+`accessExpiresAt` | Date
+`grantExpiresAt` | Date
 `wikis` | [Array&lt;AuthWikiMembership&gt;](AuthWikiMembership.md)
 
 ## Example
@@ -33,6 +38,11 @@ const example = {
   "actorType": null,
   "displayName": null,
   "method": null,
+  "clientId": null,
+  "scopes": null,
+  "grantId": null,
+  "accessExpiresAt": null,
+  "grantExpiresAt": null,
   "wikis": null,
 } satisfies AuthSession
 

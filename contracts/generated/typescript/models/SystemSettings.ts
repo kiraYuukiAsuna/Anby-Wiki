@@ -26,6 +26,18 @@ export interface SystemSettings {
      */
     registrationEnabled: boolean;
     /**
+     * OAuth 2.0 Access Token 有效期（秒，默认 28800 = 8 小时）
+     * @type {number}
+     * @memberof SystemSettings
+     */
+    accessTokenTtlSeconds: number;
+    /**
+     * OAuth 2.0 Refresh Token 有效期（秒，默认 604800 = 7 天）
+     * @type {number}
+     * @memberof SystemSettings
+     */
+    refreshTokenTtlSeconds: number;
+    /**
      *
      * @type {Date}
      * @memberof SystemSettings
@@ -38,6 +50,8 @@ export interface SystemSettings {
  */
 export function instanceOfSystemSettings(value: object): value is SystemSettings {
     if ((!('registrationEnabled' in (value as Record<string, any>)) && !('registration_enabled' in (value as Record<string, any>))) || ((value as Record<string, any>)['registrationEnabled'] === undefined && (value as Record<string, any>)['registration_enabled'] === undefined)) return false;
+    if ((!('accessTokenTtlSeconds' in (value as Record<string, any>)) && !('access_token_ttl_seconds' in (value as Record<string, any>))) || ((value as Record<string, any>)['accessTokenTtlSeconds'] === undefined && (value as Record<string, any>)['access_token_ttl_seconds'] === undefined)) return false;
+    if ((!('refreshTokenTtlSeconds' in (value as Record<string, any>)) && !('refresh_token_ttl_seconds' in (value as Record<string, any>))) || ((value as Record<string, any>)['refreshTokenTtlSeconds'] === undefined && (value as Record<string, any>)['refresh_token_ttl_seconds'] === undefined)) return false;
     return true;
 }
 
@@ -52,6 +66,8 @@ export function SystemSettingsFromJSONTyped(json: any, ignoreDiscriminator: bool
     return {
 
         'registrationEnabled': json['registration_enabled'],
+        'accessTokenTtlSeconds': json['access_token_ttl_seconds'],
+        'refreshTokenTtlSeconds': json['refresh_token_ttl_seconds'],
         'updatedAt': json['updated_at'] == null ? undefined : (new Date(json['updated_at'])),
     };
 }
@@ -68,6 +84,8 @@ export function SystemSettingsToJSONTyped(value?: SystemSettings | null, ignoreD
     return {
 
         'registration_enabled': value['registrationEnabled'],
+        'access_token_ttl_seconds': value['accessTokenTtlSeconds'],
+        'refresh_token_ttl_seconds': value['refreshTokenTtlSeconds'],
         'updated_at': value['updatedAt'] == null ? value['updatedAt'] : value['updatedAt'].toISOString(),
     };
 }

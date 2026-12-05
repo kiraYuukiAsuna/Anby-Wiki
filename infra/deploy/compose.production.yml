@@ -6,8 +6,7 @@
 # Next.js rewrites 仍作为开发环境和未采用该分流拓扑时的兼容路径。
 #
 # 因此本清单不终结 TLS。若需要 HTTPS，请在其外层（云负载均衡、
-# Cloudflare、宿主机上的独立代理等）终结，并同步调整
-# SESSION_COOKIE_SECURE。
+# Cloudflare、宿主机上的独立代理等）终结。
 #
 # 用法见 Deploy.md。所有相对路径相对本文件所在目录解析。
 
@@ -52,10 +51,6 @@ x-app-environment: &app-environment
   MEILI_EMBEDDER_API_KEY: "${MEILI_EMBEDDER_API_KEY:-}"
   AUTH_REGISTRATION_ENABLED: ${AUTH_REGISTRATION_ENABLED:-false}
   AUTH_DEV_HEADER_ENABLED: ${AUTH_DEV_HEADER_ENABLED:-false}
-  SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-anby_session}
-  # 无 TLS 终结时必须为 false，否则浏览器不会回传 cookie。
-  SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
-  SESSION_TTL: ${SESSION_TTL:-24h}
   COLLABORATION_ORIGIN_PATTERNS: ${COLLABORATION_ORIGIN_PATTERNS:-}
   RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
   RATE_LIMIT_GENERAL_PER_MINUTE: ${RATE_LIMIT_GENERAL_PER_MINUTE:-1200}
@@ -360,7 +355,6 @@ services:
       HOSTNAME: 0.0.0.0
       NODE_ENV: production
       PORT: "3000"
-      SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-anby_session}
     # 默认只绑本机，由外层代理决定是否公开。
     ports:
       - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-60019}:3000"

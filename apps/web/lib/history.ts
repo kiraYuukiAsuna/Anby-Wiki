@@ -1,8 +1,5 @@
 /**
- * 历史路径数据获取（服务端组件专用，M2-T05）。
- *
- * 与 lib/reading.ts 同约定：服务端组件直接调 lib/api.ts 的 historyApi 工厂；
- * 客户端「加载更多」翻页与回滚写操作才在客户端走 SWR / 事件内调用。
+ * 历史路径数据获取（OAuth 2.0 Bearer 客户端读取封装）。
  */
 import {
   type ConfigurationParameters,

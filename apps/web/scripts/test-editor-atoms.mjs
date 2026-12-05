@@ -6,7 +6,7 @@ const id = n => `0198a1b2-c3d4-7e5f-8a9b-${String(n).padStart(12,'0')}`;
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-  await context.addCookies([{ name: 'anby_session', value: 'editor-fixture', url: baseURL }]);
+  await context.addInitScript(() => { localStorage.setItem('anby:oauth:tokens', JSON.stringify({ accessToken: 'editor-fixture', accessExpiresAt: Date.now() + 28_800_000, refreshToken: 'anby_rt_fixture', refreshExpiresAt: Date.now() + 604_800_000, scope: 'wiki:read wiki:write account:manage cli:manage admin:manage', clientId: 'anby-web' })); });
   const page = await context.newPage(), errors = [], outside = [];
   page.on('pageerror', error => errors.push(error.message));
   let mime = 'image/png', delay = 0;
@@ -14,7 +14,7 @@ try {
     const u = new URL(route.request().url()), p = u.pathname;
     if (u.origin !== baseURL) { outside.push(u.href); return route.fulfill({ body: '' }); }
     if (!p.startsWith('/api/')) return route.continue();
-    if (p.endsWith('/auth/session')) return route.fulfill({ json: {actor_id:id(1),wiki_id:id(2),home_wiki_id:id(2),main_namespace_id:id(3),wiki_name:'测试 Wiki',actor_type:'human',display_name:'编辑者',method:'session',wikis:[]} });
+    if (p.endsWith('/auth/session')) return route.fulfill({ json: {actor_id:id(1),wiki_id:id(2),home_wiki_id:id(2),main_namespace_id:id(3),wiki_name:'测试 Wiki',actor_type:'human',display_name:'编辑者',method:'oauth2',client_id:'anby-web',scopes:['wiki:read','wiki:write','account:manage','cli:manage','admin:manage'],wikis:[]} });
     const revision = {id:id(61),asset_id:id(90),mime_type:mime,size_bytes:2048,created_at:'2026-01-01',content_hash:'hash'};
     if (p === '/api/v1/assets') return route.fulfill({json:{items:[{id:id(90),name:'新的文件',status:'active',current_revision:revision,created_at:'2026-01-01',updated_at:'2026-01-01'}],next_cursor:''}});
     if (/assets\/revisions\/[^/]+\/content$/.test(p)) return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')});

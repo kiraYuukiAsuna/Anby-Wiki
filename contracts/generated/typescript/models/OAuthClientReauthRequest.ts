@@ -16,36 +16,36 @@ import { mapValues } from '../runtime';
 /**
  *
  * @export
- * @interface SecurityProofRequest
+ * @interface OAuthClientReauthRequest
  */
-export interface SecurityProofRequest {
+export interface OAuthClientReauthRequest {
     /**
      *
      * @type {string}
-     * @memberof SecurityProofRequest
+     * @memberof OAuthClientReauthRequest
      */
     password: string;
     /**
      *
      * @type {string}
-     * @memberof SecurityProofRequest
+     * @memberof OAuthClientReauthRequest
      */
     code?: string;
 }
 
 /**
- * Check if a given object implements the SecurityProofRequest interface.
+ * Check if a given object implements the OAuthClientReauthRequest interface.
  */
-export function instanceOfSecurityProofRequest(value: object): value is SecurityProofRequest {
+export function instanceOfOAuthClientReauthRequest(value: object): value is OAuthClientReauthRequest {
     if (!('password' in value) || value['password'] === undefined) return false;
     return true;
 }
 
-export function SecurityProofRequestFromJSON(json: any): SecurityProofRequest {
-    return SecurityProofRequestFromJSONTyped(json, false);
+export function OAuthClientReauthRequestFromJSON(json: any): OAuthClientReauthRequest {
+    return OAuthClientReauthRequestFromJSONTyped(json, false);
 }
 
-export function SecurityProofRequestFromJSONTyped(json: any, ignoreDiscriminator: boolean): SecurityProofRequest {
+export function OAuthClientReauthRequestFromJSONTyped(json: any, ignoreDiscriminator: boolean): OAuthClientReauthRequest {
     if (json == null) {
         return json;
     }
@@ -56,11 +56,11 @@ export function SecurityProofRequestFromJSONTyped(json: any, ignoreDiscriminator
     };
 }
 
-export function SecurityProofRequestToJSON(json: any): SecurityProofRequest {
-    return SecurityProofRequestToJSONTyped(json, false);
+export function OAuthClientReauthRequestToJSON(json: any): OAuthClientReauthRequest {
+    return OAuthClientReauthRequestToJSONTyped(json, false);
 }
 
-export function SecurityProofRequestToJSONTyped(value?: SecurityProofRequest | null, ignoreDiscriminator: boolean = false): any {
+export function OAuthClientReauthRequestToJSONTyped(value?: OAuthClientReauthRequest | null, ignoreDiscriminator: boolean = false): any {
     if (value == null) {
         return value;
     }

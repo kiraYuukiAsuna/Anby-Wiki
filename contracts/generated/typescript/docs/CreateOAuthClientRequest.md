@@ -1,24 +1,38 @@
 
-# SecurityProofRequest
+# CreateOAuthClientRequest
 
 
 ## Properties
 
 Name | Type
 ------------ | -------------
+`clientId` | string
+`name` | string
+`description` | string
+`clientType` | string
+`redirectUris` | Array&lt;string&gt;
+`allowedScopes` | Array&lt;string&gt;
+`allowedGrants` | Array&lt;string&gt;
 `password` | string
 `code` | string
 
 ## Example
 
 ```typescript
-import type { SecurityProofRequest } from ''
+import type { CreateOAuthClientRequest } from ''
 
 // TODO: Update the object below with actual values
 const example = {
+  "clientId": null,
+  "name": null,
+  "description": null,
+  "clientType": null,
+  "redirectUris": null,
+  "allowedScopes": null,
+  "allowedGrants": null,
   "password": null,
   "code": null,
-} satisfies SecurityProofRequest
+} satisfies CreateOAuthClientRequest
 
 console.log(example)
 
@@ -27,7 +41,7 @@ const exampleJSON: string = JSON.stringify(example)
 console.log(exampleJSON)
 
 // Parse the JSON string back to an object
-const exampleParsed = JSON.parse(exampleJSON) as SecurityProofRequest
+const exampleParsed = JSON.parse(exampleJSON) as CreateOAuthClientRequest
 console.log(exampleParsed)
 ```
 

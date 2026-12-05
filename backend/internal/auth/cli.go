@@ -20,17 +20,8 @@ var (
 	ErrActiveCLITokenDeletion       = errors.New("auth: active CLI token cannot be deleted")
 )
 
-const (
-	cliAuthorizationCodeTTL = 10 * time.Minute
-	cliTokenMinTTLDays      = 1
-	cliTokenMaxTTLDays      = 365
-	cliTokenUsageInterval   = 5 * time.Minute
-	cliCodePrefix           = "anby_code_"
-	cliTokenPrefix          = "anby_token_"
-)
-
-// CLIAuthorizationCode is returned once to an authenticated browser session.
-// Only CodeHash is persisted.
+// CLIAuthorizationCode is a one-time OAuth 2.0 authorization code issued for
+// the built-in first-party anby-cli client (redirect_uri = urn:ietf:wg:oauth:2.0:oob).
 type CLIAuthorizationCode struct {
 	CLIActorIdentity
 	Code           string
@@ -39,8 +30,7 @@ type CLIAuthorizationCode struct {
 	TokenExpiresAt time.Time
 }
 
-// CLIAuthorizationCodeSummary is an unredeemed code audit entry. The
-// plaintext code is intentionally unavailable after creation.
+// CLIAuthorizationCodeSummary is an unredeemed CLI OAuth code audit entry.
 type CLIAuthorizationCodeSummary struct {
 	CLIActorIdentity
 	ID             uuid.UUID
@@ -50,12 +40,16 @@ type CLIAuthorizationCodeSummary struct {
 	CreatedAt      time.Time
 }
 
-// CLIToken is the redacted token record exposed to the account that owns it.
+// CLIToken is the redacted OAuth 2.0 grant record exposed to the account that
+// owns it (covers built-in anby-cli grants and machine actor grants).
 type CLIToken struct {
 	CLIActorIdentity
 	ID          uuid.UUID
+	ClientID    string
+	ClientName  string
 	Name        string
 	TokenPrefix string
+	Scope       string
 	Status      string
 	ExpiresAt   time.Time
 	LastUsedAt  *time.Time
@@ -63,18 +57,10 @@ type CLIToken struct {
 	CreatedAt   time.Time
 }
 
-// CLIExchangeResult carries the plaintext token only at exchange time.
-type CLIExchangeResult struct {
-	CLIActorIdentity
-	Token     string
-	TokenInfo CLIToken
-}
-
 type CreateCLIAuthCodeParams struct {
-	IssuedBy     uuid.UUID
-	ActorID      uuid.UUID
-	Name         string
-	TokenTTLDays int
+	IssuedBy uuid.UUID
+	ActorID  uuid.UUID
+	Name     string
 }
 
 func (s *Service) CreateCLIAuthorizationCode(
@@ -82,36 +68,44 @@ func (s *Service) CreateCLIAuthorizationCode(
 	in CreateCLIAuthCodeParams,
 ) (CLIAuthorizationCode, error) {
 	name, err := validateCLITokenName(in.Name)
-	actorID, tokenTTLDays := in.ActorID, in.TokenTTLDays
+	actorID := in.ActorID
 	if actorID == uuid.Nil {
 		actorID = in.IssuedBy
 	}
-	if err != nil || in.IssuedBy == uuid.Nil ||
-		tokenTTLDays < cliTokenMinTTLDays ||
-		tokenTTLDays > cliTokenMaxTTLDays {
+	if err != nil || in.IssuedBy == uuid.Nil {
 		return CLIAuthorizationCode{}, ErrInvalidCLIInput
 	}
-	raw, err := randomToken(24)
+	raw, err := randomToken(32)
 	if err != nil {
 		return CLIAuthorizationCode{}, err
 	}
-	code := cliCodePrefix + raw
+	code := oauthCodePrefix + raw
 	codeHash := tokenHash(code)
 	id, err := s.ids.New()
 	if err != nil {
 		return CLIAuthorizationCode{}, fmt.Errorf("auth: generate CLI authorization id: %w", err)
 	}
 	now := s.now().UTC()
-	result := CLIAuthorizationCode{
-		Code:           code,
-		Name:           name,
-		ExpiresAt:      now.Add(cliAuthorizationCodeTTL),
-		TokenExpiresAt: now.Add(time.Duration(tokenTTLDays) * 24 * time.Hour),
-	}
+	var result CLIAuthorizationCode
 	err = s.txm.InTx(ctx, func(tx pgx.Tx) error {
+		mfaVerified := false
 		if principal, ok := PrincipalFrom(ctx); ok {
-			if _, err := s.securityAccountForPrincipal(ctx, tx, principal); err != nil {
+			account, err := s.securityAccountForPrincipal(ctx, tx, principal)
+			if err != nil {
 				return err
+			}
+			if err := tx.QueryRow(ctx, `SELECT mfa_verified FROM oauth_grant WHERE id=$1`, principal.CredentialID).Scan(&mfaVerified); err != nil {
+				return err
+			}
+			if account.TOTP != "" && !mfaVerified {
+				return ErrUnauthenticated
+			}
+		} else {
+			// Direct domain callers without request principal (e.g. unit tests)
+			// inherit verified status if the account has no TOTP configured.
+			var totp string
+			if err := tx.QueryRow(ctx, `SELECT totp_ciphertext FROM local_account WHERE actor_id=$1`, in.IssuedBy).Scan(&totp); err == nil && totp == "" {
+				mfaVerified = false
 			}
 		}
 		if err := lockCLICredentialAccount(ctx, tx, actorID); err != nil {
@@ -121,115 +115,37 @@ func (s *Service) CreateCLIAuthorizationCode(
 		if err != nil {
 			return err
 		}
-		result.CLIActorIdentity = identity
-		if _, err := tx.Exec(ctx, `DELETE FROM cli_authorization_code
-			WHERE actor_id=$1 AND (used_at IS NOT NULL OR expires_at<=now())`,
-			actorID); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO cli_authorization_code
-			(id,code_hash,actor_id,token_name,token_expires_at,expires_at)
-			VALUES ($1,$2,$3,$4,$5,$6)`,
-			id, codeHash[:], actorID, name, result.TokenExpiresAt, result.ExpiresAt)
-		return err
-	})
-	if err != nil {
-		return CLIAuthorizationCode{}, fmt.Errorf("auth: create CLI authorization code: %w", err)
-	}
-	return result, nil
-}
-
-func (s *Service) ExchangeCLIAuthorizationCode(
-	ctx context.Context,
-	code string,
-) (CLIExchangeResult, error) {
-	code = strings.TrimSpace(code)
-	if !strings.HasPrefix(code, cliCodePrefix) || len(code) > 256 {
-		return CLIExchangeResult{}, ErrInvalidCLIAuthorizationCode
-	}
-	plaintext, err := randomToken(32)
-	if err != nil {
-		return CLIExchangeResult{}, err
-	}
-	token := cliTokenPrefix + plaintext
-	tokenHashValue := tokenHash(token)
-	tokenID, err := s.ids.New()
-	if err != nil {
-		return CLIExchangeResult{}, fmt.Errorf("auth: generate CLI token id: %w", err)
-	}
-	codeHash := tokenHash(code)
-	var result CLIExchangeResult
-	err = s.txm.InTx(ctx, func(tx pgx.Tx) error {
-		var actorID uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT actor_id FROM cli_authorization_code
-			WHERE code_hash=$1 AND used_at IS NULL AND expires_at>now()`, codeHash[:]).Scan(&actorID); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrInvalidCLIAuthorizationCode
-			}
-			return err
-		}
-		if err := lockCLICredentialAccount(ctx, tx, actorID); err != nil {
-			return err
-		}
-		identity, err := lockCLIActor(ctx, tx, actorID, uuid.Nil)
-		if errors.Is(err, ErrUnauthenticated) {
-			return ErrInvalidCLIAuthorizationCode
-		}
+		_, refreshTTL, err := s.oauthTokenTTLs(ctx, tx)
 		if err != nil {
 			return err
 		}
-		result.CLIActorIdentity = identity
-		var codeID uuid.UUID
-		var name string
-		var expiresAt time.Time
-		err = tx.QueryRow(ctx, `SELECT
-			c.id,c.token_name,c.token_expires_at
-			FROM cli_authorization_code c
-			WHERE c.code_hash=$1 AND c.used_at IS NULL AND c.expires_at>now()
-			FOR UPDATE OF c`,
-			codeHash[:],
-		).Scan(&codeID, &name, &expiresAt)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrInvalidCLIAuthorizationCode
-		}
-		if err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM oauth_authorization_code
+			WHERE actor_id=$1 AND client_id=$2 AND (used_at IS NOT NULL OR expires_at<=now())`,
+			actorID, OAuthClientCLI); err != nil {
 			return err
 		}
-		now := s.now().UTC()
-		if !expiresAt.After(now) {
-			return ErrInvalidCLIAuthorizationCode
-		}
-		prefix := redactedCLITokenPrefix(token)
-		var createdAt time.Time
-		if err := tx.QueryRow(ctx, `INSERT INTO cli_access_token
-			(id,token_hash,token_prefix,actor_id,name,expires_at)
-			VALUES ($1,$2,$3,$4,$5,$6)
-			RETURNING created_at`,
-			tokenID, tokenHashValue[:], prefix, result.ActorID, name, expiresAt,
-		).Scan(&createdAt); err != nil {
+		expiresAt := now.Add(oauthAuthorizationCodeTTL)
+		if _, err := tx.Exec(ctx, `INSERT INTO oauth_authorization_code
+			(id,code_hash,client_id,actor_id,issued_by,label,redirect_uri,scope,
+			 code_challenge,code_challenge_method,state,mfa_verified,expires_at,created_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'','','',$9,$10,$11)`,
+			id, codeHash[:], OAuthClientCLI, actorID, in.IssuedBy, name,
+			OAuthOOBRedirectURI, strings.Join(CLIDefaultScopes, " "),
+			mfaVerified, expiresAt, now,
+		); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE cli_authorization_code
-			SET used_at=now() WHERE id=$1 AND used_at IS NULL`, codeID)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() != 1 {
-			return ErrInvalidCLIAuthorizationCode
-		}
-		result.Token = token
-		result.TokenInfo = CLIToken{
+		result = CLIAuthorizationCode{
 			CLIActorIdentity: identity,
-			ID:               tokenID, Name: name, TokenPrefix: prefix,
-			Status: "active", ExpiresAt: expiresAt, CreatedAt: createdAt,
+			Code:             code,
+			Name:             name,
+			ExpiresAt:        expiresAt,
+			TokenExpiresAt:   now.Add(refreshTTL),
 		}
 		return nil
 	})
 	if err != nil {
-		if errors.Is(err, ErrInvalidCLIAuthorizationCode) {
-			return CLIExchangeResult{}, err
-		}
-		return CLIExchangeResult{}, fmt.Errorf("auth: exchange CLI authorization code: %w", err)
+		return CLIAuthorizationCode{}, fmt.Errorf("auth: create CLI authorization code: %w", err)
 	}
 	return result, nil
 }
@@ -253,14 +169,19 @@ func (s *Service) ListCLIAuthorizationCodes(
 	if actorID == uuid.Nil {
 		return nil, ErrUnauthenticated
 	}
+	_, refreshTTL, err := s.oauthTokenTTLs(ctx, s.pool)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.pool.Query(ctx, `SELECT
-		c.id,c.token_name,c.expires_at,c.token_expires_at,c.created_at,
+		c.id,c.label,c.expires_at,c.created_at,
 		a.id,COALESCE(a.wiki_id,$2),a.actor_type,a.display_name
-		FROM cli_authorization_code c JOIN actor a ON a.id=c.actor_id
+		FROM oauth_authorization_code c JOIN actor a ON a.id=c.actor_id
 		LEFT JOIN local_account la ON la.id=a.user_id
-		WHERE (c.actor_id=$1 OR (a.actor_type IN ('ai','import') AND la.actor_id=$1))
+		WHERE c.client_id=$3
+		  AND (c.actor_id=$1 OR (a.actor_type IN ('ai','import') AND la.actor_id=$1))
 		  AND c.used_at IS NULL AND c.expires_at>now()
-		ORDER BY c.created_at DESC,c.id DESC`, actorID, uuid.Nil)
+		ORDER BY c.created_at DESC,c.id DESC`, actorID, uuid.Nil, OAuthClientCLI)
 	if err != nil {
 		return nil, fmt.Errorf("auth: list CLI authorization codes: %w", err)
 	}
@@ -269,12 +190,12 @@ func (s *Service) ListCLIAuthorizationCodes(
 	for rows.Next() {
 		var item CLIAuthorizationCodeSummary
 		if err := rows.Scan(
-			&item.ID, &item.Name, &item.ExpiresAt,
-			&item.TokenExpiresAt, &item.CreatedAt,
+			&item.ID, &item.Name, &item.ExpiresAt, &item.CreatedAt,
 			&item.ActorID, &item.WikiID, &item.ActorType, &item.DisplayName,
 		); err != nil {
 			return nil, fmt.Errorf("auth: scan CLI authorization code: %w", err)
 		}
+		item.TokenExpiresAt = item.CreatedAt.Add(refreshTTL)
 		result = append(result, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -290,12 +211,12 @@ func (s *Service) DeleteCLIAuthorizationCode(
 	if actorID == uuid.Nil || codeID == uuid.Nil {
 		return ErrCLIAuthorizationCodeNotFound
 	}
-	tag, err := s.pool.Exec(ctx, `DELETE FROM cli_authorization_code c USING actor a
+	tag, err := s.pool.Exec(ctx, `DELETE FROM oauth_authorization_code c USING actor a
 		LEFT JOIN local_account la ON la.id=a.user_id
-		WHERE c.actor_id=a.id AND c.id=$1
+		WHERE c.actor_id=a.id AND c.id=$1 AND c.client_id=$3
 		  AND (c.actor_id=$2 OR (a.actor_type IN ('ai','import') AND la.actor_id=$2))
 		  AND c.used_at IS NULL AND c.expires_at>now()`,
-		codeID, actorID)
+		codeID, actorID, OAuthClientCLI)
 	if err != nil {
 		return fmt.Errorf("auth: delete CLI authorization code: %w", err)
 	}
@@ -313,83 +234,101 @@ func (s *Service) ListCLITokens(
 		return nil, ErrUnauthenticated
 	}
 	rows, err := s.pool.Query(ctx, `SELECT
-		t.id,t.name,t.token_prefix,t.expires_at,t.last_used_at,t.revoked_at,t.created_at,
+		g.id,g.client_id,oc.name,g.label,g.scope,g.expires_at,g.last_seen_at,g.revoked_at,g.created_at,
+		COALESCE((SELECT rt.token_prefix FROM oauth_refresh_token rt WHERE rt.grant_id=g.id ORDER BY rt.created_at DESC LIMIT 1),
+		         (SELECT at.token_prefix FROM oauth_access_token at WHERE at.grant_id=g.id ORDER BY at.created_at DESC LIMIT 1),
+		         ''),
 		a.id,COALESCE(a.wiki_id,$2),a.actor_type,a.display_name
-		FROM cli_access_token t JOIN actor a ON a.id=t.actor_id
+		FROM oauth_grant g
+		JOIN oauth_client oc ON oc.client_id=g.client_id
+		JOIN actor a ON a.id=g.actor_id
 		LEFT JOIN local_account la ON la.id=a.user_id
-		WHERE t.actor_id=$1 OR (a.actor_type IN ('ai','import') AND la.actor_id=$1)
-		ORDER BY t.created_at DESC,t.id DESC`, actorID, uuid.Nil)
+		WHERE g.client_id<>$3
+		  AND (g.actor_id=$1 OR (a.actor_type IN ('ai','import') AND la.actor_id=$1))
+		ORDER BY g.created_at DESC,g.id DESC`, actorID, uuid.Nil, OAuthClientWeb)
 	if err != nil {
-		return nil, fmt.Errorf("auth: list CLI tokens: %w", err)
+		return nil, fmt.Errorf("auth: list CLI grants: %w", err)
 	}
 	defer rows.Close()
 	now := s.now().UTC()
 	result := []CLIToken{}
 	for rows.Next() {
 		var item CLIToken
+		var lastSeen time.Time
 		if err := rows.Scan(
-			&item.ID, &item.Name, &item.TokenPrefix, &item.ExpiresAt,
-			&item.LastUsedAt, &item.RevokedAt, &item.CreatedAt,
+			&item.ID, &item.ClientID, &item.ClientName, &item.Name, &item.Scope,
+			&item.ExpiresAt, &lastSeen, &item.RevokedAt, &item.CreatedAt, &item.TokenPrefix,
 			&item.ActorID, &item.WikiID, &item.ActorType, &item.DisplayName,
 		); err != nil {
-			return nil, fmt.Errorf("auth: scan CLI token: %w", err)
+			return nil, fmt.Errorf("auth: scan CLI grant: %w", err)
+		}
+		if item.Name == "" {
+			item.Name = item.ClientName
+		}
+		if !lastSeen.IsZero() {
+			value := lastSeen
+			item.LastUsedAt = &value
 		}
 		item.Status = cliTokenStatus(item, now)
 		result = append(result, item)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("auth: iterate CLI tokens: %w", err)
+		return nil, fmt.Errorf("auth: iterate CLI grants: %w", err)
 	}
 	return result, nil
 }
 
 func (s *Service) RevokeCLIToken(
 	ctx context.Context,
-	actorID, tokenID uuid.UUID,
+	actorID, grantID uuid.UUID,
 ) error {
-	if actorID == uuid.Nil || tokenID == uuid.Nil {
+	if actorID == uuid.Nil || grantID == uuid.Nil {
 		return ErrCLITokenNotFound
 	}
-	tag, err := s.pool.Exec(ctx, `UPDATE cli_access_token t
-		SET revoked_at=COALESCE(t.revoked_at,now()) FROM actor a
-		LEFT JOIN local_account la ON la.id=a.user_id
-		WHERE t.actor_id=a.id AND t.id=$1
-		  AND (t.actor_id=$2 OR (a.actor_type IN ('ai','import') AND la.actor_id=$2))`, tokenID, actorID)
-	if err != nil {
-		return fmt.Errorf("auth: revoke CLI token: %w", err)
-	}
-	if tag.RowsAffected() != 1 {
-		return ErrCLITokenNotFound
-	}
-	return nil
+	return s.txm.InTx(ctx, func(tx pgx.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(
+			SELECT 1 FROM oauth_grant g JOIN actor a ON a.id=g.actor_id
+			LEFT JOIN local_account la ON la.id=a.user_id
+			WHERE g.id=$1 AND g.client_id<>$3
+			  AND (g.actor_id=$2 OR (a.actor_type IN ('ai','import') AND la.actor_id=$2))
+		)`, grantID, actorID, OAuthClientWeb).Scan(&exists); err != nil {
+			return fmt.Errorf("auth: lookup CLI grant: %w", err)
+		}
+		if !exists {
+			return ErrCLITokenNotFound
+		}
+		return revokeGrantFamilyTx(ctx, tx, grantID)
+	})
 }
 
 func (s *Service) DeleteCLITokenRecord(
 	ctx context.Context,
-	actorID, tokenID uuid.UUID,
+	actorID, grantID uuid.UUID,
 ) error {
-	if actorID == uuid.Nil || tokenID == uuid.Nil {
+	if actorID == uuid.Nil || grantID == uuid.Nil {
 		return ErrCLITokenNotFound
 	}
-	tag, err := s.pool.Exec(ctx, `DELETE FROM cli_access_token t USING actor a
+	tag, err := s.pool.Exec(ctx, `DELETE FROM oauth_grant g USING actor a
 		LEFT JOIN local_account la ON la.id=a.user_id
-		WHERE t.actor_id=a.id AND t.id=$1
-		  AND (t.actor_id=$2 OR (a.actor_type IN ('ai','import') AND la.actor_id=$2))
-		  AND (t.revoked_at IS NOT NULL OR t.expires_at<=now())`,
-		tokenID, actorID)
+		WHERE g.actor_id=a.id AND g.id=$1 AND g.client_id<>$3
+		  AND (g.actor_id=$2 OR (a.actor_type IN ('ai','import') AND la.actor_id=$2))
+		  AND (g.revoked_at IS NOT NULL OR g.expires_at<=now())`,
+		grantID, actorID, OAuthClientWeb)
 	if err != nil {
-		return fmt.Errorf("auth: delete CLI token record: %w", err)
+		return fmt.Errorf("auth: delete CLI grant record: %w", err)
 	}
 	if tag.RowsAffected() == 1 {
 		return nil
 	}
 	var exists bool
 	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (
-		SELECT 1 FROM cli_access_token t JOIN actor a ON a.id=t.actor_id
+		SELECT 1 FROM oauth_grant g JOIN actor a ON a.id=g.actor_id
 		LEFT JOIN local_account la ON la.id=a.user_id
-		WHERE t.id=$1 AND (t.actor_id=$2 OR (a.actor_type IN ('ai','import') AND la.actor_id=$2))
-	)`, tokenID, actorID).Scan(&exists); err != nil {
-		return fmt.Errorf("auth: inspect CLI token record: %w", err)
+		WHERE g.id=$1 AND g.client_id<>$3
+		  AND (g.actor_id=$2 OR (a.actor_type IN ('ai','import') AND la.actor_id=$2))
+	)`, grantID, actorID, OAuthClientWeb).Scan(&exists); err != nil {
+		return fmt.Errorf("auth: inspect CLI grant record: %w", err)
 	}
 	if !exists {
 		return ErrCLITokenNotFound
@@ -404,61 +343,16 @@ func (s *Service) DeleteInactiveCLITokenRecords(
 	if actorID == uuid.Nil {
 		return 0, ErrUnauthenticated
 	}
-	tag, err := s.pool.Exec(ctx, `DELETE FROM cli_access_token t USING actor a
+	tag, err := s.pool.Exec(ctx, `DELETE FROM oauth_grant g USING actor a
 		LEFT JOIN local_account la ON la.id=a.user_id
-		WHERE t.actor_id=a.id AND (t.actor_id=$1 OR (a.actor_type IN ('ai','import') AND la.actor_id=$1))
-		  AND (t.revoked_at IS NOT NULL OR t.expires_at<=now())`,
-		actorID)
+		WHERE g.actor_id=a.id AND g.client_id<>$2
+		  AND (g.actor_id=$1 OR (a.actor_type IN ('ai','import') AND la.actor_id=$1))
+		  AND (g.revoked_at IS NOT NULL OR g.expires_at<=now())`,
+		actorID, OAuthClientWeb)
 	if err != nil {
-		return 0, fmt.Errorf("auth: delete inactive CLI token records: %w", err)
+		return 0, fmt.Errorf("auth: delete inactive CLI grant records: %w", err)
 	}
 	return tag.RowsAffected(), nil
-}
-
-// ResolveCLIToken authenticates a Bearer token and rechecks account state.
-func (s *Service) ResolveCLIToken(
-	ctx context.Context,
-	token string,
-	requestedWikiID uuid.UUID,
-) (Principal, error) {
-	token = strings.TrimSpace(token)
-	if !strings.HasPrefix(token, cliTokenPrefix) || len(token) > 256 {
-		return Principal{}, ErrUnauthenticated
-	}
-	hash := tokenHash(token)
-	var credentialID, actorID uuid.UUID
-	err := s.pool.QueryRow(ctx, `SELECT
-		t.id,t.actor_id
-		FROM cli_access_token t
-		JOIN actor a ON a.id=t.actor_id
-		LEFT JOIN local_account la ON la.actor_id=a.id
-		WHERE t.token_hash=$1 AND t.revoked_at IS NULL AND t.expires_at>now()
-		  AND a.status='active' AND (la.id IS NULL OR la.status='active')`,
-		hash[:],
-	).Scan(&credentialID, &actorID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Principal{}, ErrUnauthenticated
-	}
-	if err != nil {
-		return Principal{}, fmt.Errorf("auth: resolve CLI token: %w", err)
-	}
-	principal, err := s.resolveActorPrincipal(
-		ctx, actorID, requestedWikiID, credentialID, "cli_token",
-	)
-	if err != nil {
-		return Principal{}, err
-	}
-	if _, err := s.pool.Exec(ctx, `UPDATE cli_access_token
-		SET last_used_at=now()
-		WHERE id=$1
-		  AND (last_used_at IS NULL OR
-		       last_used_at<now()-make_interval(secs => $2))`,
-		credentialID,
-		int(cliTokenUsageInterval/time.Second),
-	); err != nil {
-		return Principal{}, fmt.Errorf("auth: update CLI token usage: %w", err)
-	}
-	return principal, nil
 }
 
 func validateCLITokenName(value string) (string, error) {
@@ -468,14 +362,6 @@ func validateCLITokenName(value string) (string, error) {
 		return "", ErrInvalidCLIInput
 	}
 	return value, nil
-}
-
-func redactedCLITokenPrefix(value string) string {
-	const visible = 12
-	if len(value) <= visible {
-		return value
-	}
-	return value[:visible]
 }
 
 func cliTokenStatus(value CLIToken, now time.Time) string {

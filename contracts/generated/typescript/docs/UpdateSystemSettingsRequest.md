@@ -7,6 +7,8 @@
 Name | Type
 ------------ | -------------
 `registrationEnabled` | boolean
+`accessTokenTtlSeconds` | number
+`refreshTokenTtlSeconds` | number
 `password` | string
 `code` | string
 
@@ -18,6 +20,8 @@ import type { UpdateSystemSettingsRequest } from ''
 // TODO: Update the object below with actual values
 const example = {
   "registrationEnabled": null,
+  "accessTokenTtlSeconds": null,
+  "refreshTokenTtlSeconds": null,
   "password": null,
   "code": null,
 } satisfies UpdateSystemSettingsRequest

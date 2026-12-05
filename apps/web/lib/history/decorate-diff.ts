@@ -1,3 +1,4 @@
+import { prepareAuthenticatedAssetHtml } from "@/lib/hydrate-asset-elements";
 import { changedTextRanges, type IndexedBlock, type TextRange, type VisualChange } from "./visual-diff";
 
 export function blockElements(root: HTMLElement): Map<string, HTMLElement> {
@@ -44,7 +45,7 @@ export function decorateComparison(roots: [HTMLElement, HTMLElement], html: [str
   const sides = ["before", "after"];
   const maps = roots.map((root, i) => {
     // Only HTML returned by the fixed backend reading renderer enters this boundary.
-    root.innerHTML = html[i];
+    root.innerHTML = prepareAuthenticatedAssetHtml(html[i]);
     const prefix = `history-${sides[i]}-`;
     for (const el of root.querySelectorAll<HTMLElement>("[id]")) el.id = prefix + el.id;
     for (const link of root.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) link.setAttribute("href", `#${prefix}${link.getAttribute("href")!.slice(1)}`);

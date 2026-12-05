@@ -54,6 +54,18 @@ export interface CLIToken {
      * @type {string}
      * @memberof CLIToken
      */
+    clientId: string;
+    /**
+     *
+     * @type {string}
+     * @memberof CLIToken
+     */
+    clientName: string;
+    /**
+     *
+     * @type {string}
+     * @memberof CLIToken
+     */
     name: string;
     /**
      *
@@ -61,6 +73,12 @@ export interface CLIToken {
      * @memberof CLIToken
      */
     tokenPrefix: string;
+    /**
+     *
+     * @type {string}
+     * @memberof CLIToken
+     */
+    scope: string;
     /**
      *
      * @type {CLITokenStatusEnum}
@@ -114,8 +132,11 @@ export function instanceOfCLIToken(value: object): value is CLIToken {
     if ((!('actorType' in (value as Record<string, any>)) && !('actor_type' in (value as Record<string, any>))) || ((value as Record<string, any>)['actorType'] === undefined && (value as Record<string, any>)['actor_type'] === undefined)) return false;
     if ((!('displayName' in (value as Record<string, any>)) && !('display_name' in (value as Record<string, any>))) || ((value as Record<string, any>)['displayName'] === undefined && (value as Record<string, any>)['display_name'] === undefined)) return false;
     if (!('id' in value) || value['id'] === undefined) return false;
+    if ((!('clientId' in (value as Record<string, any>)) && !('client_id' in (value as Record<string, any>))) || ((value as Record<string, any>)['clientId'] === undefined && (value as Record<string, any>)['client_id'] === undefined)) return false;
+    if ((!('clientName' in (value as Record<string, any>)) && !('client_name' in (value as Record<string, any>))) || ((value as Record<string, any>)['clientName'] === undefined && (value as Record<string, any>)['client_name'] === undefined)) return false;
     if (!('name' in value) || value['name'] === undefined) return false;
     if ((!('tokenPrefix' in (value as Record<string, any>)) && !('token_prefix' in (value as Record<string, any>))) || ((value as Record<string, any>)['tokenPrefix'] === undefined && (value as Record<string, any>)['token_prefix'] === undefined)) return false;
+    if (!('scope' in value) || value['scope'] === undefined) return false;
     if (!('status' in value) || value['status'] === undefined) return false;
     if ((!('expiresAt' in (value as Record<string, any>)) && !('expires_at' in (value as Record<string, any>))) || ((value as Record<string, any>)['expiresAt'] === undefined && (value as Record<string, any>)['expires_at'] === undefined)) return false;
     if ((!('createdAt' in (value as Record<string, any>)) && !('created_at' in (value as Record<string, any>))) || ((value as Record<string, any>)['createdAt'] === undefined && (value as Record<string, any>)['created_at'] === undefined)) return false;
@@ -137,8 +158,11 @@ export function CLITokenFromJSONTyped(json: any, ignoreDiscriminator: boolean): 
         'actorType': json['actor_type'],
         'displayName': json['display_name'],
         'id': json['id'],
+        'clientId': json['client_id'],
+        'clientName': json['client_name'],
         'name': json['name'],
         'tokenPrefix': json['token_prefix'],
+        'scope': json['scope'],
         'status': json['status'],
         'expiresAt': (new Date(json['expires_at'])),
         'lastUsedAt': json['last_used_at'] == null ? undefined : (new Date(json['last_used_at'])),
@@ -163,8 +187,11 @@ export function CLITokenToJSONTyped(value?: CLIToken | null, ignoreDiscriminator
         'actor_type': value['actorType'],
         'display_name': value['displayName'],
         'id': value['id'],
+        'client_id': value['clientId'],
+        'client_name': value['clientName'],
         'name': value['name'],
         'token_prefix': value['tokenPrefix'],
+        'scope': value['scope'],
         'status': value['status'],
         'expires_at': value['expiresAt'].toISOString(),
         'last_used_at': value['lastUsedAt'] == null ? value['lastUsedAt'] : value['lastUsedAt'].toISOString(),

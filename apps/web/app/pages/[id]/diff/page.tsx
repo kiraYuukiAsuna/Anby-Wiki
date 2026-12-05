@@ -1,28 +1,66 @@
+"use client";
+
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import useSWR from "swr";
 
 import { RevisionComparison } from "@/components/history/revision-comparison";
+import {
+  PageErrorState,
+  PageLoadingState,
+  PageNotFoundState,
+} from "@/components/page-state";
 import { Button } from "@/components/ui/button";
 import { fetchRevisionDetail, fetchRevisionDiff } from "@/lib/history";
 import { fetchPageById } from "@/lib/reading";
-import { serverApiOptions } from "@/lib/server-api";
 
-export const dynamic = "force-dynamic";
+function PageDiffContent() {
+  const params = useParams<{ id?: string }>();
+  const searchParams = useSearchParams();
+  const id = typeof params.id === "string" ? params.id : "";
+  const from = searchParams.get("from") ?? "";
+  const to = searchParams.get("to") ?? "";
 
-export default async function PageDiffPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ from?: string; to?: string }>;
-}) {
-  const { id } = await params;
-  const { from, to } = await searchParams;
+  const {
+    data: pageResult,
+    error: pageError,
+    isLoading: pageLoading,
+    mutate: mutatePage,
+  } = useSWR(id ? ["diff-page", id] : null, ([, pageId]) => fetchPageById(pageId));
 
-  const pageResult = await fetchPageById(id);
-  if (pageResult.kind !== "ok") {
-    notFound();
+  const {
+    data: diffBundle,
+    error: diffError,
+    isLoading: diffLoading,
+    mutate: mutateDiff,
+  } = useSWR(
+    id && from && to && pageResult?.kind === "ok"
+      ? ["page-diff", id, from, to]
+      : null,
+    async ([, pageId, fromId, toId]) => {
+      const [diffResult, beforeResult, afterResult] = await Promise.all([
+        fetchRevisionDiff(pageId, fromId, toId),
+        fetchRevisionDetail(pageId, fromId, {}, true),
+        fetchRevisionDetail(pageId, toId, {}, true),
+      ]);
+      return { diffResult, beforeResult, afterResult };
+    },
+  );
+
+  if (!id) {
+    return <PageNotFoundState />;
   }
+  if (pageLoading && !pageResult) {
+    return <PageLoadingState />;
+  }
+  if (pageError) {
+    return <PageErrorState onRetry={() => void mutatePage()} />;
+  }
+  if (!pageResult || pageResult.kind !== "ok") {
+    return <PageNotFoundState />;
+  }
+
   const { page } = pageResult.data;
 
   if (!from || !to) {
@@ -45,13 +83,20 @@ export default async function PageDiffPage({
     );
   }
 
-  const options = await serverApiOptions();
-  const [diffResult, beforeResult, afterResult] = await Promise.all([
-    fetchRevisionDiff(id, from, to, options),
-    fetchRevisionDetail(id, from, options, true),
-    fetchRevisionDetail(id, to, options, true),
-  ]);
-  if (diffResult.kind === "not_found" || beforeResult.kind === "not_found" || afterResult.kind === "not_found") notFound();
+  if (diffLoading && !diffBundle) {
+    return <PageLoadingState label="正在对比版本差异…" />;
+  }
+  if (diffError) {
+    return <PageErrorState onRetry={() => void mutateDiff()} />;
+  }
+  if (
+    !diffBundle ||
+    diffBundle.diffResult.kind === "not_found" ||
+    diffBundle.beforeResult.kind === "not_found" ||
+    diffBundle.afterResult.kind === "not_found"
+  ) {
+    return <PageNotFoundState />;
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-6 px-4 py-8">
@@ -60,13 +105,26 @@ export default async function PageDiffPage({
           <h1 className="text-2xl font-bold tracking-tight">
             版本对比：{page.displayTitle}
           </h1>
-
         </div>
         <Button variant="outline" size="sm" asChild>
           <Link href={`/pages/${page.id}/history`}>返回历史</Link>
         </Button>
       </header>
-      <RevisionComparison key={`${from}:${to}`} pageId={id} diff={diffResult.data} before={beforeResult.data} after={afterResult.data} />
+      <RevisionComparison
+        key={`${from}:${to}`}
+        pageId={id}
+        diff={diffBundle.diffResult.data}
+        before={diffBundle.beforeResult.data}
+        after={diffBundle.afterResult.data}
+      />
     </div>
+  );
+}
+
+export default function PageDiffPage() {
+  return (
+    <Suspense fallback={<PageLoadingState />}>
+      <PageDiffContent />
+    </Suspense>
   );
 }

@@ -11,10 +11,10 @@ const names={[id(30)]:'安比',[id(31)]:'狡兔屋'};
 let failBindings=true,failDetail=false;const requests=[];
 const pageData=(n,extra={})=>({page:{id:id(n),wiki_id:id(2),namespace_id:id(3),normalized_title:'anby',display_title:'安比的页面',language:'zh-CN',content_model:'block-v1',status:'active',current_revision_id:null,created_by:id(1),created_at:'2026-01-01',updated_at:'2026-01-01'},content:null,can_edit:n!==11&&n!==14,via_alias:false,...extra});
 const api=createServer((req,res)=>{
-  const u=new URL(req.url,'http://fixture'),p=u.pathname;requests.push({method:req.method,path:p,cookie:req.headers.cookie});
+  const u=new URL(req.url,'http://fixture'),p=u.pathname;requests.push({method:req.method,path:p,authorization:req.headers.authorization});
   const json=(value,status=200)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(value));};
   if(req.method!=='GET')return json({code:'fixture_read_only'},405);
-  if(p.endsWith('/auth/session'))return json({actor_id:id(1),wiki_id:id(2),home_wiki_id:id(2),main_namespace_id:id(3),wiki_name:'测试 Wiki',actor_type:'human',display_name:'编辑者',method:'session',wikis:[]});
+  if(p.endsWith('/auth/session'))return json({actor_id:id(1),wiki_id:id(2),home_wiki_id:id(2),main_namespace_id:id(3),wiki_name:'测试 Wiki',actor_type:'human',display_name:'编辑者',method:'oauth2',client_id:'anby-web',scopes:['wiki:read','wiki:write','account:manage','cli:manage','admin:manage'],wikis:[]});
   if(p.endsWith('/entity-bindings')){
     const n=Number(p.split('/').at(-2).slice(-12));if(n===15&&failBindings)return json({code:'temporary_failure',message:'fixture failure'},503);
     const rows=n===10||n===15?[[31,'mentioned'],[30,'primary']]:n===11?[[31,'mentioned']]:n===12||n===16?[[30,'mentioned'],[31,'mentioned'],[30,'mentioned']]:[];
@@ -40,7 +40,7 @@ const next=spawn(process.execPath,['node_modules/next/dist/bin/next','dev','--ho
 let browser;
 try {
   let ready=false;for(let i=0;i<100;i++){if(next.exitCode!==null)throw new Error('Next exited; see /tmp/anby-page-graph-dev.log');try{const r=await fetch(baseURL+'/login');if(r.ok){ready=true;break;}}catch{}await new Promise(resolve=>setTimeout(resolve,200));}assert(ready,'development server started');
-  browser=await chromium.launch({channel:'chrome',headless:true});const context=await browser.newContext({viewport:{width:1280,height:900},hasTouch:true});await context.addCookies([{name:'anby_session',value:'page-graph-fixture',url:baseURL}]);
+  browser=await chromium.launch({channel:'chrome',headless:true});const context=await browser.newContext({viewport:{width:1280,height:900},hasTouch:true});await context.addInitScript(()=>{localStorage.setItem('anby:oauth:tokens',JSON.stringify({accessToken:'page-graph-fixture',accessExpiresAt:Date.now()+28_800_000,refreshToken:'anby_rt_fixture',refreshExpiresAt:Date.now()+604_800_000,scope:'wiki:read wiki:write account:manage cli:manage admin:manage',clientId:'anby-web'}));});
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   const check=async(name,fn)=>{await fn();console.log(`PASS ${name}`);};
   const visit=async n=>{await page.goto(`${baseURL}/pages/${id(n)}`);await page.getByRole('heading',{name:'安比的页面',exact:true}).waitFor();};
@@ -73,7 +73,7 @@ try {
   await check('mobile and keyboard users can open and dismiss the entity chooser without page overflow',async()=>{
     await page.setViewportSize({width:320,height:844});await visit(12);await button().tap();const dialog=page.getByRole('dialog');await dialog.getByRole('link',{name:/安比/}).waitFor();const box=await dialog.boundingBox();assert(box.x>=0&&box.x+box.width<=320);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:'/tmp/anby-page-graph-mobile.png',animations:'disabled'});await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});await button().focus();await page.keyboard.press('Enter');await dialog.waitFor();await page.keyboard.press('Escape');await page.setViewportSize({width:1280,height:900});await visit(10);await link().waitFor();await page.screenshot({path:'/tmp/anby-page-graph-desktop.png',animations:'disabled'});
   });
-  assert(requests.every(r=>r.method==='GET'),'graph entry never writes data');assert(requests.filter(r=>/\/pages\/[0-9a-f-]+$/.test(r.path)).every(r=>r.cookie?.includes('anby_session=page-graph-fixture')),'SSR forwards the session');assert.deepEqual(errors,[]);console.log('PASS read-only API flow, authenticated SSR and no runtime errors');
+  assert(requests.every(r=>r.method==='GET'),'graph entry never writes data');assert(requests.filter(r=>/\/pages\/[0-9a-f-]+$/.test(r.path)).every(r=>r.authorization==='Bearer page-graph-fixture'),'page reads carry OAuth Bearer token');assert.deepEqual(errors,[]);console.log('PASS read-only API flow, authenticated Bearer reads and no runtime errors');
 }finally{
   await browser?.close();try{process.kill(-next.pid,'SIGTERM');}catch{}await new Promise(resolve=>api.close(resolve));closeSync(log);
 }

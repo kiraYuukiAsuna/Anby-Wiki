@@ -39,6 +39,31 @@ import {
     AdminUserListToJSON,
 } from '../models/AdminUserList';
 import {
+    type CreateOAuthClientRequest,
+    CreateOAuthClientRequestFromJSON,
+    CreateOAuthClientRequestToJSON,
+} from '../models/CreateOAuthClientRequest';
+import {
+    type OAuthClient,
+    OAuthClientFromJSON,
+    OAuthClientToJSON,
+} from '../models/OAuthClient';
+import {
+    type OAuthClientList,
+    OAuthClientListFromJSON,
+    OAuthClientListToJSON,
+} from '../models/OAuthClientList';
+import {
+    type OAuthClientReauthRequest,
+    OAuthClientReauthRequestFromJSON,
+    OAuthClientReauthRequestToJSON,
+} from '../models/OAuthClientReauthRequest';
+import {
+    type OAuthClientWithSecret,
+    OAuthClientWithSecretFromJSON,
+    OAuthClientWithSecretToJSON,
+} from '../models/OAuthClientWithSecret';
+import {
     type SetSystemAdministratorRequest,
     SetSystemAdministratorRequestFromJSON,
     SetSystemAdministratorRequestToJSON,
@@ -69,6 +94,11 @@ import {
     UpdateAIConfigRequestToJSON,
 } from '../models/UpdateAIConfigRequest';
 import {
+    type UpdateOAuthClientRequest,
+    UpdateOAuthClientRequestFromJSON,
+    UpdateOAuthClientRequestToJSON,
+} from '../models/UpdateOAuthClientRequest';
+import {
     type UpdateSystemMailRequest,
     UpdateSystemMailRequestFromJSON,
     UpdateSystemMailRequestToJSON,
@@ -79,8 +109,17 @@ import {
     UpdateSystemSettingsRequestToJSON,
 } from '../models/UpdateSystemSettingsRequest';
 
+export interface CreateOAuthClientOperationRequest {
+    createOAuthClientRequest: CreateOAuthClientRequest;
+}
+
 export interface DeleteAdminUserRequest {
     actorId: string;
+}
+
+export interface DeleteOAuthClientRequest {
+    clientId: string;
+    oAuthClientReauthRequest: OAuthClientReauthRequest;
 }
 
 export interface GetSystemAccountsRequest {
@@ -105,6 +144,11 @@ export interface RevokeAdminUserRoleRequest {
     roleKey: RevokeAdminUserRoleRoleKeyEnum;
 }
 
+export interface RotateOAuthClientSecretRequest {
+    clientId: string;
+    oAuthClientReauthRequest: OAuthClientReauthRequest;
+}
+
 export interface SetSystemAdministratorOperationRequest {
     setSystemAdministratorRequest: SetSystemAdministratorRequest;
 }
@@ -115,6 +159,11 @@ export interface TestSystemMailOperationRequest {
 
 export interface UpdateAIConfigOperationRequest {
     updateAIConfigRequest: UpdateAIConfigRequest;
+}
+
+export interface UpdateOAuthClientOperationRequest {
+    clientId: string;
+    updateOAuthClientRequest: UpdateOAuthClientRequest;
 }
 
 export interface UpdateSystemMailOperationRequest {
@@ -129,6 +178,61 @@ export interface UpdateSystemSettingsOperationRequest {
  *
  */
 export class AdminApi extends runtime.BaseAPI {
+
+    /**
+     * Creates request options for createOAuthClient without sending the request
+     */
+    async createOAuthClientRequestOpts(requestParameters: CreateOAuthClientOperationRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['createOAuthClientRequest'] == null) {
+            throw new runtime.RequiredError(
+                'createOAuthClientRequest',
+                'Required parameter "createOAuthClientRequest" was null or undefined when calling createOAuthClient().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/api/v1/system/oauth-clients`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: CreateOAuthClientRequestToJSON(requestParameters['createOAuthClientRequest']),
+        };
+    }
+
+    /**
+     * 系统管理员重新认证后注册新的第三方 OAuth 2.0 客户端
+     */
+    async createOAuthClientRaw(requestParameters: CreateOAuthClientOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<OAuthClientWithSecret>> {
+        const requestOptions = await this.createOAuthClientRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => OAuthClientWithSecretFromJSON(jsonValue));
+    }
+
+    /**
+     * 系统管理员重新认证后注册新的第三方 OAuth 2.0 客户端
+     */
+    async createOAuthClient(requestParameters: CreateOAuthClientOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<OAuthClientWithSecret> {
+        const response = await this.createOAuthClientRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
 
     /**
      * Creates request options for deleteAdminUser without sending the request
@@ -147,7 +251,7 @@ export class AdminApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -186,6 +290,68 @@ export class AdminApi extends runtime.BaseAPI {
     }
 
     /**
+     * Creates request options for deleteOAuthClient without sending the request
+     */
+    async deleteOAuthClientRequestOpts(requestParameters: DeleteOAuthClientRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['clientId'] == null) {
+            throw new runtime.RequiredError(
+                'clientId',
+                'Required parameter "clientId" was null or undefined when calling deleteOAuthClient().'
+            );
+        }
+
+        if (requestParameters['oAuthClientReauthRequest'] == null) {
+            throw new runtime.RequiredError(
+                'oAuthClientReauthRequest',
+                'Required parameter "oAuthClientReauthRequest" was null or undefined when calling deleteOAuthClient().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/api/v1/system/oauth-clients/{client_id}/delete`;
+        urlPath = urlPath.replace('{client_id}', encodeURIComponent(String(requestParameters['clientId'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: OAuthClientReauthRequestToJSON(requestParameters['oAuthClientReauthRequest']),
+        };
+    }
+
+    /**
+     * 系统管理员重新认证后删除第三方 OAuth 客户端并吊销其全部令牌
+     */
+    async deleteOAuthClientRaw(requestParameters: DeleteOAuthClientRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        const requestOptions = await this.deleteOAuthClientRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 系统管理员重新认证后删除第三方 OAuth 客户端并吊销其全部令牌
+     */
+    async deleteOAuthClient(requestParameters: DeleteOAuthClientRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.deleteOAuthClientRaw(requestParameters, initOverrides);
+    }
+
+    /**
      * Creates request options for getAIConfig without sending the request
      */
     async getAIConfigRequestOpts(): Promise<runtime.RequestOpts> {
@@ -195,7 +361,7 @@ export class AdminApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -256,6 +422,14 @@ export class AdminApi extends runtime.BaseAPI {
 
         const headerParameters: runtime.HTTPHeaders = {};
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/system/accounts`;
 
@@ -295,6 +469,14 @@ export class AdminApi extends runtime.BaseAPI {
 
         const headerParameters: runtime.HTTPHeaders = {};
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/system/mail`;
 
@@ -332,6 +514,14 @@ export class AdminApi extends runtime.BaseAPI {
 
         const headerParameters: runtime.HTTPHeaders = {};
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/system/settings`;
 
@@ -385,7 +575,7 @@ export class AdminApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -442,7 +632,7 @@ export class AdminApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -480,6 +670,51 @@ export class AdminApi extends runtime.BaseAPI {
     }
 
     /**
+     * Creates request options for listOAuthClients without sending the request
+     */
+    async listOAuthClientsRequestOpts(): Promise<runtime.RequestOpts> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/api/v1/system/oauth-clients`;
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * 系统管理员列出全部已注册 OAuth 2.0 客户端
+     */
+    async listOAuthClientsRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<OAuthClientList>> {
+        const requestOptions = await this.listOAuthClientsRequestOpts();
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => OAuthClientListFromJSON(jsonValue));
+    }
+
+    /**
+     * 系统管理员列出全部已注册 OAuth 2.0 客户端
+     */
+    async listOAuthClients(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<OAuthClientList> {
+        const response = await this.listOAuthClientsRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
      * Creates request options for revokeAdminUserRole without sending the request
      */
     async revokeAdminUserRoleRequestOpts(requestParameters: RevokeAdminUserRoleRequest): Promise<runtime.RequestOpts> {
@@ -503,7 +738,7 @@ export class AdminApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -543,6 +778,69 @@ export class AdminApi extends runtime.BaseAPI {
     }
 
     /**
+     * Creates request options for rotateOAuthClientSecret without sending the request
+     */
+    async rotateOAuthClientSecretRequestOpts(requestParameters: RotateOAuthClientSecretRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['clientId'] == null) {
+            throw new runtime.RequiredError(
+                'clientId',
+                'Required parameter "clientId" was null or undefined when calling rotateOAuthClientSecret().'
+            );
+        }
+
+        if (requestParameters['oAuthClientReauthRequest'] == null) {
+            throw new runtime.RequiredError(
+                'oAuthClientReauthRequest',
+                'Required parameter "oAuthClientReauthRequest" was null or undefined when calling rotateOAuthClientSecret().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/api/v1/system/oauth-clients/{client_id}/rotate-secret`;
+        urlPath = urlPath.replace('{client_id}', encodeURIComponent(String(requestParameters['clientId'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: OAuthClientReauthRequestToJSON(requestParameters['oAuthClientReauthRequest']),
+        };
+    }
+
+    /**
+     * 系统管理员重新认证后轮换机密 OAuth 客户端密钥
+     */
+    async rotateOAuthClientSecretRaw(requestParameters: RotateOAuthClientSecretRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<OAuthClientWithSecret>> {
+        const requestOptions = await this.rotateOAuthClientSecretRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => OAuthClientWithSecretFromJSON(jsonValue));
+    }
+
+    /**
+     * 系统管理员重新认证后轮换机密 OAuth 客户端密钥
+     */
+    async rotateOAuthClientSecret(requestParameters: RotateOAuthClientSecretRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<OAuthClientWithSecret> {
+        const response = await this.rotateOAuthClientSecretRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
      * Creates request options for setSystemAdministrator without sending the request
      */
     async setSystemAdministratorRequestOpts(requestParameters: SetSystemAdministratorOperationRequest): Promise<runtime.RequestOpts> {
@@ -559,6 +857,14 @@ export class AdminApi extends runtime.BaseAPI {
 
         headerParameters['Content-Type'] = 'application/json';
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/system/administrators`;
 
@@ -600,7 +906,7 @@ export class AdminApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -654,6 +960,14 @@ export class AdminApi extends runtime.BaseAPI {
 
         headerParameters['Content-Type'] = 'application/json';
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/system/mail/test`;
 
@@ -704,7 +1018,7 @@ export class AdminApi extends runtime.BaseAPI {
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
-            const tokenString = await token("cliBearer", []);
+            const tokenString = await token("oauth2Bearer", []);
 
             if (tokenString) {
                 headerParameters["Authorization"] = `Bearer ${tokenString}`;
@@ -743,6 +1057,69 @@ export class AdminApi extends runtime.BaseAPI {
     }
 
     /**
+     * Creates request options for updateOAuthClient without sending the request
+     */
+    async updateOAuthClientRequestOpts(requestParameters: UpdateOAuthClientOperationRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['clientId'] == null) {
+            throw new runtime.RequiredError(
+                'clientId',
+                'Required parameter "clientId" was null or undefined when calling updateOAuthClient().'
+            );
+        }
+
+        if (requestParameters['updateOAuthClientRequest'] == null) {
+            throw new runtime.RequiredError(
+                'updateOAuthClientRequest',
+                'Required parameter "updateOAuthClientRequest" was null or undefined when calling updateOAuthClient().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/api/v1/system/oauth-clients/{client_id}`;
+        urlPath = urlPath.replace('{client_id}', encodeURIComponent(String(requestParameters['clientId'])));
+
+        return {
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: UpdateOAuthClientRequestToJSON(requestParameters['updateOAuthClientRequest']),
+        };
+    }
+
+    /**
+     * 系统管理员重新认证后更新第三方 OAuth 2.0 客户端配置或启停状态
+     */
+    async updateOAuthClientRaw(requestParameters: UpdateOAuthClientOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<OAuthClient>> {
+        const requestOptions = await this.updateOAuthClientRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => OAuthClientFromJSON(jsonValue));
+    }
+
+    /**
+     * 系统管理员重新认证后更新第三方 OAuth 2.0 客户端配置或启停状态
+     */
+    async updateOAuthClient(requestParameters: UpdateOAuthClientOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<OAuthClient> {
+        const response = await this.updateOAuthClientRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
      * Creates request options for updateSystemMail without sending the request
      */
     async updateSystemMailRequestOpts(requestParameters: UpdateSystemMailOperationRequest): Promise<runtime.RequestOpts> {
@@ -759,6 +1136,14 @@ export class AdminApi extends runtime.BaseAPI {
 
         headerParameters['Content-Type'] = 'application/json';
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/system/mail`;
 
@@ -806,6 +1191,14 @@ export class AdminApi extends runtime.BaseAPI {
 
         headerParameters['Content-Type'] = 'application/json';
 
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("oauth2Bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
 
         let urlPath = `/api/v1/system/settings`;
 

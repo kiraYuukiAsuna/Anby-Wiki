@@ -18,6 +18,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { accountApi, readApiError } from "@/lib/api";
 import { AUTH_SESSION_KEY, isUnauthorized, useSession } from "@/lib/auth";
+import { clearStoredTokens, saveOAuthTokensFromResponse } from "@/lib/oauth-tokens";
+import { clearSelectedWikiID } from "@/lib/wiki-context";
 import { newPasswordSchema, SECURITY_ACTION_LABELS } from "@/lib/account-security";
 
 export function AccountSecurityPanel() {
@@ -48,7 +50,19 @@ export function AccountSecurityPanel() {
       setCode("");
       setResult(value);
       if (value.recoveryCodes) setRecoveryCodes(value.recoveryCodes);
+      if (value.oauthTokens) {
+        saveOAuthTokensFromResponse({
+          accessToken: value.oauthTokens.accessToken,
+          expiresIn: value.oauthTokens.expiresIn,
+          refreshToken: value.oauthTokens.refreshToken,
+          refreshExpiresIn: value.oauthTokens.refreshExpiresIn,
+          scope: value.oauthTokens.scope,
+          clientId: value.oauthTokens.clientId,
+        });
+      }
       if (value.signedOut) {
+        clearStoredTokens();
+        clearSelectedWikiID();
         toast.success("安全设置已更新，请重新登录");
         await mutate(AUTH_SESSION_KEY, undefined, { revalidate: false });
         router.replace("/login");
@@ -147,7 +161,8 @@ export function AccountSecurityPanel() {
         </div>
         <ul className="mt-3 divide-y">
           {state.sessions.map((device) => <li key={device.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3">
-            <div className="min-w-0 flex-1"><p className="break-all text-sm">{device.userAgent || "浏览器会话"}{device.current && <span className="ml-2 text-primary">当前设备</span>}</p>
+            <div className="min-w-0 flex-1"><p className="break-all text-sm">{device.label || device.clientName || "OAuth 会话"}{device.current && <span className="ml-2 text-primary">当前设备</span>}</p>
+              <p className="mt-1 break-all text-xs text-muted-foreground">{device.clientName} ({device.clientId}){device.userAgent ? ` · ${device.userAgent}` : ""}</p>
               <p className="mt-1 text-xs text-muted-foreground">最近活动 {device.lastSeenAt.toLocaleString()} · 到期 {device.expiresAt.toLocaleString()}</p></div>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => begin({ action: Action.RevokeSession, sessionId: device.id })}>撤销</Button>
           </li>)}

@@ -9,6 +9,7 @@ import { useSWRConfig } from "swr";
 import { Button } from "@/components/ui/button";
 import { authApi } from "@/lib/api";
 import { AUTH_SESSION_KEY, LOGIN_PATH, useSession } from "@/lib/auth";
+import { clearStoredTokens, readStoredTokens } from "@/lib/oauth-tokens";
 import { clearSelectedWikiID, persistSelectedWikiID } from "@/lib/wiki-context";
 
 export function AccountMenu() {
@@ -54,7 +55,11 @@ export function AccountMenu() {
 
   const logout = async () => {
     try {
-      await authApi().logout();
+      const refreshToken = readStoredTokens()?.refreshToken;
+      await authApi().logout(
+        refreshToken ? { logoutRequest: { refreshToken } } : undefined,
+      );
+      clearStoredTokens();
       clearSelectedWikiID();
       await mutate(AUTH_SESSION_KEY, undefined, { revalidate: false });
       toast.success("已退出登录");

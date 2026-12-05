@@ -551,27 +551,30 @@ func (c *Checker) checkOutbox(ctx context.Context, issues *[]Issue) error {
 func (c *Checker) checkExpiredAuth(ctx context.Context, issues *[]Issue) error {
 	var count int64
 	if err := c.pool.QueryRow(ctx,
-		`SELECT count(*) FROM auth_session WHERE expires_at < $1`, c.opts.Now,
+		`SELECT (SELECT count(*) FROM oauth_access_token WHERE expires_at < $1)
+		      + (SELECT count(*) FROM oauth_refresh_token WHERE expires_at < $1)
+		      + (SELECT count(*) FROM oauth_ws_ticket WHERE expires_at < $1 OR used_at IS NOT NULL)
+		      + (SELECT count(*) FROM auth_session WHERE expires_at < $1)`, c.opts.Now,
 	).Scan(&count); err != nil {
 		return fmt.Errorf("doctor: 检查过期认证会话失败: %w", err)
 	}
 	if count > 0 {
-		appendIssue(issues, CodeSessionExpired, SeverityWarning, "auth", "存在过期认证会话",
-			"table", "auth_session", "运行 doctor --repair-expired-sessions 显式清理；该操作不修改权威百科数据",
+		appendIssue(issues, CodeSessionExpired, SeverityWarning, "auth", "存在过期认证令牌或会话",
+			"table", "oauth_access_token", "运行 doctor --repair-expired-sessions 显式清理；该操作不修改权威百科数据",
 			map[string]string{"count": strconv.FormatInt(count, 10)})
 	}
 	if err := c.pool.QueryRow(ctx,
-		`SELECT count(*) FROM cli_authorization_code
-		 WHERE expires_at < $1 OR used_at IS NOT NULL`, c.opts.Now,
+		`SELECT (SELECT count(*) FROM oauth_authorization_code WHERE expires_at < $1 OR used_at IS NOT NULL)
+		      + (SELECT count(*) FROM cli_authorization_code WHERE expires_at < $1 OR used_at IS NOT NULL)`, c.opts.Now,
 	).Scan(&count); err != nil {
-		return fmt.Errorf("doctor: 检查过期 CLI 授权码失败: %w", err)
+		return fmt.Errorf("doctor: 检查过期授权码失败: %w", err)
 	}
 	if count > 0 {
 		appendIssue(
 			issues, CodeCLIAuthorizationCodeExpired, SeverityWarning, "auth",
-			"存在已使用或过期的一次性 CLI 授权码",
-			"table", "cli_authorization_code",
-			"运行 doctor --repair-expired-sessions 显式清理；不会删除 CLI Token 或权威百科数据",
+			"存在已使用或过期的一次性 OAuth 授权码",
+			"table", "oauth_authorization_code",
+			"运行 doctor --repair-expired-sessions 显式清理；不会删除活跃授权或权威百科数据",
 			map[string]string{"count": strconv.FormatInt(count, 10)},
 		)
 	}
@@ -584,20 +587,35 @@ func CleanupExpiredSessions(ctx context.Context, pool *pgxpool.Pool, now time.Ti
 		return RepairSummary{}, err
 	}
 	defer tx.Rollback(ctx)
-	sessionTag, err := tx.Exec(ctx, `DELETE FROM auth_session WHERE expires_at < $1`, now)
-	if err != nil {
-		return RepairSummary{}, fmt.Errorf("doctor: 清理过期会话失败: %w", err)
+	var expiredTotal int64
+	for _, stmt := range []string{
+		`DELETE FROM oauth_ws_ticket WHERE expires_at < $1 OR used_at IS NOT NULL`,
+		`DELETE FROM oauth_access_token WHERE expires_at < $1`,
+		`DELETE FROM oauth_refresh_token WHERE expires_at < $1`,
+		`DELETE FROM auth_session WHERE expires_at < $1`,
+	} {
+		tag, err := tx.Exec(ctx, stmt, now)
+		if err != nil {
+			return RepairSummary{}, fmt.Errorf("doctor: 清理过期令牌失败: %w", err)
+		}
+		expiredTotal += tag.RowsAffected()
 	}
-	codeTag, err := tx.Exec(ctx, `DELETE FROM cli_authorization_code
-		WHERE expires_at < $1 OR used_at IS NOT NULL`, now)
-	if err != nil {
-		return RepairSummary{}, fmt.Errorf("doctor: 清理 CLI 授权码失败: %w", err)
+	var codeTotal int64
+	for _, stmt := range []string{
+		`DELETE FROM oauth_authorization_code WHERE expires_at < $1 OR used_at IS NOT NULL`,
+		`DELETE FROM cli_authorization_code WHERE expires_at < $1 OR used_at IS NOT NULL`,
+	} {
+		tag, err := tx.Exec(ctx, stmt, now)
+		if err != nil {
+			return RepairSummary{}, fmt.Errorf("doctor: 清理过期授权码失败: %w", err)
+		}
+		codeTotal += tag.RowsAffected()
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return RepairSummary{}, err
 	}
 	return RepairSummary{
-		ExpiredSessions:       sessionTag.RowsAffected(),
-		CLIAuthorizationCodes: codeTag.RowsAffected(),
+		ExpiredSessions:       expiredTotal,
+		CLIAuthorizationCodes: codeTotal,
 	}, nil
 }

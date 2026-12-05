@@ -11,8 +11,11 @@ Name | Type
 `actorType` | string
 `displayName` | string
 `id` | string
+`clientId` | string
+`clientName` | string
 `name` | string
 `tokenPrefix` | string
+`scope` | string
 `status` | string
 `expiresAt` | Date
 `lastUsedAt` | Date
@@ -31,8 +34,11 @@ const example = {
   "actorType": null,
   "displayName": null,
   "id": null,
+  "clientId": null,
+  "clientName": null,
   "name": null,
   "tokenPrefix": null,
+  "scope": null,
   "status": null,
   "expiresAt": null,
   "lastUsedAt": null,

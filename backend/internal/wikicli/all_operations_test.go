@@ -116,7 +116,7 @@ func TestAllOperationsAgainstAPI(t *testing.T) {
 
 	operations := app.contract.List()
 	for index, operation := range operations {
-		if operation.ID == "revokeCurrentCLIToken" {
+		if operation.ID == "oauthRevoke" {
 			operations = append(
 				append(operations[:index], operations[index+1:]...),
 				operation,

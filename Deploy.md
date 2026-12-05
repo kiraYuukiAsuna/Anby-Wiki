@@ -48,8 +48,7 @@ S3_ACCESS_KEY=minioadmin
 S3_SECRET_KEY=minioadmin_dev
 ```
 
-本地是明文 HTTP，因此 `.env.example` 中已把 `SESSION_COOKIE_SECURE=false`，
-否则浏览器不会回传会话 cookie。
+全站采用纯前端 OAuth 2.0 Bearer 认证，不依赖认证 Cookie；OAuth Access/Refresh Token 有效期由系统管理员在 `/admin` 在线配置（默认 8 小时 / 7 天），无需配置会话 Cookie 环境变量。
 
 ### 1.3 启动
 
@@ -66,7 +65,8 @@ sh scripts/dev.sh        # 或 make dev
 4. 执行数据库迁移；
 5. 并行启动 `api`、`worker`、`web`；任一进程退出时停止其余进程并返回该退出码。
 
-访问 <http://localhost:3000>。前端把 `/api/*` 反代到 `API_BASE_URL`
+访问 <http://localhost:3000>。前端把 `/api/*`、`/oauth/(token|revoke|introspect)` 与
+`/.well-known/(oauth-authorization-server|jwks.json)` 反代到 `API_BASE_URL`
 （见 `apps/web/next.config.ts`），因此浏览器只需要一个端口。
 
 常用变体：
@@ -97,9 +97,9 @@ make cli-build
 printf '%s\n' '{"action":"operations.list"}' | bin/anby-wiki
 ```
 
-浏览器登录后从 `/settings/cli` 生成一次性授权码，再由 CLI 的 `auth.exchange`
-兑换 Bearer Token。安装、JSON 协议、OpenAPI 校验、文件上传和协作 WebSocket 用法见
-[Agent CLI](Docs/AgentCLI.md)。
+浏览器登录后可运行 `bin/anby-wiki auth login` 经 OAuth 2.0 PKCE 授权，或在 `/settings/cli`
+生成一次性授权码再由 `auth.exchange` 经 `/oauth/token` 兑换 Bearer Token。安装、JSON 协议、
+OpenAPI 校验、文件上传和协作 WebSocket 用法见 [Agent CLI](Docs/AgentCLI.md)。
 
 ### 1.6 质量门禁
 
@@ -116,7 +116,7 @@ make ci                 # 全量测试（Go + AI Kernel + Web）+ check + 客户
 ## 2. 生产部署
 
 数据库结构通过 `backend/migrations/` 下的冻结基线 `000001_initial_schema` 与连续编号增量迁移
-（`000002`..`000008`，当前 `MIGRATION_EXPECTED_VERSION=7`）前向演进。发布流程在滚动更新应用容器前
+（`000002`..`000008`，当前 `MIGRATION_EXPECTED_VERSION=8`）前向演进。发布流程在滚动更新应用容器前
 显式执行 `wiki-migrate up` 并校验迁移版本与目标版本一致，应用进程启动时不会自动修改数据库。
 复杂 PDF 与图片导入由 Worker 内置的 Poppler 工具提取原生文本与页图，并经私网 `ai-kernel`
 调用各账号配置的多模态模型完成布局与区域识别。
@@ -258,10 +258,9 @@ Compose 会把机密注入容器环境，因此具有 Docker 管理权限的人�
 | `MEILI_MASTER_KEY` | 同时作为 Meilisearch Master Key 与应用内部 API Key，必须替换模板占位值 |
 | `SEARCH_BACKEND` | 生产保持 `meilisearch`；PostgreSQL 只作为开发 fallback |
 | `AUTH_REGISTRATION_ENABLED` | `system_runtime_config` 未写入时的初始注册开关默认值；部署后优先在 `/admin` 管理 |
-| `AI_CONFIG_MASTER_KEY` | 32 字节随机密钥的 base64，用于 AES-256-GCM 加密 AI Provider 密钥、TOTP 密钥与系统 SMTP 密码；建议 `openssl rand -base64 32`，须与数据库同步备份 |
+| `AI_CONFIG_MASTER_KEY` | 32 字节随机密钥的 base64，用于 AES-256-GCM 加密 AI Provider 密钥、OAuth ES256 签名私钥、TOTP 密钥与系统 SMTP 密码；建议 `openssl rand -base64 32`，须与数据库同步备份 |
 | `AI_KERNEL_INTERNAL_TOKEN` | API/Worker 与私网 Semantic Kernel Sidecar 的共享随机令牌 |
 | `S3_BUCKET` | 对象存储桶名 |
-| `SESSION_COOKIE_SECURE` | 外层提供 HTTPS 时设 `true`，否则 `false` |
 | `COLLABORATION_ORIGIN_PATTERNS` | Next.js rewrite 或反向代理改写上游 `Host` 时，填写允许建立协作 WebSocket 的公开 Origin；多个值用逗号分隔，生产建议包含 `https://` 以固定协议 |
 | `WEB_BIND` `WEB_PORT` | 宿主机端口；默认 `127.0.0.1:60019` 只绑本机 |
 | `API_HOST_PORT` | API 的宿主机回环端口；默认 `60018`，绑定地址不可配置为公网 |
@@ -321,7 +320,8 @@ sh scripts/deploy.sh deploy     # 本地构建并正式发布
 
 #### 2.4.1 外层 HTTPS 代理
 
-外层代理必须把页面请求指向环境文件中的 `WEB_BIND:WEB_PORT`，并把 `/api/*`、
+外层代理必须把页面请求（含 `/oauth/authorize` 授权确认页）指向环境文件中的 `WEB_BIND:WEB_PORT`，并把 `/api/*`、
+`/oauth/(token|revoke|introspect)`、`/.well-known/(oauth-authorization-server|jwks.json)`、
 `/healthz`、`/readyz` 指向 `127.0.0.1:API_HOST_PORT`，不能假定端口始终为默认值。
 宿主机 Nginx 的最小站点配置示例：
 
@@ -335,7 +335,7 @@ server {
     listen 443 ssl;
     server_name anbywiki.example.com;
 
-    location ~ ^/(?:api(?:/.*)?|healthz|readyz)$ {
+    location ~ ^/(?:api(?:/.*)?|oauth/(?:token|revoke|introspect)|\.well-known/(?:oauth-authorization-server|jwks\.json)|healthz|readyz)$ {
         proxy_pass http://127.0.0.1:4443;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -364,7 +364,6 @@ server {
 WEB_BIND=127.0.0.1
 WEB_PORT=4444
 API_HOST_PORT=4443
-SESSION_COOKIE_SECURE=true
 COLLABORATION_ORIGIN_PATTERNS=https://anbywiki.example.com
 ```
 
@@ -455,8 +454,8 @@ go test ./internal/wikicli \
    必须同步备份 `AI_CONFIG_MASTER_KEY`，丢失该密钥将使已保存的 TOTP、SMTP 与 AI Provider 凭据无法解密。
 
 2. **默认无 TLS。**
-   Compose 不终结 HTTPS。明文暴露时会话 cookie 和登录凭据会在网络上可见，
-   请务必在外层提供 HTTPS，并同步设置 `SESSION_COOKIE_SECURE=true`。
+   Compose 不终结 HTTPS。明文暴露时 OAuth Bearer 令牌和登录凭据会在网络上可见，
+   请务必在外层提供 HTTPS。
 
 3. **搜索容量与语义质量仍需目标环境验收。**
    生产已接入 Meilisearch，PostgreSQL 只保留开发 fallback 与可重建 staging。
@@ -466,7 +465,7 @@ go test ./internal/wikicli \
 4. **限流为应用层 + Redis 固定窗口。**
    Redis 不可达时**放行**并记日志（可用性优先于严格限流），
    因此限流不能作为唯一的滥用防线。每个客户端 IP 的默认额度为：登录、注册及
-   CLI 凭证兑换共 10 次/分钟，普通 API（含会话和 CLI 管理）1200 次/分钟，
+   `/oauth/token` 令牌接口共 10 次/分钟，普通 API（含会话和 CLI 管理）1200 次/分钟，
    上传 3 次/分钟。429 返回向上取整的 `Retry-After`；前端保留已有会话并显示恢复
    时间，Session 自动重试遵循该响应头，只有实际 401 才按未登录处理。
    Nginx 用 `$remote_addr` 覆盖 API 和 Web 的 `X-Forwarded-For`，Web 的服务端

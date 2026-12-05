@@ -63,9 +63,14 @@ func TestAPICrossOriginProtectionE2E(t *testing.T) {
 
 	// A failed browser exchange must leave the one-time code redeemable by CLI.
 	code := requestE2EMapHeaders(t, client, http.MethodPost, baseURL+"/api/v1/auth/cli/codes",
-		map[string]any{"name": "CSRF CLI", "token_ttl_days": 30}, sameOrigin, http.StatusCreated)
-	requestE2EMapHeaders(t, anonymous, http.MethodPost, baseURL+"/api/v1/auth/cli/exchange",
-		map[string]any{"code": code["code"]}, crossSite, http.StatusForbidden)
+		map[string]any{"name": "CSRF CLI"}, sameOrigin, http.StatusCreated)
+	requestE2EMapHeaders(t, anonymous, http.MethodPost, baseURL+"/oauth/token",
+		map[string]any{
+			"grant_type":   "authorization_code",
+			"client_id":    "anby-cli",
+			"code":         code["code"],
+			"redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
+		}, crossSite, http.StatusForbidden)
 	app, err := wikicli.New("csrf-e2e")
 	if err != nil {
 		t.Fatal(err)

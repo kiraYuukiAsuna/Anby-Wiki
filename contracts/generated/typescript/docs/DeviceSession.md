@@ -7,6 +7,10 @@
 Name | Type
 ------------ | -------------
 `id` | string
+`clientId` | string
+`clientName` | string
+`label` | string
+`scope` | string
 `userAgent` | string
 `createdAt` | Date
 `lastSeenAt` | Date
@@ -21,6 +25,10 @@ import type { DeviceSession } from ''
 // TODO: Update the object below with actual values
 const example = {
   "id": null,
+  "clientId": null,
+  "clientName": null,
+  "label": null,
+  "scope": null,
   "userAgent": null,
   "createdAt": null,
   "lastSeenAt": null,

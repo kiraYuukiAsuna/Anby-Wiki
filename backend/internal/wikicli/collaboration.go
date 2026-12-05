@@ -53,10 +53,11 @@ func (a *App) runCollaboration(
 	ctx context.Context,
 	input Input,
 ) (Result, int) {
-	_, config, err := a.runtimeConfig(input)
+	configPath, config, err := a.runtimeConfig(input)
 	if err != nil {
 		return failure(input.Action, "config_invalid", err.Error(), nil), 2
 	}
+	config, _ = a.ensureFreshConfig(ctx, configPath, config, input.TimeoutSeconds)
 	if config.Token == "" {
 		return failure(input.Action, "not_authenticated", "no CLI token is configured", nil), 2
 	}

@@ -18,8 +18,6 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
-
-	authdomain "github.com/anby/wiki/backend/internal/auth"
 )
 
 func TestAPICoreWorkflowsE2E(t *testing.T) {
@@ -60,10 +58,10 @@ func TestAPICLIAuthE2E(t *testing.T) {
 	admin, adminActor := apiE2EAdmin(t, baseURL, password)
 	deletedCodeResponse := requestE2EMap(t, admin, http.MethodPost,
 		baseURL+"/api/v1/auth/cli/codes", map[string]any{
-			"name": "API E2E Deleted Agent", "token_ttl_days": 30,
+			"name": "API E2E Deleted Agent",
 		}, http.StatusCreated)
 	deletedCode, ok := deletedCodeResponse["code"].(string)
-	if !ok || !strings.HasPrefix(deletedCode, "anby_code_") {
+	if !ok || !strings.HasPrefix(deletedCode, "anby_ac_") {
 		t.Fatalf("invalid deleted CLI authorization code response: %#v", deletedCodeResponse)
 	}
 	pendingDeleteList := requestE2EMap(t, admin, http.MethodGet,
@@ -88,15 +86,20 @@ func TestAPICLIAuthE2E(t *testing.T) {
 		http.StatusNoContent)
 	anonymous := &http.Client{Timeout: collaborationE2ETimeout}
 	requestE2EMap(t, anonymous, http.MethodPost,
-		baseURL+"/api/v1/auth/cli/exchange",
-		map[string]any{"code": deletedCode}, http.StatusUnauthorized)
+		baseURL+"/oauth/token",
+		map[string]any{
+			"grant_type":   "authorization_code",
+			"client_id":    "anby-cli",
+			"code":         deletedCode,
+			"redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
+		}, http.StatusBadRequest)
 
 	codeResponse := requestE2EMap(t, admin, http.MethodPost,
 		baseURL+"/api/v1/auth/cli/codes", map[string]any{
-			"name": "API E2E Agent", "token_ttl_days": 30,
+			"name": "API E2E Agent",
 		}, http.StatusCreated)
 	code, ok := codeResponse["code"].(string)
-	if !ok || !strings.HasPrefix(code, "anby_code_") {
+	if !ok || !strings.HasPrefix(code, "anby_ac_") {
 		t.Fatalf("invalid CLI authorization code response: %#v", codeResponse)
 	}
 
@@ -113,20 +116,21 @@ func TestAPICLIAuthE2E(t *testing.T) {
 	}
 
 	exchange := requestE2EMap(t, anonymous, http.MethodPost,
-		baseURL+"/api/v1/auth/cli/exchange",
-		map[string]any{"code": code}, http.StatusOK)
-	token, ok := exchange["token"].(string)
-	if !ok || !strings.HasPrefix(token, "anby_token_") {
-		t.Fatalf("invalid CLI token response: %#v", exchange)
+		baseURL+"/oauth/token",
+		map[string]any{
+			"grant_type":   "authorization_code",
+			"client_id":    "anby-cli",
+			"code":         code,
+			"redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
+		}, http.StatusOK)
+	token, ok := exchange["access_token"].(string)
+	if !ok || strings.Count(token, ".") != 2 {
+		t.Fatalf("invalid OAuth JWT access_token response: %#v", exchange)
 	}
 	if e2eUUID(t, exchange, "actor_id") != adminActor {
 		t.Fatalf("CLI token actor=%v want=%s", exchange["actor_id"], adminActor)
 	}
-	tokenInfo, ok := exchange["token_info"].(map[string]any)
-	if !ok {
-		t.Fatalf("CLI exchange has no token_info: %#v", exchange)
-	}
-	tokenID := e2eUUID(t, tokenInfo, "id")
+	tokenID := e2eUUID(t, exchange, "grant_id")
 
 	bearer := &http.Client{Timeout: collaborationE2ETimeout}
 	sessionRequest, err := http.NewRequest(
@@ -149,13 +153,13 @@ func TestAPICLIAuthE2E(t *testing.T) {
 	if err := json.NewDecoder(sessionResponse.Body).Decode(&session); err != nil {
 		t.Fatal(err)
 	}
-	if session["method"] != "cli_token" {
-		t.Fatalf("CLI auth method=%v want=cli_token", session["method"])
+	if session["method"] != "oauth2" || session["client_id"] != "anby-cli" {
+		t.Fatalf("CLI auth session=%#v want method=oauth2 client_id=anby-cli", session)
 	}
 
 	codeRequest := doE2ERequest(t, bearer, http.MethodPost,
 		baseURL+"/api/v1/auth/cli/codes",
-		map[string]any{"name": "nested", "token_ttl_days": 30},
+		map[string]any{"name": "nested"},
 		http.Header{"Authorization": []string{"Bearer " + token}})
 	assertE2EStatus(t, codeRequest, http.StatusForbidden)
 
@@ -186,8 +190,13 @@ func TestAPICLIAuthE2E(t *testing.T) {
 	}
 	assertE2EStatus(t, revokedResponse, http.StatusUnauthorized)
 	requestE2EMap(t, anonymous, http.MethodPost,
-		baseURL+"/api/v1/auth/cli/exchange",
-		map[string]any{"code": code}, http.StatusUnauthorized)
+		baseURL+"/oauth/token",
+		map[string]any{
+			"grant_type":   "authorization_code",
+			"client_id":    "anby-cli",
+			"code":         code,
+			"redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
+		}, http.StatusBadRequest)
 	requestE2ENoBody(t, admin, http.MethodDelete,
 		fmt.Sprintf("%s/api/v1/auth/cli/token-records/%s", baseURL, tokenID),
 		http.StatusNoContent)
@@ -392,15 +401,10 @@ func TestAPIPageSharingE2E(t *testing.T) {
 		},
 		sharedWikiHeader, http.StatusCreated)
 
-	httpURL, err := url.Parse(baseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	viewer.Jar.SetCookies(httpURL, []*http.Cookie{
-		{Name: authdomain.WikiContextCookie, Value: adminWikiID.String(), Path: "/"},
-	})
+	setE2EWikiID(viewer, adminWikiID.String())
 	editorConn, _ := dialE2ECollaboration(t, viewer, baseURL, sharedPageID, uuid.New(), 0)
 	defer editorConn.CloseNow()
+	setE2EWikiID(viewer, "")
 	requestE2EMap(t, admin, http.MethodPut,
 		fmt.Sprintf("%s/api/v1/pages/%s/shares", baseURL, sharedPageID),
 		map[string]any{"identifier": viewerUsername, "role_key": "viewer"},

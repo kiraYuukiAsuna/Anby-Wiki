@@ -34,8 +34,8 @@ import type { GetAccountAIConfigRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AccountApi(config);
 
@@ -61,7 +61,7 @@ This endpoint does not need any parameter.
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -98,8 +98,8 @@ import type { GetAccountProfileRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AccountApi(config);
 
@@ -125,7 +125,7 @@ This endpoint does not need any parameter.
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -162,8 +162,8 @@ import type { GetAccountSecurityRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AccountApi(config);
 
@@ -189,7 +189,7 @@ This endpoint does not need any parameter.
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -227,8 +227,8 @@ import type { MutateAccountSecurityRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AccountApi(config);
 
@@ -262,7 +262,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -304,8 +304,8 @@ import type { TestAccountAIConfigRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AccountApi(config);
 
@@ -331,7 +331,7 @@ This endpoint does not need any parameter.
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -372,8 +372,8 @@ import type { UpdateAccountAIConfigRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AccountApi(config);
 
@@ -407,7 +407,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -445,8 +445,8 @@ import type { UpdateAccountProfileOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AccountApi(config);
 
@@ -480,7 +480,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 

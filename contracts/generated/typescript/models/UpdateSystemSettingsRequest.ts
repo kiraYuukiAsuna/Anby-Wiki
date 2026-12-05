@@ -27,6 +27,18 @@ export interface UpdateSystemSettingsRequest {
     registrationEnabled: boolean;
     /**
      *
+     * @type {number}
+     * @memberof UpdateSystemSettingsRequest
+     */
+    accessTokenTtlSeconds: number;
+    /**
+     *
+     * @type {number}
+     * @memberof UpdateSystemSettingsRequest
+     */
+    refreshTokenTtlSeconds: number;
+    /**
+     *
      * @type {string}
      * @memberof UpdateSystemSettingsRequest
      */
@@ -44,6 +56,8 @@ export interface UpdateSystemSettingsRequest {
  */
 export function instanceOfUpdateSystemSettingsRequest(value: object): value is UpdateSystemSettingsRequest {
     if ((!('registrationEnabled' in (value as Record<string, any>)) && !('registration_enabled' in (value as Record<string, any>))) || ((value as Record<string, any>)['registrationEnabled'] === undefined && (value as Record<string, any>)['registration_enabled'] === undefined)) return false;
+    if ((!('accessTokenTtlSeconds' in (value as Record<string, any>)) && !('access_token_ttl_seconds' in (value as Record<string, any>))) || ((value as Record<string, any>)['accessTokenTtlSeconds'] === undefined && (value as Record<string, any>)['access_token_ttl_seconds'] === undefined)) return false;
+    if ((!('refreshTokenTtlSeconds' in (value as Record<string, any>)) && !('refresh_token_ttl_seconds' in (value as Record<string, any>))) || ((value as Record<string, any>)['refreshTokenTtlSeconds'] === undefined && (value as Record<string, any>)['refresh_token_ttl_seconds'] === undefined)) return false;
     if (!('password' in value) || value['password'] === undefined) return false;
     return true;
 }
@@ -59,6 +73,8 @@ export function UpdateSystemSettingsRequestFromJSONTyped(json: any, ignoreDiscri
     return {
 
         'registrationEnabled': json['registration_enabled'],
+        'accessTokenTtlSeconds': json['access_token_ttl_seconds'],
+        'refreshTokenTtlSeconds': json['refresh_token_ttl_seconds'],
         'password': json['password'],
         'code': json['code'] == null ? undefined : json['code'],
     };
@@ -76,6 +92,8 @@ export function UpdateSystemSettingsRequestToJSONTyped(value?: UpdateSystemSetti
     return {
 
         'registration_enabled': value['registrationEnabled'],
+        'access_token_ttl_seconds': value['accessTokenTtlSeconds'],
+        'refresh_token_ttl_seconds': value['refreshTokenTtlSeconds'],
         'password': value['password'],
         'code': value['code'],
     };

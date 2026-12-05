@@ -22,6 +22,11 @@ export const SECURITY_ACTION_LABELS: Record<string, string> = {
   system_admin_revoked: "撤销系统管理员",
   registration_enabled: "开启公开注册",
   registration_disabled: "关闭公开注册",
+  oauth_settings_updated: "更新 OAuth 2.0 令牌有效期配置",
+  oauth_client_created: "创建 OAuth 2.0 客户端",
+  oauth_client_updated: "更新 OAuth 2.0 客户端",
+  oauth_client_secret_rotated: "轮换 OAuth 2.0 客户端密钥",
+  oauth_client_deleted: "删除 OAuth 2.0 客户端",
 };
 
 export const newPasswordSchema = z.string().refine(

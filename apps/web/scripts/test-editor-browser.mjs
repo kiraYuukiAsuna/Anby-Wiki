@@ -5,7 +5,7 @@ const baseURL = process.env.EDITOR_TEST_URL || 'http://127.0.0.1:3101';
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-  await context.addCookies([{ name: 'anby_session', value: 'editor-fixture', url: baseURL }]);
+  await context.addInitScript(() => { localStorage.setItem('anby:oauth:tokens', JSON.stringify({ accessToken: 'editor-fixture', accessExpiresAt: Date.now() + 28_800_000, refreshToken: 'anby_rt_fixture', refreshExpiresAt: Date.now() + 604_800_000, scope: 'wiki:read wiki:write account:manage cli:manage admin:manage', clientId: 'anby-web' })); });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -18,7 +18,7 @@ try {
       wiki_id: '0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02',
       home_wiki_id: '0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02',
       main_namespace_id: '0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b03',
-      wiki_name: 'Editor fixture', actor_type: 'human', display_name: 'Editor fixture', method: 'session', wikis: [],
+      wiki_name: 'Editor fixture', actor_type: 'human', display_name: 'Editor fixture', method: 'oauth2', client_id: 'anby-web', scopes: ['wiki:read', 'wiki:write', 'account:manage', 'cli:manage', 'admin:manage'], wikis: [],
     } });
     return route.fulfill({ json: { items: [] } });
   });

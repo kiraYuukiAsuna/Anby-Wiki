@@ -6,21 +6,26 @@ All URIs are relative to *http://localhost:3000*
 |------------- | ------------- | -------------|
 | [**createCLIAuthCode**](AuthApi.md#createcliauthcodeoperation) | **POST** /api/v1/auth/cli/codes | 创建一次性 CLI 授权码 |
 | [**createMachineActor**](AuthApi.md#createmachineactoroperation) | **POST** /api/v1/machine-actors | 真人管理员创建所属账户管理的 AI 或 Import Actor |
+| [**decideOAuthAuthorize**](AuthApi.md#decideoauthauthorize) | **POST** /api/v1/oauth/authorize | 提交 OAuth 2.0 授权同意或拒绝决定 |
 | [**deleteCLIAuthCode**](AuthApi.md#deletecliauthcode) | **DELETE** /api/v1/auth/cli/codes/{id} | 删除当前账号尚未兑换的一次性 CLI 授权码 |
-| [**deleteCLITokenRecord**](AuthApi.md#deleteclitokenrecord) | **DELETE** /api/v1/auth/cli/token-records/{id} | 删除当前账号的单个已失效 CLI Token 记录 |
+| [**deleteCLITokenRecord**](AuthApi.md#deleteclitokenrecord) | **DELETE** /api/v1/auth/cli/token-records/{id} | 删除当前账号的单个已失效 CLI 授权记录 |
 | [**deleteInactiveCLITokenRecords**](AuthApi.md#deleteinactiveclitokenrecords) | **DELETE** /api/v1/auth/cli/token-records | 删除当前账号的已失效 CLI Token 记录 |
-| [**exchangeCLIAuthCode**](AuthApi.md#exchangecliauthcodeoperation) | **POST** /api/v1/auth/cli/exchange | 兑换一次性授权码 |
 | [**forgotPassword**](AuthApi.md#forgotpasswordoperation) | **POST** /api/v1/auth/forgot-password | 向已验证邮箱发送恢复链接，响应不透露账号是否存在 |
-| [**getSession**](AuthApi.md#getsession) | **GET** /api/v1/auth/session | 获取当前登录 Actor |
+| [**getOAuthJWKS**](AuthApi.md#getoauthjwks) | **GET** /.well-known/jwks.json | 获取 JWT Access Token 公钥集（RFC 7517 JWKS） |
+| [**getOAuthServerMetadata**](AuthApi.md#getoauthservermetadata) | **GET** /.well-known/oauth-authorization-server | 获取 OAuth 2.0 授权服务器元数据（RFC 8414） |
+| [**getSession**](AuthApi.md#getsession) | **GET** /api/v1/auth/session | 获取当前 OAuth 2.0 Bearer 令牌对应的 Actor 与授权信息 |
+| [**inspectOAuthAuthorize**](AuthApi.md#inspectoauthauthorize) | **GET** /api/v1/oauth/authorize | 校验 OAuth 2.0 授权请求并返回同意页所需元数据 |
 | [**listCLIMachineActors**](AuthApi.md#listclimachineactors) | **GET** /api/v1/auth/cli/actors | 列出当前账户可绑定的机器 Actor |
 | [**listCLITokens**](AuthApi.md#listclitokens) | **GET** /api/v1/auth/cli/tokens | 列出当前账号及其机器 Actor 的 CLI Token |
 | [**listMachineActors**](AuthApi.md#listmachineactors) | **GET** /api/v1/machine-actors | 管理员查看当前 Wiki 的机器 Actor |
-| [**login**](AuthApi.md#loginoperation) | **POST** /api/v1/auth/login | 使用用户名或邮箱和密码登录 |
-| [**logout**](AuthApi.md#logout) | **POST** /api/v1/auth/logout | 吊销当前服务端 session 并清除 cookie |
-| [**register**](AuthApi.md#registeroperation) | **POST** /api/v1/auth/register | 注册本地账号并建立会话 |
+| [**login**](AuthApi.md#loginoperation) | **POST** /api/v1/auth/login | 使用用户名或邮箱和密码登录并签发 OAuth 2.0 令牌 |
+| [**logout**](AuthApi.md#logoutoperation) | **POST** /api/v1/auth/logout | 吊销当前 OAuth 授权会话及关联 Access/Refresh Token |
+| [**oauthIntrospect**](AuthApi.md#oauthintrospect) | **POST** /oauth/introspect | OAuth 2.0 令牌自省端点（RFC 7662） |
+| [**oauthRevoke**](AuthApi.md#oauthrevoke) | **POST** /oauth/revoke | OAuth 2.0 令牌吊销端点（RFC 7009） |
+| [**oauthToken**](AuthApi.md#oauthtoken) | **POST** /oauth/token | OAuth 2.0 令牌端点（授权码兑换与刷新令牌轮换） |
+| [**register**](AuthApi.md#registeroperation) | **POST** /api/v1/auth/register | 注册本地账号并签发 OAuth 2.0 令牌 |
 | [**resetPassword**](AuthApi.md#resetpassword) | **POST** /api/v1/auth/reset-password | 一次性重置密码并撤销本人及管理的机器账号凭证 |
 | [**revokeCLIToken**](AuthApi.md#revokeclitoken) | **DELETE** /api/v1/auth/cli/tokens/{id} | 撤销当前账号的指定 CLI Token |
-| [**revokeCurrentCLIToken**](AuthApi.md#revokecurrentclitoken) | **DELETE** /api/v1/auth/cli/token | 撤销当前 Bearer Token |
 | [**setMachineActorStatus**](AuthApi.md#setmachineactorstatusoperation) | **PUT** /api/v1/machine-actors/{id}/status | 真人管理员启用或停用当前 Wiki 的机器 Actor |
 | [**verifyEmail**](AuthApi.md#verifyemail) | **POST** /api/v1/auth/verify-email | 一次性确认邮箱或变更邮箱；变更后撤销全部凭证 |
 | [**verifyMFA**](AuthApi.md#verifymfa) | **POST** /api/v1/auth/mfa/verify | 消费密码验证后签发的 MFA challenge 并建立会话 |
@@ -47,8 +52,8 @@ import type { CreateCLIAuthCodeOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AuthApi(config);
 
@@ -82,7 +87,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -122,8 +127,8 @@ import type { CreateMachineActorOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AuthApi(config);
 
@@ -160,7 +165,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -181,13 +186,86 @@ example().catch(console.error);
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
 
+## decideOAuthAuthorize
+
+> OAuthAuthorizeResult decideOAuthAuthorize(oAuthAuthorizeDecisionRequest)
+
+提交 OAuth 2.0 授权同意或拒绝决定
+
+### Example
+
+```ts
+import {
+  Configuration,
+  AuthApi,
+} from '';
+import type { DecideOAuthAuthorizeRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
+  });
+  const api = new AuthApi(config);
+
+  const body = {
+    // OAuthAuthorizeDecisionRequest
+    oAuthAuthorizeDecisionRequest: ...,
+  } satisfies DecideOAuthAuthorizeRequest;
+
+  try {
+    const data = await api.decideOAuthAuthorize(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **oAuthAuthorizeDecisionRequest** | [OAuthAuthorizeDecisionRequest](OAuthAuthorizeDecisionRequest.md) |  | |
+
+### Return type
+
+[**OAuthAuthorizeResult**](OAuthAuthorizeResult.md)
+
+### Authorization
+
+[oauth2Bearer](../README.md#oauth2Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | 返回回调跳转地址或 OOB 一次性授权码 |  -  |
+| **400** | 请求格式错误 |  -  |
+| **401** | 未认证 |  -  |
+| **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
+| **500** | 服务端内部错误 |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
 ## deleteCLIAuthCode
 
 > deleteCLIAuthCode(id)
 
 删除当前账号尚未兑换的一次性 CLI 授权码
 
-仅删除待兑换且未过期的授权码；不会影响已经兑换出的 CLI Token。
+仅删除待兑换且未过期的授权码；不会影响已经兑换出的 OAuth 授权。
 
 ### Example
 
@@ -201,8 +279,8 @@ import type { DeleteCLIAuthCodeRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AuthApi(config);
 
@@ -236,7 +314,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -261,9 +339,9 @@ example().catch(console.error);
 
 > deleteCLITokenRecord(id)
 
-删除当前账号的单个已失效 CLI Token 记录
+删除当前账号的单个已失效 CLI 授权记录
 
-只允许删除已撤销或已过期的记录；active Token 必须先撤销。
+只允许删除已撤销或已过期的记录；active 授权必须先撤销。
 
 ### Example
 
@@ -277,8 +355,8 @@ import type { DeleteCLITokenRecordRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AuthApi(config);
 
@@ -312,7 +390,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -354,8 +432,8 @@ import type { DeleteInactiveCLITokenRecordsRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AuthApi(config);
 
@@ -381,7 +459,7 @@ This endpoint does not need any parameter.
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -395,79 +473,6 @@ This endpoint does not need any parameter.
 | **200** | 已删除记录数 |  -  |
 | **401** | 未认证 |  -  |
 | **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
-| **500** | 服务端内部错误 |  -  |
-
-[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
-
-
-## exchangeCLIAuthCode
-
-> CLIAuthExchangeResult exchangeCLIAuthCode(exchangeCLIAuthCodeRequest)
-
-兑换一次性授权码
-
-CLI 用短时授权码换取只显示一次的 Bearer Token。
-
-### Example
-
-```ts
-import {
-  Configuration,
-  AuthApi,
-} from '';
-import type { ExchangeCLIAuthCodeOperationRequest } from '';
-
-async function example() {
-  console.log("🚀 Testing  SDK...");
-  const api = new AuthApi();
-
-  const body = {
-    // ExchangeCLIAuthCodeRequest
-    exchangeCLIAuthCodeRequest: ...,
-  } satisfies ExchangeCLIAuthCodeOperationRequest;
-
-  try {
-    const data = await api.exchangeCLIAuthCode(body);
-    console.log(data);
-  } catch (error) {
-    console.error(error);
-  }
-}
-
-// Run the test
-example().catch(console.error);
-```
-
-### Parameters
-
-
-| Name | Type | Description  | Notes |
-|------------- | ------------- | ------------- | -------------|
-| **exchangeCLIAuthCodeRequest** | [ExchangeCLIAuthCodeRequest](ExchangeCLIAuthCodeRequest.md) |  | |
-
-### Return type
-
-[**CLIAuthExchangeResult**](CLIAuthExchangeResult.md)
-
-### Authorization
-
-No authorization required
-
-### HTTP request headers
-
-- **Content-Type**: `application/json`
-- **Accept**: `application/json`
-
-
-### HTTP response details
-| Status code | Description | Response headers |
-|-------------|-------------|------------------|
-| **200** | CLI Token；明文 token 只在本响应出现 |  -  |
-| **400** | 请求格式错误 |  -  |
-| **401** | 未认证 |  -  |
-| **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
-| **409** | 并发冲突（含陈旧基线、幂等键冲突） |  -  |
-| **429** | 触发限流，需退避后重试 |  * Retry-After - 建议等待的秒数 <br>  * X-RateLimit-Limit - 当前窗口配额 <br>  * X-RateLimit-Remaining - 当前窗口剩余配额 <br>  |
 | **500** | 服务端内部错误 |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
@@ -542,11 +547,126 @@ No authorization required
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
 
+## getOAuthJWKS
+
+> OAuthJWKS getOAuthJWKS()
+
+获取 JWT Access Token 公钥集（RFC 7517 JWKS）
+
+### Example
+
+```ts
+import {
+  Configuration,
+  AuthApi,
+} from '';
+import type { GetOAuthJWKSRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const api = new AuthApi();
+
+  try {
+    const data = await api.getOAuthJWKS();
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+This endpoint does not need any parameter.
+
+### Return type
+
+[**OAuthJWKS**](OAuthJWKS.md)
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | 公钥集 |  -  |
+| **503** | 服务端内部错误 |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## getOAuthServerMetadata
+
+> OAuthServerMetadata getOAuthServerMetadata()
+
+获取 OAuth 2.0 授权服务器元数据（RFC 8414）
+
+### Example
+
+```ts
+import {
+  Configuration,
+  AuthApi,
+} from '';
+import type { GetOAuthServerMetadataRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const api = new AuthApi();
+
+  try {
+    const data = await api.getOAuthServerMetadata();
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+This endpoint does not need any parameter.
+
+### Return type
+
+[**OAuthServerMetadata**](OAuthServerMetadata.md)
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | 授权服务器元数据 |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
 ## getSession
 
 > AuthSession getSession()
 
-获取当前登录 Actor
+获取当前 OAuth 2.0 Bearer 令牌对应的 Actor 与授权信息
 
 ### Example
 
@@ -559,7 +679,11 @@ import type { GetSessionRequest } from '';
 
 async function example() {
   console.log("🚀 Testing  SDK...");
-  const api = new AuthApi();
+  const config = new Configuration({
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
+  });
+  const api = new AuthApi(config);
 
   try {
     const data = await api.getSession();
@@ -583,7 +707,7 @@ This endpoint does not need any parameter.
 
 ### Authorization
 
-No authorization required
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -597,6 +721,96 @@ No authorization required
 | **200** | 当前登录会话 |  -  |
 | **401** | 未认证 |  -  |
 | **500** | 服务端内部错误 |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## inspectOAuthAuthorize
+
+> OAuthAuthorizePrompt inspectOAuthAuthorize(clientId, redirectUri, responseType, scope, state, codeChallenge, codeChallengeMethod)
+
+校验 OAuth 2.0 授权请求并返回同意页所需元数据
+
+### Example
+
+```ts
+import {
+  Configuration,
+  AuthApi,
+} from '';
+import type { InspectOAuthAuthorizeRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
+  });
+  const api = new AuthApi(config);
+
+  const body = {
+    // string
+    clientId: clientId_example,
+    // string
+    redirectUri: redirectUri_example,
+    // 'code'
+    responseType: responseType_example,
+    // string (optional)
+    scope: scope_example,
+    // string (optional)
+    state: state_example,
+    // string (optional)
+    codeChallenge: codeChallenge_example,
+    // 'S256' (optional)
+    codeChallengeMethod: codeChallengeMethod_example,
+  } satisfies InspectOAuthAuthorizeRequest;
+
+  try {
+    const data = await api.inspectOAuthAuthorize(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **clientId** | `string` |  | [Defaults to `undefined`] |
+| **redirectUri** | `string` |  | [Defaults to `undefined`] |
+| **responseType** | `code` |  | [Defaults to `undefined`] [Enum: code] |
+| **scope** | `string` |  | [Optional] [Defaults to `undefined`] |
+| **state** | `string` |  | [Optional] [Defaults to `undefined`] |
+| **codeChallenge** | `string` |  | [Optional] [Defaults to `undefined`] |
+| **codeChallengeMethod** | `S256` |  | [Optional] [Defaults to `undefined`] [Enum: S256] |
+
+### Return type
+
+[**OAuthAuthorizePrompt**](OAuthAuthorizePrompt.md)
+
+### Authorization
+
+[oauth2Bearer](../README.md#oauth2Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | 授权同意页上下文 |  -  |
+| **400** | 请求格式错误 |  -  |
+| **401** | 未认证 |  -  |
+| **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
@@ -621,8 +835,8 @@ import type { ListCLIMachineActorsRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AuthApi(config);
 
@@ -648,7 +862,7 @@ This endpoint does not need any parameter.
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -685,8 +899,8 @@ import type { ListCLITokensRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AuthApi(config);
 
@@ -712,7 +926,7 @@ This endpoint does not need any parameter.
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -749,8 +963,8 @@ import type { ListMachineActorsRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AuthApi(config);
 
@@ -776,7 +990,7 @@ This endpoint does not need any parameter.
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -799,7 +1013,7 @@ This endpoint does not need any parameter.
 
 > AuthResult login(loginRequest)
 
-使用用户名或邮箱和密码登录
+使用用户名或邮箱和密码登录并签发 OAuth 2.0 令牌
 
 ### Example
 
@@ -855,7 +1069,7 @@ No authorization required
 ### HTTP response details
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
-| **200** | 无 MFA 时设置会话；启用 MFA 时返回短时 challenge_token，不设置会话 |  -  |
+| **200** | 无 MFA 时返回 JWT Access Token 与 Refresh Token；启用 MFA 时返回短时 challenge_token |  -  |
 | **400** | 请求格式错误 |  -  |
 | **401** | 未认证 |  -  |
 | **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
@@ -867,9 +1081,9 @@ No authorization required
 
 ## logout
 
-> logout()
+> logout(logoutRequest)
 
-吊销当前服务端 session 并清除 cookie
+吊销当前 OAuth 授权会话及关联 Access/Refresh Token
 
 ### Example
 
@@ -878,14 +1092,19 @@ import {
   Configuration,
   AuthApi,
 } from '';
-import type { LogoutRequest } from '';
+import type { LogoutOperationRequest } from '';
 
 async function example() {
   console.log("🚀 Testing  SDK...");
   const api = new AuthApi();
 
+  const body = {
+    // LogoutRequest (optional)
+    logoutRequest: ...,
+  } satisfies LogoutOperationRequest;
+
   try {
-    const data = await api.logout();
+    const data = await api.logout(body);
     console.log(data);
   } catch (error) {
     console.error(error);
@@ -898,7 +1117,10 @@ example().catch(console.error);
 
 ### Parameters
 
-This endpoint does not need any parameter.
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **logoutRequest** | [LogoutRequest](LogoutRequest.md) |  | [Optional] |
 
 ### Return type
 
@@ -910,15 +1132,230 @@ No authorization required
 
 ### HTTP request headers
 
-- **Content-Type**: Not defined
+- **Content-Type**: `application/json`
 - **Accept**: `application/json`
 
 
 ### HTTP response details
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
-| **204** | 已退出；无活动 session 时同样成功 |  -  |
+| **204** | 已退出；无有效令牌时同样成功 |  -  |
+| **400** | 请求格式错误 |  -  |
 | **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
+| **500** | 服务端内部错误 |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## oauthIntrospect
+
+> OAuthIntrospectResponse oauthIntrospect(oAuthIntrospectRequest)
+
+OAuth 2.0 令牌自省端点（RFC 7662）
+
+### Example
+
+```ts
+import {
+  Configuration,
+  AuthApi,
+} from '';
+import type { OauthIntrospectRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
+  });
+  const api = new AuthApi(config);
+
+  const body = {
+    // OAuthIntrospectRequest
+    oAuthIntrospectRequest: ...,
+  } satisfies OauthIntrospectRequest;
+
+  try {
+    const data = await api.oauthIntrospect(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **oAuthIntrospectRequest** | [OAuthIntrospectRequest](OAuthIntrospectRequest.md) |  | |
+
+### Return type
+
+[**OAuthIntrospectResponse**](OAuthIntrospectResponse.md)
+
+### Authorization
+
+[oauth2Bearer](../README.md#oauth2Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | 令牌活性与声明信息 |  -  |
+| **400** | 请求格式错误 |  -  |
+| **401** | 未认证 |  -  |
+| **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
+| **500** | 服务端内部错误 |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## oauthRevoke
+
+> OAuthRevokeResponse oauthRevoke(oAuthRevokeRequest)
+
+OAuth 2.0 令牌吊销端点（RFC 7009）
+
+### Example
+
+```ts
+import {
+  Configuration,
+  AuthApi,
+} from '';
+import type { OauthRevokeRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const api = new AuthApi();
+
+  const body = {
+    // OAuthRevokeRequest
+    oAuthRevokeRequest: ...,
+  } satisfies OauthRevokeRequest;
+
+  try {
+    const data = await api.oauthRevoke(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **oAuthRevokeRequest** | [OAuthRevokeRequest](OAuthRevokeRequest.md) |  | |
+
+### Return type
+
+[**OAuthRevokeResponse**](OAuthRevokeResponse.md)
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | 吊销已受理 |  -  |
+| **400** | 请求格式错误 |  -  |
+| **401** | 未认证 |  -  |
+| **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
+| **500** | 服务端内部错误 |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## oauthToken
+
+> OAuthTokenResponse oauthToken(oAuthTokenRequest)
+
+OAuth 2.0 令牌端点（授权码兑换与刷新令牌轮换）
+
+符合 RFC 6749 §5.1/§5.2，同时支持 application/x-www-form-urlencoded 与 application/json， 以及 HTTP Basic 或请求体传递客户端凭证。支持 authorization_code（PKCE S256）与 refresh_token（严格轮换与重放检测）。
+
+### Example
+
+```ts
+import {
+  Configuration,
+  AuthApi,
+} from '';
+import type { OauthTokenRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const api = new AuthApi();
+
+  const body = {
+    // OAuthTokenRequest
+    oAuthTokenRequest: ...,
+  } satisfies OauthTokenRequest;
+
+  try {
+    const data = await api.oauthToken(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **oAuthTokenRequest** | [OAuthTokenRequest](OAuthTokenRequest.md) |  | |
+
+### Return type
+
+[**OAuthTokenResponse**](OAuthTokenResponse.md)
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | 签发标准 JWT Access Token 与不透明 Refresh Token |  -  |
+| **400** | 请求格式错误 |  -  |
+| **401** | 未认证 |  -  |
+| **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
+| **429** | 触发限流，需退避后重试 |  * Retry-After - 建议等待的秒数 <br>  * X-RateLimit-Limit - 当前窗口配额 <br>  * X-RateLimit-Remaining - 当前窗口剩余配额 <br>  |
 | **500** | 服务端内部错误 |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
@@ -928,9 +1365,9 @@ No authorization required
 
 > AuthResult register(registerRequest)
 
-注册本地账号并建立会话
+注册本地账号并签发 OAuth 2.0 令牌
 
-用户名和邮箱均不区分大小写且全局唯一。每个账号会创建独立私有 Wiki， 并成为该 Wiki 的管理员；注册默认关闭，部署方须通过 AUTH_REGISTRATION_ENABLED 显式开启。
+用户名和邮箱均不区分大小写且全局唯一。每个账号会创建独立私有 Wiki， 并成为该 Wiki 的管理员；注册开关由系统管理台（system_runtime_config）在线控制。
 
 ### Example
 
@@ -986,7 +1423,7 @@ No authorization required
 ### HTTP response details
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
-| **201** | 注册成功，设置 HttpOnly session cookie |  -  |
+| **201** | 注册成功，返回 JWT Access Token 与 Refresh Token |  -  |
 | **400** | 请求格式错误 |  -  |
 | **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
 | **409** | 并发冲突（含陈旧基线、幂等键冲突） |  -  |
@@ -1084,8 +1521,8 @@ import type { RevokeCLITokenRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AuthApi(config);
 
@@ -1119,7 +1556,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 
@@ -1135,70 +1572,6 @@ example().catch(console.error);
 | **401** | 未认证 |  -  |
 | **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
 | **404** | 资源不存在 |  -  |
-| **500** | 服务端内部错误 |  -  |
-
-[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
-
-
-## revokeCurrentCLIToken
-
-> revokeCurrentCLIToken()
-
-撤销当前 Bearer Token
-
-### Example
-
-```ts
-import {
-  Configuration,
-  AuthApi,
-} from '';
-import type { RevokeCurrentCLITokenRequest } from '';
-
-async function example() {
-  console.log("🚀 Testing  SDK...");
-  const config = new Configuration({
-    // Configure HTTP bearer authorization: cliBearer
-    accessToken: "YOUR BEARER TOKEN",
-  });
-  const api = new AuthApi(config);
-
-  try {
-    const data = await api.revokeCurrentCLIToken();
-    console.log(data);
-  } catch (error) {
-    console.error(error);
-  }
-}
-
-// Run the test
-example().catch(console.error);
-```
-
-### Parameters
-
-This endpoint does not need any parameter.
-
-### Return type
-
-`void` (Empty response body)
-
-### Authorization
-
-[cliBearer](../README.md#cliBearer)
-
-### HTTP request headers
-
-- **Content-Type**: Not defined
-- **Accept**: `application/json`
-
-
-### HTTP response details
-| Status code | Description | Response headers |
-|-------------|-------------|------------------|
-| **204** | 当前 Token 已撤销 |  -  |
-| **401** | 未认证 |  -  |
-| **403** | 无操作权限或浏览器写请求来源不受信任。 非安全方法统一使用 Go CrossOriginProtection 校验浏览器来源；优先检查 Sec-Fetch-Site，缺失时比较 Origin 与 Host。无来源头的 CLI/服务端调用 继续执行原有认证和授权。  |  -  |
 | **500** | 服务端内部错误 |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
@@ -1224,8 +1597,8 @@ import type { SetMachineActorStatusOperationRequest } from '';
 async function example() {
   console.log("🚀 Testing  SDK...");
   const config = new Configuration({
-    // To configure API key authorization: sessionCookie
-    apiKey: "YOUR API KEY",
+    // Configure HTTP bearer authorization: oauth2Bearer
+    accessToken: "YOUR BEARER TOKEN",
   });
   const api = new AuthApi(config);
 
@@ -1262,7 +1635,7 @@ example().catch(console.error);
 
 ### Authorization
 
-[sessionCookie](../README.md#sessionCookie)
+[oauth2Bearer](../README.md#oauth2Bearer)
 
 ### HTTP request headers
 

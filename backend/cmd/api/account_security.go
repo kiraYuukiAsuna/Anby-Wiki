@@ -58,7 +58,6 @@ func (a *AuthAPI) mutateSecurity(w http.ResponseWriter, r *http.Request) {
 		if !a.recordSessionDevice(w, r, *result.Session) {
 			return
 		}
-		a.setSessionCookie(w, *result.Session)
 	}
 	httpx.WriteJSON(w, http.StatusOK, result)
 }
@@ -118,7 +117,6 @@ func (a *AuthAPI) verifyMFA(w http.ResponseWriter, r *http.Request) {
 	if !a.recordSessionDevice(w, r, session) {
 		return
 	}
-	a.setSessionCookie(w, session)
 	writeAuthResult(w, http.StatusOK, session)
 }
 

@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 
 import { ResponseError } from "../../../../contracts/generated/typescript";
-import { readingApi } from "@/lib/api";
+import { pagesApi, readingApi } from "@/lib/api";
 import type { Document } from "@/lib/ast/schema";
 import { clientUUID } from "@/lib/client-uuid";
 import { OfflineStore, newOfflineRecord, type PendingUpdate } from "@/lib/collaboration/offline-store";
@@ -101,6 +101,7 @@ export class CollaborationClient {
     if (this.closed || this.socket || this.connecting) return;
     this.connecting = true;
     this.options.onStatus?.("connecting");
+    let wsTicket = "";
     try {
       await this.restored;
       if (this.closed) return;
@@ -113,6 +114,11 @@ export class CollaborationClient {
         this.denyAccess();
         return;
       }
+      const issued = await pagesApi().createCollaborationTicket({
+        id: this.options.pageId,
+      });
+      if (this.closed) return;
+      wsTicket = issued.ticket;
     } catch (error) {
       if (this.closed) return;
       if (
@@ -130,7 +136,12 @@ export class CollaborationClient {
     }
     if (this.closed) return;
     const socket = (this.options.socketFactory ?? defaultSocketFactory)(
-      collaborationURL(this.options.pageId, this.clientId, this.latestSequence),
+      collaborationURL(
+        this.options.pageId,
+        this.clientId,
+        this.latestSequence,
+        wsTicket,
+      ),
     );
     socket.binaryType = "arraybuffer";
     socket.onopen = () => {
@@ -578,6 +589,7 @@ function collaborationURL(
   pageId: string,
   clientId: string,
   lastSequence: number,
+  ticket?: string,
 ): string {
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   const url = new URL(
@@ -586,6 +598,9 @@ function collaborationURL(
   );
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("last_sequence", String(lastSequence));
+  if (ticket) {
+    url.searchParams.set("ticket", ticket);
+  }
   return url.toString();
 }
 

@@ -61,7 +61,53 @@ export interface AuthResult {
      * @memberof AuthResult
      */
     displayName: string;
+    /**
+     *
+     * @type {AuthResultTokenTypeEnum}
+     * @memberof AuthResult
+     */
+    tokenType?: AuthResultTokenTypeEnum;
+    /**
+     *
+     * @type {string}
+     * @memberof AuthResult
+     */
+    accessToken?: string;
+    /**
+     *
+     * @type {number}
+     * @memberof AuthResult
+     */
+    expiresIn?: number;
+    /**
+     *
+     * @type {string}
+     * @memberof AuthResult
+     */
+    refreshToken?: string;
+    /**
+     *
+     * @type {number}
+     * @memberof AuthResult
+     */
+    refreshExpiresIn?: number;
+    /**
+     *
+     * @type {string}
+     * @memberof AuthResult
+     */
+    scope?: string;
 }
+
+
+/**
+ * @export
+ */
+export const AuthResultTokenTypeEnum = {
+    Bearer: 'Bearer'
+} as const;
+export type AuthResultTokenTypeEnum = typeof AuthResultTokenTypeEnum[keyof typeof AuthResultTokenTypeEnum];
+
 
 /**
  * Check if a given object implements the AuthResult interface.
@@ -92,6 +138,12 @@ export function AuthResultFromJSONTyped(json: any, ignoreDiscriminator: boolean)
         'wikiName': json['wiki_name'],
         'mainNamespaceId': json['main_namespace_id'],
         'displayName': json['display_name'],
+        'tokenType': json['token_type'] == null ? undefined : json['token_type'],
+        'accessToken': json['access_token'] == null ? undefined : json['access_token'],
+        'expiresIn': json['expires_in'] == null ? undefined : json['expires_in'],
+        'refreshToken': json['refresh_token'] == null ? undefined : json['refresh_token'],
+        'refreshExpiresIn': json['refresh_expires_in'] == null ? undefined : json['refresh_expires_in'],
+        'scope': json['scope'] == null ? undefined : json['scope'],
     };
 }
 
@@ -113,6 +165,12 @@ export function AuthResultToJSONTyped(value?: AuthResult | null, ignoreDiscrimin
         'wiki_name': value['wikiName'],
         'main_namespace_id': value['mainNamespaceId'],
         'display_name': value['displayName'],
+        'token_type': value['tokenType'],
+        'access_token': value['accessToken'],
+        'expires_in': value['expiresIn'],
+        'refresh_token': value['refreshToken'],
+        'refresh_expires_in': value['refreshExpiresIn'],
+        'scope': value['scope'],
     };
 }
 

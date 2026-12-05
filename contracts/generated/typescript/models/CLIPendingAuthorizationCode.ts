@@ -68,7 +68,7 @@ export interface CLIPendingAuthorizationCode {
      */
     expiresAt: Date;
     /**
-     * 兑换后生成的 CLI Token 过期时间。
+     * 兑换后生成的 OAuth 授权会话预计到期时间。
      * @type {Date}
      * @memberof CLIPendingAuthorizationCode
      */

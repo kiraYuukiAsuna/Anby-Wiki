@@ -42,7 +42,6 @@ import { cn } from "@/lib/utils";
 const formSchema = z.object({
   actorId: z.string().uuid().optional(),
   name: z.string().trim().min(1, "请输入 Agent 名称").max(120),
-  tokenTtlDays: z.coerce.number().int().min(1).max(365),
 });
 
 const DATE_FORMATTER = new Intl.DateTimeFormat("zh-CN", {
@@ -164,10 +163,10 @@ function TokenRow({
           </span>
         </div>
         <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-          {token.tokenPrefix}…
+          {token.clientName} ({token.clientId}) · {token.tokenPrefix}…
         </p>
         <p className="mt-1 break-all text-[11px] text-muted-foreground">
-          {token.displayName} · {token.actorType} · {token.actorId}
+          {token.displayName} · {token.actorType} · {token.scope}
         </p>
       </div>
       <div>
@@ -265,7 +264,6 @@ export function CLIAccessWorkspace() {
   const session = useSession();
   const [name, setName] = useState("");
   const [actorID, setActorID] = useState("");
-  const [tokenTtlDays, setTokenTtlDays] = useState("90");
   const [creating, setCreating] = useState(false);
   const [authorizationCode, setAuthorizationCode] = useState<CLIAuthCode>();
   const [revokingID, setRevokingID] = useState("");
@@ -288,7 +286,7 @@ export function CLIAccessWorkspace() {
   );
 
   const create = async () => {
-    const parsed = formSchema.safeParse({ name, tokenTtlDays, actorId: actorID || undefined });
+    const parsed = formSchema.safeParse({ name, actorId: actorID || undefined });
     if (!parsed.success) {
       toast.error(parsed.error.issues[0]?.message ?? "请检查授权设置");
       return;
@@ -409,7 +407,7 @@ export function CLIAccessWorkspace() {
       <section aria-labelledby="cli-download-title">
         <h2 id="cli-download-title" className="text-lg font-semibold">下载 CLI</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          选择对应的系统平台，解压后运行 anby-wiki，再生成授权码。
+          选择对应的系统平台，解压后可直接运行 <code className="rounded bg-muted px-1 py-0.5 text-xs">anby-wiki auth login --base-url ...</code> 通过浏览器 OAuth 2.0 授权，或在下方生成一次性 OAuth 授权码供无头环境使用。
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           {[
@@ -467,7 +465,7 @@ export function CLIAccessWorkspace() {
               <p className="mt-2 text-xs text-destructive">机器人账号暂时无法读取，请刷新重试。</p>
             ) : null}
           </div>
-          <div className="mt-5 grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end">
+          <div className="mt-5 grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
             <div>
               <Label htmlFor="cli-token-name">名称</Label>
               <Input
@@ -479,20 +477,6 @@ export function CLIAccessWorkspace() {
                 onChange={(event) => setName(event.target.value)}
               />
             </div>
-            <div>
-              <Label htmlFor="cli-token-ttl">访问凭证有效期</Label>
-              <select
-                id="cli-token-ttl"
-                className="mt-2 h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                value={tokenTtlDays}
-                onChange={(event) => setTokenTtlDays(event.target.value)}
-              >
-                <option value="30">30 天</option>
-                <option value="90">90 天</option>
-                <option value="180">180 天</option>
-                <option value="365">365 天</option>
-              </select>
-            </div>
             <Button type="button" disabled={creating} onClick={() => void create()}>
               {creating ? (
                 <LoaderCircle className="animate-spin" aria-hidden />
@@ -502,6 +486,9 @@ export function CLIAccessWorkspace() {
               生成授权码
             </Button>
           </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            OAuth 2.0 Access Token 与 Refresh Token 有效期由系统管理台统一配置，CLI 支持自动静默刷新续期。
+          </p>
         </div>
       </section>
 

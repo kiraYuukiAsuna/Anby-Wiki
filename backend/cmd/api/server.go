@@ -99,6 +99,13 @@ func NewRouter(logger *slog.Logger, deps Deps, writeAPI *WriteAPI, readAPI *Read
 	if deps.Metrics != nil {
 		r.Handle("/metrics", deps.Metrics.Handler())
 	}
+	if authAPI != nil {
+		r.Get("/.well-known/oauth-authorization-server", authAPI.oauthServerMetadata)
+		r.Get("/.well-known/jwks.json", authAPI.oauthJWKS)
+		r.Post("/oauth/token", authAPI.oauthToken)
+		r.Post("/oauth/revoke", authAPI.oauthRevoke)
+		r.Post("/oauth/introspect", authAPI.oauthIntrospect)
+	}
 
 	if writeAPI != nil || readAPI != nil || historyAPI != nil || projectionAPI != nil || searchAPI != nil || knowledgeReadAPI != nil || governanceAPI != nil || importAPI != nil || authAPI != nil || collaborationAPI != nil || collectionAPI != nil || assetAPI != nil || datasetAPI != nil || componentAPI != nil || sourceAPI != nil || aiConfigAPI != nil {
 		r.Route("/api/v1", func(r chi.Router) {
@@ -123,9 +130,15 @@ func NewRouter(logger *slog.Logger, deps Deps, writeAPI *WriteAPI, readAPI *Read
 				r.Put("/system/settings", authAPI.updateSystemSettings)
 				r.Get("/system/accounts", authAPI.getSystemState)
 				r.Put("/system/administrators", authAPI.setSystemAdmin)
+				r.Get("/system/oauth-clients", authAPI.listOAuthClients)
+				r.Post("/system/oauth-clients", authAPI.createOAuthClient)
+				r.Put("/system/oauth-clients/{client_id}", authAPI.updateOAuthClient)
+				r.Post("/system/oauth-clients/{client_id}/rotate-secret", authAPI.rotateOAuthClientSecret)
+				r.Post("/system/oauth-clients/{client_id}/delete", authAPI.deleteOAuthClient)
+				r.Get("/oauth/authorize", authAPI.inspectOAuthAuthorize)
+				r.Post("/oauth/authorize", authAPI.decideOAuthAuthorize)
 				r.Post("/auth/cli/codes", authAPI.createCLIAuthCode)
 				r.Delete("/auth/cli/codes/{id}", authAPI.deleteCLIAuthCode)
-				r.Post("/auth/cli/exchange", authAPI.exchangeCLIAuthCode)
 				r.Get("/auth/cli/tokens", authAPI.listCLITokens)
 				r.Get("/auth/cli/actors", authAPI.listCLIMachineActors)
 				r.Get("/machine-actors", authAPI.listMachineActors)
@@ -134,7 +147,6 @@ func NewRouter(logger *slog.Logger, deps Deps, writeAPI *WriteAPI, readAPI *Read
 				r.Delete("/auth/cli/tokens/{id}", authAPI.revokeCLIToken)
 				r.Delete("/auth/cli/token-records", authAPI.deleteInactiveCLITokenRecords)
 				r.Delete("/auth/cli/token-records/{id}", authAPI.deleteCLITokenRecord)
-				r.Delete("/auth/cli/token", authAPI.revokeCurrentCLIToken)
 			}
 			if writeAPI != nil {
 				r.Post("/pages", writeAPI.createPage)
@@ -150,6 +162,7 @@ func NewRouter(logger *slog.Logger, deps Deps, writeAPI *WriteAPI, readAPI *Read
 				r.Post("/pages/{id}/revisions", writeAPI.publishRevision)
 			}
 			if collaborationAPI != nil {
+				r.Post("/pages/{id}/collaboration/tickets", collaborationAPI.createTicket)
 				r.Get("/pages/{id}/collaboration", collaborationAPI.connect)
 			}
 			if readAPI != nil {

@@ -66,7 +66,9 @@ func Authentication(authenticator *authdomain.Authenticator, testHeaderFallback 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasPrefix(r.URL.Path, "/api/v1/auth/") ||
 				strings.HasPrefix(r.URL.Path, "/api/v1/account/") ||
-				strings.HasPrefix(r.URL.Path, "/api/v1/system/") {
+				strings.HasPrefix(r.URL.Path, "/api/v1/system/") ||
+				strings.HasPrefix(r.URL.Path, "/api/v1/oauth/") ||
+				strings.HasPrefix(r.URL.Path, "/oauth/") {
 				w.Header().Set("Cache-Control", "no-store")
 			}
 			if skipsCredentialAuthentication(r) {
@@ -94,7 +96,7 @@ func Authentication(authenticator *authdomain.Authenticator, testHeaderFallback 
 				if actorID, err := uuid.Parse(r.Header.Get(authdomain.DevActorHeader)); err == nil {
 					r = r.WithContext(authdomain.WithPrincipal(r.Context(), authdomain.Principal{
 						ActorID: actorID,
-						Method:  "test_header",
+						Method:  authdomain.MethodTestHeader,
 					}))
 				}
 			}
@@ -107,36 +109,21 @@ func requestWithoutWikiContext(r *http.Request) *http.Request {
 	clone := r.Clone(r.Context())
 	clone.Header = r.Header.Clone()
 	clone.Header.Del(authdomain.WikiContextHeader)
-	cookies := r.Cookies()
-	if len(cookies) == 0 {
-		return clone
-	}
-	kept := []string{}
-	for _, cookie := range cookies {
-		if cookie.Name == authdomain.WikiContextCookie {
-			continue
-		}
-		kept = append(kept, cookie.String())
-	}
-	if len(kept) == 0 {
-		clone.Header.Del("Cookie")
-	} else {
-		clone.Header.Set("Cookie", strings.Join(kept, "; "))
-	}
 	return clone
 }
 
 func skipsCredentialAuthentication(r *http.Request) bool {
-	if !strings.HasPrefix(r.URL.Path, "/api/v1/auth/") {
-		return false
-	}
 	switch {
+	case r.Method == http.MethodGet &&
+		(r.URL.Path == "/.well-known/oauth-authorization-server" ||
+			r.URL.Path == "/.well-known/jwks.json"):
+		return true
 	case r.Method == http.MethodPost &&
-		(r.URL.Path == "/api/v1/auth/register" ||
+		(r.URL.Path == "/oauth/token" ||
+			r.URL.Path == "/oauth/revoke" ||
+			r.URL.Path == "/api/v1/auth/register" ||
 			r.URL.Path == "/api/v1/auth/login" ||
-			isPublicSecurityPath(r.URL.Path) ||
-			r.URL.Path == "/api/v1/auth/cli/exchange" ||
-			r.URL.Path == "/api/v1/auth/logout"):
+			isPublicSecurityPath(r.URL.Path)):
 		return true
 	default:
 		return false
@@ -144,14 +131,12 @@ func skipsCredentialAuthentication(r *http.Request) bool {
 }
 
 func isAccountScopedAPI(r *http.Request) bool {
-	if r.URL.Path == "/api/v1/account/security" || strings.HasPrefix(r.URL.Path, "/api/v1/system/") {
+	if strings.HasPrefix(r.URL.Path, "/api/v1/account/") ||
+		strings.HasPrefix(r.URL.Path, "/api/v1/system/") ||
+		r.URL.Path == "/api/v1/oauth/authorize" {
 		return true
 	}
 	switch {
-	case (r.Method == http.MethodGet || r.Method == http.MethodPut) &&
-		(r.URL.Path == "/api/v1/account/profile" ||
-			r.URL.Path == "/api/v1/account/ai-config"):
-		return true
 	case r.Method == http.MethodPost &&
 		r.URL.Path == "/api/v1/auth/cli/codes":
 		return true
@@ -163,8 +148,7 @@ func isAccountScopedAPI(r *http.Request) bool {
 			r.URL.Path == "/api/v1/auth/cli/actors"):
 		return true
 	case r.Method == http.MethodDelete &&
-		(r.URL.Path == "/api/v1/auth/cli/token" ||
-			r.URL.Path == "/api/v1/auth/cli/token-records" ||
+		(r.URL.Path == "/api/v1/auth/cli/token-records" ||
 			strings.HasPrefix(r.URL.Path, "/api/v1/auth/cli/tokens/") ||
 			strings.HasPrefix(r.URL.Path, "/api/v1/auth/cli/token-records/")):
 		return true
@@ -173,9 +157,16 @@ func isAccountScopedAPI(r *http.Request) bool {
 	}
 }
 
+func isCollaborationTicketUpgrade(r *http.Request) bool {
+	return r.Method == http.MethodGet &&
+		strings.HasPrefix(r.URL.Path, "/api/v1/pages/") &&
+		strings.HasSuffix(r.URL.Path, "/collaboration") &&
+		strings.TrimSpace(r.URL.Query().Get("ticket")) != ""
+}
+
 // RequireAuthenticatedWiki prevents every knowledge route from falling back
-// to a process-wide Wiki. Only account bootstrap and credential exchange stay
-// public; all other API calls require a Principal with an explicit Wiki.
+// to a process-wide Wiki. Only account bootstrap stays public; all other API
+// calls require a valid OAuth 2.0 Bearer principal and matching OAuth scopes.
 func RequireAuthenticatedWiki(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		public := false
@@ -183,12 +174,12 @@ func RequireAuthenticatedWiki(next http.Handler) http.Handler {
 		case r.Method == http.MethodPost &&
 			(r.URL.Path == "/api/v1/auth/register" ||
 				r.URL.Path == "/api/v1/auth/login" ||
-				isPublicSecurityPath(r.URL.Path) ||
-				r.URL.Path == "/api/v1/auth/cli/exchange"):
+				r.URL.Path == "/api/v1/auth/logout" ||
+				isPublicSecurityPath(r.URL.Path)):
 			public = true
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/auth/session":
 			public = true
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/logout":
+		case isCollaborationTicketUpgrade(r):
 			public = true
 		}
 		if public {
@@ -203,6 +194,12 @@ func RequireAuthenticatedWiki(next http.Handler) http.Handler {
 				)
 				return
 			}
+			if !hasRequiredScope(r, principal) {
+				httpx.WriteError(
+					w, r, http.StatusForbidden, httpx.CodeForbidden, "当前 OAuth 令牌缺少所需权限范围",
+				)
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -212,8 +209,35 @@ func RequireAuthenticatedWiki(next http.Handler) http.Handler {
 			)
 			return
 		}
+		if !hasRequiredScope(r, principal) {
+			httpx.WriteError(
+				w, r, http.StatusForbidden, httpx.CodeForbidden, "当前 OAuth 令牌缺少所需权限范围",
+			)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func hasRequiredScope(r *http.Request, principal authdomain.Principal) bool {
+	if principal.Method != authdomain.MethodOAuth2 {
+		return true
+	}
+	switch {
+	case strings.HasPrefix(r.URL.Path, "/api/v1/account/"):
+		return principal.HasScope(authdomain.ScopeAccountManage)
+	case strings.HasPrefix(r.URL.Path, "/api/v1/system/"):
+		return principal.HasScope(authdomain.ScopeAdminManage)
+	case r.URL.Path == "/api/v1/oauth/authorize":
+		return principal.HasScope(authdomain.ScopeAccountManage)
+	case strings.HasPrefix(r.URL.Path, "/api/v1/auth/cli/") ||
+		strings.HasPrefix(r.URL.Path, "/api/v1/machine-actors"):
+		return principal.HasScope(authdomain.ScopeCLIManage)
+	case r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions:
+		return principal.HasScope(authdomain.ScopeWikiRead) || principal.HasScope(authdomain.ScopeWikiWrite)
+	default:
+		return principal.HasScope(authdomain.ScopeWikiWrite)
+	}
 }
 
 // Recoverer 中间件：恢复 panic，返回 500 并记录日志。
@@ -284,12 +308,12 @@ func bucketFor(method, path string) (string, bool) {
 		(path == "/api/v1/auth/login" ||
 			path == "/api/v1/auth/register" ||
 			isPublicSecurityPath(path) ||
-			path == "/api/v1/auth/cli/exchange"):
+			path == "/oauth/token"):
 		return authBucket, true
-	case strings.HasPrefix(path, "/api/"):
+	case strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/oauth/"):
 		return generalBucket, true
 	default:
-		// Probes and /metrics are never limited.
+		// Probes, discovery metadata, and /metrics are never limited.
 		return "", false
 	}
 }

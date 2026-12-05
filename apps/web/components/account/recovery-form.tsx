@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authApi, readApiError } from "@/lib/api";
 import { AUTH_SESSION_KEY } from "@/lib/auth";
+import { clearStoredTokens } from "@/lib/oauth-tokens";
+import { clearSelectedWikiID } from "@/lib/wiki-context";
 import { newPasswordSchema } from "@/lib/account-security";
 
 export function RecoveryForm({ mode }: { mode: "forgot" | "reset" | "verify" }) {
@@ -62,12 +64,21 @@ export function RecoveryForm({ mode }: { mode: "forgot" | "reset" | "verify" }) 
         setMessage(value.message);
       } else if (mode === "verify") {
         await authApi().verifyEmail({ securityTokenRequest: { token, purpose } });
-        setMessage(purpose === SecurityTokenRequestPurposeEnum.ChangeEmail ? "新邮箱已验证，账号邮箱已更新，请重新登录。" : "邮箱已验证，可用于密码恢复。");
-        await mutate(AUTH_SESSION_KEY).catch(() => undefined);
+        if (purpose === SecurityTokenRequestPurposeEnum.ChangeEmail) {
+          clearStoredTokens();
+          clearSelectedWikiID();
+          setMessage("新邮箱已验证，账号邮箱已更新，请重新登录。");
+          await mutate(AUTH_SESSION_KEY, undefined, { revalidate: false });
+        } else {
+          setMessage("邮箱已验证，可用于密码恢复。");
+          await mutate(AUTH_SESSION_KEY).catch(() => undefined);
+        }
       } else {
         await authApi().resetPassword({ securityTokenRequest: { token, password, code: code.trim() } });
         setPassword("");
         setConfirmation("");
+        clearStoredTokens();
+        clearSelectedWikiID();
         setMessage("密码已重置，请重新登录。其他设备已退出，CLI 需要重新授权；二次验证仍然有效。");
         await mutate(AUTH_SESSION_KEY, undefined, { revalidate: false });
       }

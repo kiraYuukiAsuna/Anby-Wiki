@@ -43,21 +43,23 @@ func TestLoadAndValidateOperations(t *testing.T) {
 	}
 }
 
-func TestCLIOnlyOperationsAreDescribed(t *testing.T) {
+func TestOAuthOperationsAreDescribed(t *testing.T) {
 	contract, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{
-		"exchangeCLIAuthCode",
-		"revokeCurrentCLIToken",
+		"getOAuthServerMetadata",
+		"getOAuthJWKS",
+		"oauthToken",
+		"oauthRevoke",
+		"oauthIntrospect",
+		"inspectOAuthAuthorize",
+		"decideOAuthAuthorize",
+		"createCollaborationTicket",
 	} {
-		operation, err := contract.Describe(id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !operation.CLIOnly {
-			t.Fatalf("%s is not marked CLI-only", id)
+		if _, err := contract.Describe(id); err != nil {
+			t.Fatalf("missing operation %s: %v", id, err)
 		}
 	}
 }

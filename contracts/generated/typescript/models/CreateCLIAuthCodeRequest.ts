@@ -31,12 +31,6 @@ export interface CreateCLIAuthCodeRequest {
      * @memberof CreateCLIAuthCodeRequest
      */
     name: string;
-    /**
-     *
-     * @type {number}
-     * @memberof CreateCLIAuthCodeRequest
-     */
-    tokenTtlDays: number;
 }
 
 /**
@@ -44,7 +38,6 @@ export interface CreateCLIAuthCodeRequest {
  */
 export function instanceOfCreateCLIAuthCodeRequest(value: object): value is CreateCLIAuthCodeRequest {
     if (!('name' in value) || value['name'] === undefined) return false;
-    if ((!('tokenTtlDays' in (value as Record<string, any>)) && !('token_ttl_days' in (value as Record<string, any>))) || ((value as Record<string, any>)['tokenTtlDays'] === undefined && (value as Record<string, any>)['token_ttl_days'] === undefined)) return false;
     return true;
 }
 
@@ -60,7 +53,6 @@ export function CreateCLIAuthCodeRequestFromJSONTyped(json: any, ignoreDiscrimin
 
         'actorId': json['actor_id'] == null ? undefined : json['actor_id'],
         'name': json['name'],
-        'tokenTtlDays': json['token_ttl_days'],
     };
 }
 
@@ -77,7 +69,6 @@ export function CreateCLIAuthCodeRequestToJSONTyped(value?: CreateCLIAuthCodeReq
 
         'actor_id': value['actorId'],
         'name': value['name'],
-        'token_ttl_days': value['tokenTtlDays'],
     };
 }
 

@@ -1,31 +1,56 @@
-import Link from "next/link";
-import { notFound } from "next/navigation";
+"use client";
 
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import useSWR from "swr";
+
+import { ClaimVerificationControl } from "@/components/knowledge/claim-verification-control";
 import {
   DetailRows,
   DetailSection,
   DetailShell,
 } from "@/components/knowledge/detail-shell";
-import { ClaimVerificationControl } from "@/components/knowledge/claim-verification-control";
 import { ReferenceUsagePanel } from "@/components/knowledge/reference-usage-panel";
+import {
+  PageErrorState,
+  PageLoadingState,
+  PageNotFoundState,
+} from "@/components/page-state";
+import {
+  CLAIM_ORIGIN_LABELS,
+  CLAIM_RANK_LABELS,
+  CLAIM_STATUS_LABELS,
+  CLAIM_SUPPORT_LABELS,
+  CLAIM_VERIFICATION_LABELS,
+} from "@/lib/display-labels";
 import { fetchClaimDetail } from "@/lib/knowledge";
-import { CLAIM_SUPPORT_LABELS, CLAIM_ORIGIN_LABELS, CLAIM_RANK_LABELS, CLAIM_STATUS_LABELS, CLAIM_VERIFICATION_LABELS } from "@/lib/display-labels";
-
-export const dynamic = "force-dynamic";
 
 function displayValue(value: unknown): string {
   if (typeof value === "string" || typeof value === "number") return String(value);
   return JSON.stringify(value, null, 2);
 }
 
-export default async function ClaimDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  const result = await fetchClaimDetail(id);
-  if (result.kind === "not_found") notFound();
+export default function ClaimDetailPage() {
+  const params = useParams<{ id?: string }>();
+  const id = typeof params.id === "string" ? params.id : "";
+
+  const { data: result, error, isLoading, mutate } = useSWR(
+    id ? ["claim-detail", id] : null,
+    ([, claimId]) => fetchClaimDetail(claimId),
+  );
+
+  if (!id) {
+    return <PageNotFoundState />;
+  }
+  if (isLoading && !result) {
+    return <PageLoadingState />;
+  }
+  if (error) {
+    return <PageErrorState onRetry={() => void mutate()} />;
+  }
+  if (!result || result.kind === "not_found") {
+    return <PageNotFoundState />;
+  }
 
   const { detail, usages } = result;
 
@@ -53,7 +78,14 @@ export default async function ClaimDetailPage({
               label: "属性",
               value: detail.property.name,
             },
-            { label: "值", value: <span className="whitespace-pre-wrap">{displayValue(detail.value)}</span> },
+            {
+              label: "值",
+              value: (
+                <span className="whitespace-pre-wrap">
+                  {displayValue(detail.value)}
+                </span>
+              ),
+            },
             { label: "优先级", value: CLAIM_RANK_LABELS[detail.rank] },
             { label: "来源类型", value: CLAIM_ORIGIN_LABELS[detail.originType] },
             {
@@ -95,7 +127,9 @@ export default async function ClaimDetailPage({
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">这条事实还没有引用证据。</p>
+          <p className="text-sm text-muted-foreground">
+            这条事实还没有引用证据。
+          </p>
         )}
       </DetailSection>
 

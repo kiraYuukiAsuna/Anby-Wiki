@@ -209,11 +209,18 @@ func (s *Service) SetMachineActorStatus(ctx context.Context, in SetMachineActorS
 		}
 		// Re-enabling is a fresh authorization boundary; old credentials never
 		// become valid again. The Actor row lock also serializes code exchange.
-		if _, err := tx.Exec(ctx, `UPDATE cli_access_token SET revoked_at=COALESCE(revoked_at,now()) WHERE actor_id=$1`, in.ActorID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM cli_authorization_code WHERE actor_id=$1`, in.ActorID); err != nil {
-			return err
+		for _, statement := range []string{
+			`UPDATE oauth_grant SET revoked_at=COALESCE(revoked_at,now()) WHERE actor_id=$1`,
+			`UPDATE oauth_access_token SET revoked_at=COALESCE(revoked_at,now()) WHERE actor_id=$1`,
+			`UPDATE oauth_refresh_token SET revoked_at=COALESCE(revoked_at,now()) WHERE actor_id=$1`,
+			`DELETE FROM oauth_authorization_code WHERE actor_id=$1`,
+			`DELETE FROM oauth_ws_ticket WHERE actor_id=$1`,
+			`UPDATE cli_access_token SET revoked_at=COALESCE(revoked_at,now()) WHERE actor_id=$1`,
+			`DELETE FROM cli_authorization_code WHERE actor_id=$1`,
+		} {
+			if _, err := tx.Exec(ctx, statement, in.ActorID); err != nil {
+				return err
+			}
 		}
 		result.Status = in.Status
 		return s.auditMachineActor(ctx, tx, in.UpdatedBy, machineStatusEvent, result, oldStatus)

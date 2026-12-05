@@ -1,23 +1,42 @@
-import { WorkspaceLink } from "@/components/workspace-link";
-import { ShieldCheck } from "lucide-react";
-import { notFound } from "next/navigation";
+"use client";
 
-import { ProposalPreview } from "@/components/governance/proposal-preview";
+import { ShieldCheck } from "lucide-react";
+import { useParams } from "next/navigation";
+import useSWR from "swr";
+
 import { KnowledgeProposalDetail } from "@/components/governance/knowledge-proposal-detail";
 import { ProposalActions } from "@/components/governance/proposal-actions";
+import { ProposalPreview } from "@/components/governance/proposal-preview";
+import {
+  PageErrorState,
+  PageLoadingState,
+  PageNotFoundState,
+} from "@/components/page-state";
 import { Button } from "@/components/ui/button";
+import { WorkspaceLink } from "@/components/workspace-link";
 import { fetchProposalWorkspace } from "@/lib/governance";
 
-export const dynamic = "force-dynamic";
+export default function ProposalPage() {
+  const params = useParams<{ id?: string }>();
+  const id = typeof params.id === "string" ? params.id : "";
 
-export default async function ProposalPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  const result = await fetchProposalWorkspace(id);
-  if (result.kind === "not_found") notFound();
+  const { data: result, error, isLoading, mutate } = useSWR(
+    id ? ["proposal-workspace", id] : null,
+    ([, proposalId]) => fetchProposalWorkspace(proposalId),
+  );
+
+  if (!id) {
+    return <PageNotFoundState />;
+  }
+  if (isLoading && !result) {
+    return <PageLoadingState />;
+  }
+  if (error) {
+    return <PageErrorState onRetry={() => void mutate()} />;
+  }
+  if (!result || result.kind === "not_found") {
+    return <PageNotFoundState />;
+  }
   if (result.kind === "forbidden") {
     return (
       <div className="mx-auto w-full max-w-6xl px-5 py-10 lg:px-8 lg:py-12">
@@ -26,7 +45,9 @@ export default async function ProposalPage({
         </header>
         <div className="rounded-3xl border border-amber-200 bg-amber-50/65 p-8">
           <ShieldCheck className="size-7 text-amber-700" aria-hidden />
-          <h2 className="mt-4 text-lg font-semibold text-amber-950">没有查看此修改建议的权限</h2>
+          <h2 className="mt-4 text-lg font-semibold text-amber-950">
+            没有查看此修改建议的权限
+          </h2>
           <p className="mt-2 text-sm leading-6 text-amber-900/70">
             请切换到有权限的账号，或联系 Wiki 管理员。
           </p>

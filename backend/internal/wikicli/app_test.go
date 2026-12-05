@@ -243,58 +243,49 @@ func TestOperationCallValidatesAndUsesBearerToken(t *testing.T) {
 }
 
 func TestAuthExchangePersistsTokenWithoutReturningSecret(t *testing.T) {
-	expires := time.Now().UTC().Add(30 * 24 * time.Hour).Truncate(time.Second)
 	server := httptest.NewServer(http.HandlerFunc(func(
 		writer http.ResponseWriter,
 		request *http.Request,
 	) {
 		switch request.URL.Path {
-		case "/api/v1/auth/cli/exchange":
+		case "/oauth/token":
 			writer.Header().Set("Content-Type", "application/json")
 			_, _ = writer.Write([]byte(`{
-				"token":"anby_token_secret",
+				"token_type":"Bearer",
+				"access_token":"eyJhbGciOiJFUzI1NiJ9.anby_jwt_secret.sig",
+				"expires_in":28800,
+				"refresh_token":"anby_rt_refresh_secret",
+				"refresh_expires_in":604800,
+				"scope":"wiki:read wiki:write",
+				"client_id":"anby-cli",
 				"actor_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01",
 				"actor_type":"human",
 				"wiki_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a02",
-				"display_name":"CLI Test",
-				"token_info":{
-					"actor_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01",
-					"actor_type":"human",
-					"wiki_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a02",
-					"display_name":"CLI Test",
-					"id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a02",
-					"name":"test-agent",
-					"token_prefix":"anby_token_s",
-					"status":"active",
-					"expires_at":"` + expires.Format(time.RFC3339) + `",
-					"created_at":"2026-08-18T00:00:00Z"
-				}
+				"display_name":"CLI Test"
 			}`))
 		case "/api/v1/auth/session":
 			if request.Header.Get("Authorization") !=
-				"Bearer anby_token_secret" {
+				"Bearer eyJhbGciOiJFUzI1NiJ9.anby_jwt_secret.sig" {
 				t.Errorf("authorization=%q",
 					request.Header.Get("Authorization"))
 			}
 			writer.Header().Set("Content-Type", "application/json")
 			_, _ = writer.Write([]byte(`{
 				"actor_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01",
-					"wiki_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a02",
-					"home_wiki_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a02",
-					"wiki_name":"CLI Test Wiki",
-					"main_namespace_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a03",
+				"wiki_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a02",
+				"home_wiki_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a02",
+				"wiki_name":"CLI Test Wiki",
+				"main_namespace_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a03",
 				"actor_type":"human",
 				"display_name":"CLI Test",
-				"method":"cli_token",
+				"method":"oauth2",
+				"client_id":"anby-cli",
+				"scopes":["wiki:read","wiki:write"],
 				"wikis":[]
 			}`))
-		case "/api/v1/auth/cli/token":
-			if request.Header.Get("Authorization") !=
-				"Bearer anby_token_secret" {
-				t.Errorf("authorization=%q",
-					request.Header.Get("Authorization"))
-			}
-			writer.WriteHeader(http.StatusNoContent)
+		case "/oauth/revoke":
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = writer.Write([]byte(`{"revoked":true}`))
 		default:
 			t.Errorf("path=%s", request.URL.Path)
 			http.NotFound(writer, request)
@@ -306,20 +297,20 @@ func TestAuthExchangePersistsTokenWithoutReturningSecret(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "cli.json")
 	result, exitCode := app.Execute(context.Background(), Input{
 		Action: "auth.exchange", BaseURL: server.URL,
-		ConfigPath: configPath, Code: "anby_code_test",
+		ConfigPath: configPath, Code: "anby_ac_test",
 	})
 	if exitCode != 0 || !result.OK {
 		t.Fatalf("result=%#v exit=%d", result, exitCode)
 	}
 	encoded, _ := json.Marshal(result)
-	if strings.Contains(string(encoded), "anby_token_secret") {
-		t.Fatal("persisted exchange result exposed plaintext token")
+	if strings.Contains(string(encoded), "anby_jwt_secret") || strings.Contains(string(encoded), "anby_rt_refresh_secret") {
+		t.Fatal("persisted exchange result exposed plaintext tokens")
 	}
 	config, err := loadConfig(configPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.Token != "anby_token_secret" || config.BaseURL != server.URL {
+	if config.Token != "eyJhbGciOiJFUzI1NiJ9.anby_jwt_secret.sig" || config.RefreshToken != "anby_rt_refresh_secret" || config.BaseURL != server.URL {
 		t.Fatalf("unexpected config: %#v", config)
 	}
 	if config.ActorType != "human" || config.WikiID != "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a02" {
@@ -347,22 +338,73 @@ func TestAuthExchangePersistsTokenWithoutReturningSecret(t *testing.T) {
 		t.Fatalf("shown=%#v exit=%d", shown, shownExit)
 	}
 	shownJSON, _ := json.Marshal(shown)
-	if strings.Contains(string(shownJSON), "anby_token_secret") {
-		t.Fatal("config.show exposed the plaintext token")
+	if strings.Contains(string(shownJSON), "anby_jwt_secret") || strings.Contains(string(shownJSON), "anby_rt_refresh_secret") {
+		t.Fatal("config.show exposed plaintext tokens")
 	}
 	logout, logoutExit := app.Execute(context.Background(), Input{
 		Action: "auth.logout", ConfigPath: configPath,
 	})
 	if logoutExit != 0 || !logout.OK || logout.Meta == nil ||
-		logout.Meta.HTTPStatus != http.StatusNoContent {
+		logout.Meta.HTTPStatus != http.StatusOK {
 		t.Fatalf("logout=%#v exit=%d", logout, logoutExit)
 	}
 	config, err = loadConfig(configPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.Token != "" || config.TokenPrefix != "" {
+	if config.Token != "" || config.RefreshToken != "" || config.TokenPrefix != "" {
 		t.Fatal("auth.logout did not remove local credentials")
+	}
+}
+
+func TestAuthAutoRefreshesExpiredAccessToken(t *testing.T) {
+	refreshed := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/oauth/token":
+			refreshed = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"token_type":"Bearer",
+				"access_token":"eyJhbGciOiJFUzI1NiJ9.fresh_jwt.sig",
+				"expires_in":28800,
+				"refresh_token":"anby_rt_rotated",
+				"refresh_expires_in":604800,
+				"scope":"wiki:read wiki:write"
+			}`))
+		case "/api/v1/auth/session":
+			if r.Header.Get("Authorization") != "Bearer eyJhbGciOiJFUzI1NiJ9.fresh_jwt.sig" {
+				t.Errorf("authorization=%q", r.Header.Get("Authorization"))
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"actor_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01","wiki_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a02","home_wiki_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a02","wiki_name":"W","main_namespace_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a03","actor_type":"human","display_name":"CLI","method":"oauth2","client_id":"anby-cli","scopes":["wiki:read","wiki:write"],"wikis":[]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	app := testApp(t)
+	configPath := filepath.Join(t.TempDir(), "cli.json")
+	expired := time.Now().UTC().Add(-time.Minute)
+	if err := saveConfig(configPath, Config{
+		BaseURL: server.URL, ClientID: "anby-cli",
+		Token: "expired_jwt", RefreshToken: "anby_rt_old", ExpiresAt: &expired,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	res, code := app.Execute(context.Background(), Input{Action: "auth.status", ConfigPath: configPath})
+	if code != 0 || !res.OK || !refreshed {
+		t.Fatalf("expected auto-refresh success: code=%d refreshed=%v res=%#v", code, refreshed, res)
+	}
+	updated, err := loadConfig(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Token != "eyJhbGciOiJFUzI1NiJ9.fresh_jwt.sig" || updated.RefreshToken != "anby_rt_rotated" {
+		t.Fatalf("config not updated after refresh: %#v", updated)
 	}
 }
 

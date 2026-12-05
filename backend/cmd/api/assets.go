@@ -171,7 +171,7 @@ func (a *AssetAPI) content(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", revision.MimeType)
 	w.Header().Set("Content-Length", strconv.FormatInt(revision.SizeBytes, 10))
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	w.Header().Set("ETag", etag)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if revision.MimeType == "application/pdf" {

@@ -649,6 +649,24 @@ func (s *UserAdminService) DeleteUser(
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `DELETE FROM oauth_authorization_code WHERE actor_id=ANY($1::uuid[])`, retiredMachineIDs); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM oauth_ws_ticket WHERE actor_id=ANY($1::uuid[])`, retiredMachineIDs); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE oauth_grant SET revoked_at=COALESCE(revoked_at,now())
+			WHERE actor_id=ANY($1::uuid[])`, retiredMachineIDs); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE oauth_access_token SET revoked_at=COALESCE(revoked_at,now())
+			WHERE actor_id=ANY($1::uuid[])`, retiredMachineIDs); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE oauth_refresh_token SET revoked_at=COALESCE(revoked_at,now())
+			WHERE actor_id=ANY($1::uuid[])`, retiredMachineIDs); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM cli_authorization_code WHERE actor_id=ANY($1::uuid[])`, retiredMachineIDs); err != nil {
 			return err
 		}
@@ -658,6 +676,11 @@ func (s *UserAdminService) DeleteUser(
 		}
 		deleted := false
 		for _, statement := range []string{
+			`DELETE FROM oauth_ws_ticket WHERE actor_id=$1`,
+			`DELETE FROM oauth_refresh_token WHERE actor_id=$1`,
+			`DELETE FROM oauth_access_token WHERE actor_id=$1`,
+			`DELETE FROM oauth_authorization_code WHERE actor_id=$1`,
+			`DELETE FROM oauth_grant WHERE actor_id=$1`,
 			`DELETE FROM account_security_token WHERE actor_id=$1`,
 			`DELETE FROM account_recovery_code WHERE actor_id=$1`,
 			`DELETE FROM cli_authorization_code WHERE actor_id=$1`,

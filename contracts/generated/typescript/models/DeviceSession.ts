@@ -30,6 +30,30 @@ export interface DeviceSession {
      * @type {string}
      * @memberof DeviceSession
      */
+    clientId: string;
+    /**
+     *
+     * @type {string}
+     * @memberof DeviceSession
+     */
+    clientName: string;
+    /**
+     *
+     * @type {string}
+     * @memberof DeviceSession
+     */
+    label: string;
+    /**
+     *
+     * @type {string}
+     * @memberof DeviceSession
+     */
+    scope: string;
+    /**
+     *
+     * @type {string}
+     * @memberof DeviceSession
+     */
     userAgent: string;
     /**
      *
@@ -62,6 +86,10 @@ export interface DeviceSession {
  */
 export function instanceOfDeviceSession(value: object): value is DeviceSession {
     if (!('id' in value) || value['id'] === undefined) return false;
+    if ((!('clientId' in (value as Record<string, any>)) && !('client_id' in (value as Record<string, any>))) || ((value as Record<string, any>)['clientId'] === undefined && (value as Record<string, any>)['client_id'] === undefined)) return false;
+    if ((!('clientName' in (value as Record<string, any>)) && !('client_name' in (value as Record<string, any>))) || ((value as Record<string, any>)['clientName'] === undefined && (value as Record<string, any>)['client_name'] === undefined)) return false;
+    if (!('label' in value) || value['label'] === undefined) return false;
+    if (!('scope' in value) || value['scope'] === undefined) return false;
     if ((!('userAgent' in (value as Record<string, any>)) && !('user_agent' in (value as Record<string, any>))) || ((value as Record<string, any>)['userAgent'] === undefined && (value as Record<string, any>)['user_agent'] === undefined)) return false;
     if ((!('createdAt' in (value as Record<string, any>)) && !('created_at' in (value as Record<string, any>))) || ((value as Record<string, any>)['createdAt'] === undefined && (value as Record<string, any>)['created_at'] === undefined)) return false;
     if ((!('lastSeenAt' in (value as Record<string, any>)) && !('last_seen_at' in (value as Record<string, any>))) || ((value as Record<string, any>)['lastSeenAt'] === undefined && (value as Record<string, any>)['last_seen_at'] === undefined)) return false;
@@ -81,6 +109,10 @@ export function DeviceSessionFromJSONTyped(json: any, ignoreDiscriminator: boole
     return {
 
         'id': json['id'],
+        'clientId': json['client_id'],
+        'clientName': json['client_name'],
+        'label': json['label'],
+        'scope': json['scope'],
         'userAgent': json['user_agent'],
         'createdAt': (new Date(json['created_at'])),
         'lastSeenAt': (new Date(json['last_seen_at'])),
@@ -101,6 +133,10 @@ export function DeviceSessionToJSONTyped(value?: DeviceSession | null, ignoreDis
     return {
 
         'id': value['id'],
+        'client_id': value['clientId'],
+        'client_name': value['clientName'],
+        'label': value['label'],
+        'scope': value['scope'],
         'user_agent': value['userAgent'],
         'created_at': value['createdAt'].toISOString(),
         'last_seen_at': value['lastSeenAt'].toISOString(),

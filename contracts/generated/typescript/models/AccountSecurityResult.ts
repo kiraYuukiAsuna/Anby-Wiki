@@ -13,6 +13,14 @@
  */
 
 import { mapValues } from '../runtime';
+import type { OAuthTokenResponse } from './OAuthTokenResponse';
+import {
+    OAuthTokenResponseFromJSON,
+    OAuthTokenResponseFromJSONTyped,
+    OAuthTokenResponseToJSON,
+    OAuthTokenResponseToJSONTyped,
+} from './OAuthTokenResponse';
+
 /**
  *
  * @export
@@ -43,6 +51,12 @@ export interface AccountSecurityResult {
      * @memberof AccountSecurityResult
      */
     recoveryCodes?: Array<string>;
+    /**
+     *
+     * @type {OAuthTokenResponse}
+     * @memberof AccountSecurityResult
+     */
+    oauthTokens?: OAuthTokenResponse;
 }
 
 /**
@@ -67,6 +81,7 @@ export function AccountSecurityResultFromJSONTyped(json: any, ignoreDiscriminato
         'setupSecret': json['setup_secret'] == null ? undefined : json['setup_secret'],
         'setupUri': json['setup_uri'] == null ? undefined : json['setup_uri'],
         'recoveryCodes': json['recovery_codes'] == null ? undefined : json['recovery_codes'],
+        'oauthTokens': json['oauth_tokens'] == null ? undefined : OAuthTokenResponseFromJSON(json['oauth_tokens']),
     };
 }
 
@@ -85,6 +100,7 @@ export function AccountSecurityResultToJSONTyped(value?: AccountSecurityResult |
         'setup_secret': value['setupSecret'],
         'setup_uri': value['setupUri'],
         'recovery_codes': value['recoveryCodes'],
+        'oauth_tokens': OAuthTokenResponseToJSON(value['oauthTokens']),
     };
 }
 

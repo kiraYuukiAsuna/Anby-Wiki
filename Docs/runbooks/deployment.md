@@ -65,7 +65,7 @@ python3 scripts/production_environment.py exec "$DEPLOY_ENV_FILE" \
 3. 确认本次变更落在当前迁移兼容窗口（migration compatibility window）内。日常一键部署不创建 PostgreSQL、对象存储、环境文件或 Nginx 备份；如需灾备快照，请在独立维护窗口显式执行 [备份恢复 Runbook](./backup-restore.md)。
 4. `MIGRATION_EXPECTED_VERSION` 与仓库最新迁移版本一致，且位于镜像兼容窗口内。
 5. 部署环境文件中的机密变量均已填写真实值，且文件权限禁止 group/other 读取。
-6. 外层终结 HTTPS 时，确认已设置 `SESSION_COOKIE_SECURE=true`。
+6. 外层代理已启用 HTTPS，并按模板将 `/api/*`、`/oauth/(token|revoke|introspect)` 与 `/.well-known/(oauth-authorization-server|jwks.json)` 转发至 API（`/oauth/authorize` 保留由 Web 提供）。
 
 ## 部署与迁移闸门
 

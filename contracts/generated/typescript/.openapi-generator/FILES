@@ -63,7 +63,6 @@ docs/BulkReviewDecisionRequest.md
 docs/BulkReviewItem.md
 docs/BulkReviewWaveResult.md
 docs/CLIAuthCode.md
-docs/CLIAuthExchangeResult.md
 docs/CLIPendingAuthorizationCode.md
 docs/CLIToken.md
 docs/CLITokenList.md
@@ -74,6 +73,7 @@ docs/CitationDetail.md
 docs/CitationRecord.md
 docs/ClaimDetail.md
 docs/ClaimSource.md
+docs/CollaborationTicket.md
 docs/Collection.md
 docs/CollectionDynamicQuery.md
 docs/CollectionListPage.md
@@ -98,6 +98,7 @@ docs/CreateEvidenceSourceRequest.md
 docs/CreateFederatedWikiRequest.md
 docs/CreateImportJobRequest.md
 docs/CreateMachineActorRequest.md
+docs/CreateOAuthClientRequest.md
 docs/CreatePageProtectionRequest.md
 docs/CreatePageRedirectRequest.md
 docs/CreatePageRequest.md
@@ -149,7 +150,6 @@ docs/EvidenceSourceDetail.md
 docs/EvidenceSourceListPage.md
 docs/EvidenceSourceVersion.md
 docs/EvidenceSourceVersionListPage.md
-docs/ExchangeCLIAuthCodeRequest.md
 docs/ExecutePageButtonWebhookRequest.md
 docs/ExecutePageButtonWebhookResult.md
 docs/ExternalResourceDetail.md
@@ -195,6 +195,7 @@ docs/ImportsApi.md
 docs/KnowledgeApi.md
 docs/LinkPreviewMetadata.md
 docs/LoginRequest.md
+docs/LogoutRequest.md
 docs/MachineActor.md
 docs/MachineActorList.md
 docs/MergeConflict.md
@@ -203,6 +204,23 @@ docs/MergeProposalToWorkingDocumentRequest.md
 docs/MergeProposalToWorkingDocumentResult.md
 docs/MetaApi.md
 docs/ModelError.md
+docs/OAuthAuthorizeActorOption.md
+docs/OAuthAuthorizeDecisionRequest.md
+docs/OAuthAuthorizePrompt.md
+docs/OAuthAuthorizeResult.md
+docs/OAuthClient.md
+docs/OAuthClientList.md
+docs/OAuthClientReauthRequest.md
+docs/OAuthClientWithSecret.md
+docs/OAuthIntrospectRequest.md
+docs/OAuthIntrospectResponse.md
+docs/OAuthJWK.md
+docs/OAuthJWKS.md
+docs/OAuthRevokeRequest.md
+docs/OAuthRevokeResponse.md
+docs/OAuthServerMetadata.md
+docs/OAuthTokenRequest.md
+docs/OAuthTokenResponse.md
 docs/OperationAddClaimSource.md
 docs/OperationAddCollectionMembership.md
 docs/OperationAddCollectionMembershipAllOfPayload.md
@@ -357,6 +375,7 @@ docs/UpdateAccountProfileRequest.md
 docs/UpdateClaimVerificationRequest.md
 docs/UpdateEntityFederationLinkRequest.md
 docs/UpdateFederatedWikiRequest.md
+docs/UpdateOAuthClientRequest.md
 docs/UpdateSystemMailRequest.md
 docs/UpdateSystemSettingsRequest.md
 docs/UpsertBlockRedirectRequest.md
@@ -416,7 +435,6 @@ models/BulkReviewDecisionRequest.ts
 models/BulkReviewItem.ts
 models/BulkReviewWaveResult.ts
 models/CLIAuthCode.ts
-models/CLIAuthExchangeResult.ts
 models/CLIPendingAuthorizationCode.ts
 models/CLIToken.ts
 models/CLITokenList.ts
@@ -427,6 +445,7 @@ models/CitationDetail.ts
 models/CitationRecord.ts
 models/ClaimDetail.ts
 models/ClaimSource.ts
+models/CollaborationTicket.ts
 models/Collection.ts
 models/CollectionDynamicQuery.ts
 models/CollectionListPage.ts
@@ -449,6 +468,7 @@ models/CreateEvidenceSourceRequest.ts
 models/CreateFederatedWikiRequest.ts
 models/CreateImportJobRequest.ts
 models/CreateMachineActorRequest.ts
+models/CreateOAuthClientRequest.ts
 models/CreatePageProtectionRequest.ts
 models/CreatePageRedirectRequest.ts
 models/CreatePageRequest.ts
@@ -499,7 +519,6 @@ models/EvidenceSourceDetail.ts
 models/EvidenceSourceListPage.ts
 models/EvidenceSourceVersion.ts
 models/EvidenceSourceVersionListPage.ts
-models/ExchangeCLIAuthCodeRequest.ts
 models/ExecutePageButtonWebhookRequest.ts
 models/ExecutePageButtonWebhookResult.ts
 models/ExternalResourceDetail.ts
@@ -541,6 +560,7 @@ models/ImportSkippedClaimReview.ts
 models/ImportStageRun.ts
 models/LinkPreviewMetadata.ts
 models/LoginRequest.ts
+models/LogoutRequest.ts
 models/MachineActor.ts
 models/MachineActorList.ts
 models/MergeConflict.ts
@@ -548,6 +568,23 @@ models/MergeEntityRequest.ts
 models/MergeProposalToWorkingDocumentRequest.ts
 models/MergeProposalToWorkingDocumentResult.ts
 models/ModelError.ts
+models/OAuthAuthorizeActorOption.ts
+models/OAuthAuthorizeDecisionRequest.ts
+models/OAuthAuthorizePrompt.ts
+models/OAuthAuthorizeResult.ts
+models/OAuthClient.ts
+models/OAuthClientList.ts
+models/OAuthClientReauthRequest.ts
+models/OAuthClientWithSecret.ts
+models/OAuthIntrospectRequest.ts
+models/OAuthIntrospectResponse.ts
+models/OAuthJWK.ts
+models/OAuthJWKS.ts
+models/OAuthRevokeRequest.ts
+models/OAuthRevokeResponse.ts
+models/OAuthServerMetadata.ts
+models/OAuthTokenRequest.ts
+models/OAuthTokenResponse.ts
 models/OperationAddClaimSource.ts
 models/OperationAddCollectionMembership.ts
 models/OperationAddCollectionMembershipAllOfPayload.ts
@@ -697,6 +734,7 @@ models/UpdateAccountProfileRequest.ts
 models/UpdateClaimVerificationRequest.ts
 models/UpdateEntityFederationLinkRequest.ts
 models/UpdateFederatedWikiRequest.ts
+models/UpdateOAuthClientRequest.ts
 models/UpdateSystemMailRequest.ts
 models/UpdateSystemSettingsRequest.ts
 models/UpsertBlockRedirectRequest.ts

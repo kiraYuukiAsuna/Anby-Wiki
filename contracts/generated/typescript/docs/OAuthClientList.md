@@ -1,22 +1,22 @@
 
-# ExchangeCLIAuthCodeRequest
+# OAuthClientList
 
 
 ## Properties
 
 Name | Type
 ------------ | -------------
-`code` | string
+`items` | [Array&lt;OAuthClient&gt;](OAuthClient.md)
 
 ## Example
 
 ```typescript
-import type { ExchangeCLIAuthCodeRequest } from ''
+import type { OAuthClientList } from ''
 
 // TODO: Update the object below with actual values
 const example = {
-  "code": null,
-} satisfies ExchangeCLIAuthCodeRequest
+  "items": null,
+} satisfies OAuthClientList
 
 console.log(example)
 
@@ -25,7 +25,7 @@ const exampleJSON: string = JSON.stringify(example)
 console.log(exampleJSON)
 
 // Parse the JSON string back to an object
-const exampleParsed = JSON.parse(exampleJSON) as ExchangeCLIAuthCodeRequest
+const exampleParsed = JSON.parse(exampleJSON) as OAuthClientList
 console.log(exampleParsed)
 ```
 

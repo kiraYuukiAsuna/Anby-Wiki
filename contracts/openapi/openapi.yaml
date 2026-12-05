@@ -16,13 +16,12 @@ servers:
   - url: http://localhost:8080
     description: 本地直连 Go API
 security:
-  - sessionCookie: []
-  - cliBearer: []
+  - oauth2Bearer: []
 tags:
   - name: meta
     description: 服务元信息与健康检查
   - name: auth
-    description: 本地账号注册、密码登录与服务端会话
+    description: 本地账号注册、密码/MFA 登录与 OAuth 2.0 授权服务器
   - name: account
     description: 当前登录账号的个人资料与模型配置
   - name: pages
@@ -54,15 +53,174 @@ tags:
   - name: admin
     description: 仅管理员可用的站点运行时配置
 paths:
+  /.well-known/oauth-authorization-server:
+    get:
+      operationId: getOAuthServerMetadata
+      tags: [auth]
+      summary: 获取 OAuth 2.0 授权服务器元数据（RFC 8414）
+      security: []
+      responses:
+        "200":
+          description: 授权服务器元数据
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthServerMetadata" }
+  /.well-known/jwks.json:
+    get:
+      operationId: getOAuthJWKS
+      tags: [auth]
+      summary: 获取 JWT Access Token 公钥集（RFC 7517 JWKS）
+      security: []
+      responses:
+        "200":
+          description: 公钥集
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthJWKS" }
+        "503": { $ref: "#/components/responses/Internal" }
+  /oauth/token:
+    post:
+      operationId: oauthToken
+      tags: [auth]
+      summary: OAuth 2.0 令牌端点（授权码兑换与刷新令牌轮换）
+      description: >-
+        符合 RFC 6749 §5.1/§5.2，同时支持 application/x-www-form-urlencoded 与 application/json，
+        以及 HTTP Basic 或请求体传递客户端凭证。支持 authorization_code（PKCE S256）与
+        refresh_token（严格轮换与重放检测）。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OAuthTokenRequest" }
+      responses:
+        "200":
+          description: 签发标准 JWT Access Token 与不透明 Refresh Token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthTokenResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /oauth/revoke:
+    post:
+      operationId: oauthRevoke
+      tags: [auth]
+      summary: OAuth 2.0 令牌吊销端点（RFC 7009）
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OAuthRevokeRequest" }
+      responses:
+        "200":
+          description: 吊销已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthRevokeResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /oauth/introspect:
+    post:
+      operationId: oauthIntrospect
+      tags: [auth]
+      summary: OAuth 2.0 令牌自省端点（RFC 7662）
+      security:
+        - oauth2Bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OAuthIntrospectRequest" }
+      responses:
+        "200":
+          description: 令牌活性与声明信息
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthIntrospectResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/v1/oauth/authorize:
+    get:
+      operationId: inspectOAuthAuthorize
+      tags: [auth]
+      summary: 校验 OAuth 2.0 授权请求并返回同意页所需元数据
+      security:
+        - oauth2Bearer: []
+      parameters:
+        - name: client_id
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 64 }
+        - name: redirect_uri
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 2048 }
+        - name: response_type
+          in: query
+          required: true
+          schema: { type: string, enum: [code] }
+        - name: scope
+          in: query
+          required: false
+          schema: { type: string, maxLength: 512 }
+        - name: state
+          in: query
+          required: false
+          schema: { type: string, maxLength: 512 }
+        - name: code_challenge
+          in: query
+          required: false
+          schema: { type: string, maxLength: 128 }
+        - name: code_challenge_method
+          in: query
+          required: false
+          schema: { type: string, enum: [S256] }
+      responses:
+        "200":
+          description: 授权同意页上下文
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthAuthorizePrompt" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: decideOAuthAuthorize
+      tags: [auth]
+      summary: 提交 OAuth 2.0 授权同意或拒绝决定
+      security:
+        - oauth2Bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OAuthAuthorizeDecisionRequest" }
+      responses:
+        "200":
+          description: 返回回调跳转地址或 OOB 一次性授权码
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthAuthorizeResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
   /api/v1/auth/register:
     post:
       operationId: register
       tags: [auth]
-      summary: 注册本地账号并建立会话
+      summary: 注册本地账号并签发 OAuth 2.0 令牌
       description: >-
         用户名和邮箱均不区分大小写且全局唯一。每个账号会创建独立私有 Wiki，
-        并成为该 Wiki 的管理员；注册默认关闭，部署方须通过
-        AUTH_REGISTRATION_ENABLED 显式开启。
+        并成为该 Wiki 的管理员；注册开关由系统管理台（system_runtime_config）在线控制。
       security: []
       requestBody:
         required: true
@@ -71,7 +229,7 @@ paths:
             schema: { $ref: "#/components/schemas/RegisterRequest" }
       responses:
         "201":
-          description: 注册成功，设置 HttpOnly session cookie
+          description: 注册成功，返回 JWT Access Token 与 Refresh Token
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuthResult" }
@@ -84,7 +242,7 @@ paths:
     post:
       operationId: login
       tags: [auth]
-      summary: 使用用户名或邮箱和密码登录
+      summary: 使用用户名或邮箱和密码登录并签发 OAuth 2.0 令牌
       security: []
       requestBody:
         required: true
@@ -93,7 +251,7 @@ paths:
             schema: { $ref: "#/components/schemas/LoginRequest" }
       responses:
         "200":
-          description: 无 MFA 时设置会话；启用 MFA 时返回短时 challenge_token，不设置会话
+          description: 无 MFA 时返回 JWT Access Token 与 Refresh Token；启用 MFA 时返回短时 challenge_token
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuthResult" }
@@ -106,8 +264,9 @@ paths:
     get:
       operationId: getSession
       tags: [auth]
-      summary: 获取当前登录 Actor
-      security: []
+      summary: 获取当前 OAuth 2.0 Bearer 令牌对应的 Actor 与授权信息
+      security:
+        - oauth2Bearer: []
       responses:
         "200":
           description: 当前登录会话
@@ -120,11 +279,17 @@ paths:
     post:
       operationId: logout
       tags: [auth]
-      summary: 吊销当前服务端 session 并清除 cookie
+      summary: 吊销当前 OAuth 授权会话及关联 Access/Refresh Token
       security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LogoutRequest" }
       responses:
         "204":
-          description: 已退出；无活动 session 时同样成功
+          description: 已退出；无有效令牌时同样成功
+        "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Internal" }
   /api/v1/auth/forgot-password:
@@ -216,7 +381,7 @@ paths:
       operationId: getAccountSecurity
       tags: [account]
       summary: 本人浏览器会话读取邮箱、MFA、设备会话和安全审计
-      security: [{ sessionCookie: [] }]
+      security: [{ oauth2Bearer: [] }]
       responses:
         "200":
           description: 账号安全状态
@@ -235,7 +400,7 @@ paths:
         启用/停用 MFA、修改密码和 revoke_sessions 都会撤销全部浏览器及 CLI 凭证；
         启用 MFA 后为已完成密码和 TOTP 验证的当前浏览器重新签发会话。
         setup_mfa 的密钥和 regenerate_codes/enable_mfa 的恢复码只返回一次。
-      security: [{ sessionCookie: [] }]
+      security: [{ oauth2Bearer: [] }]
       requestBody:
         required: true
         content:
@@ -258,7 +423,7 @@ paths:
       operationId: getSystemMail
       tags: [admin]
       summary: 系统管理员读取全站 SMTP 配置，密码永不返回
-      security: [{ sessionCookie: [] }]
+      security: [{ oauth2Bearer: [] }]
       responses:
         "200":
           description: 邮件配置
@@ -271,7 +436,7 @@ paths:
       operationId: updateSystemMail
       tags: [admin]
       summary: 系统管理员重新认证后保存 SMTP 配置
-      security: [{ sessionCookie: [] }]
+      security: [{ oauth2Bearer: [] }]
       requestBody:
         required: true
         content:
@@ -292,7 +457,7 @@ paths:
       tags: [admin]
       summary: 系统管理员向指定收件邮箱发送测试邮件
       description: 使用已保存的 SMTP 配置；需要有效的系统管理员浏览器会话，无需再次输入密码或二次验证码。
-      security: [{ sessionCookie: [] }]
+      security: [{ oauth2Bearer: [] }]
       requestBody:
         required: true
         content:
@@ -310,7 +475,7 @@ paths:
       operationId: getSystemSettings
       tags: [admin]
       summary: 系统管理员读取全站运行设置
-      security: [{ sessionCookie: [] }]
+      security: [{ oauth2Bearer: [] }]
       responses:
         "200":
           description: 运行设置
@@ -324,7 +489,7 @@ paths:
       tags: [admin]
       summary: 系统管理员重新认证后保存全站运行设置
       description: 控制服务端账号注册开关；已存在账号、会话和邀请不受影响。
-      security: [{ sessionCookie: [] }]
+      security: [{ oauth2Bearer: [] }]
       requestBody:
         required: true
         content:
@@ -351,7 +516,7 @@ paths:
         账号按系统管理员优先、创建时间及 Actor ID 排序；审计按时间及 ID 倒序。
         mfa_enabled 表示当前操作账号的 MFA 状态，不受账号搜索或分页影响。
         不返回密码、密钥、令牌或私人 Wiki 内容。
-      security: [{ sessionCookie: [] }]
+      security: [{ oauth2Bearer: [] }]
       parameters:
         - name: search
           in: query
@@ -382,7 +547,7 @@ paths:
       tags: [admin]
       summary: 重新认证后授予或撤销独立的系统管理员权限
       description: 初始 admin 账号的系统管理员权限不可撤销；最后一个有效系统管理员不能被撤销；Wiki 管理员不自动获得系统权限。
-      security: [{ sessionCookie: [] }]
+      security: [{ oauth2Bearer: [] }]
       requestBody:
         required: true
         content:
@@ -402,6 +567,121 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /api/v1/system/oauth-clients:
+    get:
+      operationId: listOAuthClients
+      tags: [admin]
+      summary: 系统管理员列出全部已注册 OAuth 2.0 客户端
+      security: [{ oauth2Bearer: [] }]
+      responses:
+        "200":
+          description: OAuth 客户端列表
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthClientList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: createOAuthClient
+      tags: [admin]
+      summary: 系统管理员重新认证后注册新的第三方 OAuth 2.0 客户端
+      security: [{ oauth2Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateOAuthClientRequest" }
+      responses:
+        "201":
+          description: 已创建的客户端；机密客户端密钥仅在此响应返回一次
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthClientWithSecret" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/v1/system/oauth-clients/{client_id}:
+    put:
+      operationId: updateOAuthClient
+      tags: [admin]
+      summary: 系统管理员重新认证后更新第三方 OAuth 2.0 客户端配置或启停状态
+      security: [{ oauth2Bearer: [] }]
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateOAuthClientRequest" }
+      responses:
+        "200":
+          description: 已更新的客户端
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthClient" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/v1/system/oauth-clients/{client_id}/rotate-secret:
+    post:
+      operationId: rotateOAuthClientSecret
+      tags: [admin]
+      summary: 系统管理员重新认证后轮换机密 OAuth 客户端密钥
+      security: [{ oauth2Bearer: [] }]
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OAuthClientReauthRequest" }
+      responses:
+        "200":
+          description: 轮换后的客户端与一次性新密钥
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthClientWithSecret" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/v1/system/oauth-clients/{client_id}/delete:
+    post:
+      operationId: deleteOAuthClient
+      tags: [admin]
+      summary: 系统管理员重新认证后删除第三方 OAuth 客户端并吊销其全部令牌
+      security: [{ oauth2Bearer: [] }]
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OAuthClientReauthRequest" }
+      responses:
+        "204": { description: 客户端已删除 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
   /api/v1/wiki/members:
     get:
       operationId: listWikiMembers
@@ -409,8 +689,7 @@ paths:
       summary: 列出当前 Wiki 成员与角色
       description: 仅 admin 可用；成员关系以 actor_role(actor_id,wiki_id,role_id) 为准。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: search
           in: query
@@ -434,8 +713,7 @@ paths:
       summary: 添加协作者并授予角色
       description: 按用户名、邮箱或 Actor ID 查找 active 本地账号；幂等添加角色。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -458,8 +736,7 @@ paths:
       summary: 移除当前 Wiki 协作者
       description: 仅撤销该 Actor 在当前 Wiki 的角色，不删除本地账号或其个人 Wiki。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: actor_id
           in: path
@@ -483,8 +760,7 @@ paths:
       summary: 授予当前 Wiki 成员角色
       description: 幂等操作；成员必须已在当前 Wiki 中。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: actor_id
           in: path
@@ -512,8 +788,7 @@ paths:
       summary: 撤销当前 Wiki 成员角色
       description: 成员至少保留一个角色；如需完全移出成员列表，请调用移除协作者接口。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: actor_id
           in: path
@@ -542,8 +817,7 @@ paths:
       summary: 列出当前页面的单文档分享对象
       description: 仅当前 Wiki admin 可用；页面分享不写入 actor_role，不授予 Wiki 级可见性。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: id
           in: path
@@ -564,8 +838,7 @@ paths:
       summary: 分享当前页面给本地账号
       description: 按用户名、邮箱或 Actor ID 查找 active 本地账号；幂等写入页面级 viewer/editor。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: id
           in: path
@@ -593,8 +866,7 @@ paths:
       summary: 为当前页面创建分享链接
       description: 仅当前 Wiki admin 可用；返回的 token 只在本次响应出现，服务端仅保存 hash。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: id
           in: path
@@ -622,8 +894,7 @@ paths:
       summary: 领取页面分享链接
       description: 登录用户访问分享链接后领取页面级 viewer/editor 权限；一次性链接只允许首个登录用户领取。token 放在请求体，避免进入 API access log path。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -646,8 +917,7 @@ paths:
       summary: 取消当前页面对指定账号的分享
       description: 删除 page_share 记录；不会删除账号，也不会影响其个人 Wiki 或 Wiki 成员角色。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: id
           in: path
@@ -673,7 +943,7 @@ paths:
       tags: [account]
       summary: 读取当前账号资料
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       responses:
         "200":
           description: 当前账号资料
@@ -688,7 +958,7 @@ paths:
       tags: [account]
       summary: 更新当前账号资料
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -713,7 +983,7 @@ paths:
       summary: 读取当前账号的模型配置
       description: 仅读取当前账号拥有的私人 Wiki 配置，选择协作 Wiki 不改变范围。API Key 永不返回，只暴露是否已配置。
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       responses:
         "200":
           description: 脱敏后的当前配置；未保存时返回安全默认值
@@ -731,7 +1001,7 @@ paths:
         模型配置写入当前账号拥有的私人 Wiki，选择协作 Wiki 不改变范围。首次保存必须提供 api_key；
         后续省略或传空字符串表示保留现有密钥。密钥使用部署主密钥加密后持久化。
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -754,7 +1024,7 @@ paths:
       summary: 测试当前账号已保存的模型配置
       description: 使用当前账号拥有的私人 Wiki 配置，选择协作 Wiki 不改变范围。不接受临时密钥或 Prompt；仅返回供应商、模型与端到端耗时。
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       responses:
         "200":
           description: Semantic Kernel 与模型供应商连通且结构化输出有效
@@ -777,7 +1047,7 @@ paths:
         权限的机器 Actor；省略 actor_id 时使用当前真人身份。机器身份只读所属 Wiki、
         创建与提交提案，最终必须人工审核。
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -798,9 +1068,9 @@ paths:
       operationId: deleteCLIAuthCode
       tags: [auth]
       summary: 删除当前账号尚未兑换的一次性 CLI 授权码
-      description: 仅删除待兑换且未过期的授权码；不会影响已经兑换出的 CLI Token。
+      description: 仅删除待兑换且未过期的授权码；不会影响已经兑换出的 OAuth 授权。
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       parameters:
         - name: id
           in: path
@@ -814,38 +1084,13 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Internal" }
-  /api/v1/auth/cli/exchange:
-    post:
-      operationId: exchangeCLIAuthCode
-      tags: [auth]
-      summary: 兑换一次性授权码
-      description: CLI 用短时授权码换取只显示一次的 Bearer Token。
-      x-anby-cli-only: true
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ExchangeCLIAuthCodeRequest" }
-      responses:
-        "200":
-          description: CLI Token；明文 token 只在本响应出现
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/CLIAuthExchangeResult" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "409": { $ref: "#/components/responses/Conflict" }
-        "429": { $ref: "#/components/responses/RateLimited" }
-        "500": { $ref: "#/components/responses/Internal" }
   /api/v1/auth/cli/tokens:
     get:
       operationId: listCLITokens
       tags: [auth]
       summary: 列出当前账号及其机器 Actor 的 CLI Token
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       responses:
         "200":
           description: 包含待兑换授权码、有效、过期和已撤销 Token 的审计目录
@@ -862,7 +1107,7 @@ paths:
       summary: 列出当前账户可绑定的机器 Actor
       description: 只返回本人创建且本人仍为所属 Wiki 管理员的 Actor；停用的 Actor 不可授权。
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       responses:
         "200":
           description: 本人机器 Actor
@@ -878,7 +1123,7 @@ paths:
       tags: [auth]
       summary: 管理员查看当前 Wiki 的机器 Actor
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       responses:
         "200":
           description: 当前 Wiki 的受管机器 Actor
@@ -894,7 +1139,7 @@ paths:
       summary: 真人管理员创建所属账户管理的 AI 或 Import Actor
       description: 同一 Wiki 的 Idempotency-Key 重试返回原 Actor；创建配置不一致返回 409。
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       parameters:
         - name: Idempotency-Key
           in: header
@@ -923,7 +1168,7 @@ paths:
       summary: 真人管理员启用或停用当前 Wiki 的机器 Actor
       description: 状态变化撤销全部 CLI Token 并清除授权码；重新启用须重新授权，旧凭证不会复活。
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       parameters:
         - name: id
           in: path
@@ -951,7 +1196,7 @@ paths:
       tags: [auth]
       summary: 撤销当前账号的指定 CLI Token
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       parameters:
         - name: id
           in: path
@@ -972,7 +1217,7 @@ paths:
       summary: 删除当前账号的已失效 CLI Token 记录
       description: 只删除已撤销或已过期的记录；不会影响仍有效的 Token。
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       responses:
         "200":
           description: 已删除记录数
@@ -986,10 +1231,10 @@ paths:
     delete:
       operationId: deleteCLITokenRecord
       tags: [auth]
-      summary: 删除当前账号的单个已失效 CLI Token 记录
-      description: 只允许删除已撤销或已过期的记录；active Token 必须先撤销。
+      summary: 删除当前账号的单个已失效 CLI 授权记录
+      description: 只允许删除已撤销或已过期的记录；active 授权必须先撤销。
       security:
-        - sessionCookie: []
+        - oauth2Bearer: []
       parameters:
         - name: id
           in: path
@@ -1004,20 +1249,6 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "500": { $ref: "#/components/responses/Internal" }
-  /api/v1/auth/cli/token:
-    delete:
-      operationId: revokeCurrentCLIToken
-      tags: [auth]
-      summary: 撤销当前 Bearer Token
-      x-anby-cli-only: true
-      security:
-        - cliBearer: []
-      responses:
-        "204":
-          description: 当前 Token 已撤销
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "500": { $ref: "#/components/responses/Internal" }
   /api/v1/import-jobs:
     get:
       operationId: listImportJobs
@@ -1025,8 +1256,7 @@ paths:
       summary: 分页列出当前账号的导入任务
       description: 按创建时间倒序返回，刷新或重新登录后仍可恢复完整导入队列。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
@@ -1050,8 +1280,7 @@ paths:
       tags: [imports]
       summary: 幂等创建来源导入任务
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/Idempotency-Key"
       requestBody:
@@ -1096,8 +1325,7 @@ paths:
       tags: [assets]
       summary: 上传媒体资产并创建不可变版本
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -1204,8 +1432,7 @@ paths:
       summary: 登记逻辑来源
       description: URL 会经领域服务规范化并幂等关联 ExternalResource。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -1231,8 +1458,7 @@ paths:
         仅允许登录用户发起。服务端拒绝私网、回环、保留地址与不安全重定向，
         最多读取 512 KiB HTML，并只返回净化后的 URL、标题、描述和站点名。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -1318,8 +1544,7 @@ paths:
       summary: 创建不可变 Citation
       description: 引文若绑定 SourceChunk，必须是该分片文本的真实子串。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -1356,8 +1581,7 @@ paths:
       tags: [datasets]
       summary: 创建带 JSON Schema 的 Dataset
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -1410,8 +1634,7 @@ paths:
       tags: [datasets]
       summary: 创建经 Dataset Schema 校验的记录
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       requestBody:
@@ -1448,8 +1671,7 @@ paths:
       tags: [datasets]
       summary: 创建筛选、排序与分组视图
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       requestBody:
@@ -1473,8 +1695,7 @@ paths:
       tags: [datasets]
       summary: 更新记录并重新执行 Dataset Schema 校验
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       requestBody:
@@ -1602,8 +1823,7 @@ paths:
       tags: [components]
       summary: 创建稳定组件注册项
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -1653,8 +1873,7 @@ paths:
       tags: [components]
       summary: 创建可编辑的组件草稿版本
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       requestBody:
@@ -1678,8 +1897,7 @@ paths:
       tags: [components]
       summary: 更新尚未发布的组件草稿
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
         - $ref: "#/components/parameters/ComponentVersion"
@@ -1705,8 +1923,7 @@ paths:
       tags: [components]
       summary: 发布并冻结组件版本
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
         - $ref: "#/components/parameters/ComponentVersion"
@@ -1726,8 +1943,7 @@ paths:
       tags: [components]
       summary: 废弃已发布组件版本
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
         - $ref: "#/components/parameters/ComponentVersion"
@@ -1769,8 +1985,7 @@ paths:
       tags: [imports]
       summary: 校验并暂存用户文件，幂等创建来源导入任务
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       description: |
         接受最大 300 MiB 的 Markdown（.md/.markdown）、HTML、纯文本、JSON、CSV、PDF、PNG 或 JPEG。API 在排队前
         执行 MIME/magic、大小与恶意签名检查，并经 Evidence 领域服务写入私有对象存储；
@@ -1832,8 +2047,7 @@ paths:
       tags: [imports]
       summary: 读取导入任务和各次运行阶段进度
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -1851,8 +2065,7 @@ paths:
       tags: [imports]
       summary: 取消排队中或运行中的导入任务
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -1871,8 +2084,7 @@ paths:
       tags: [imports]
       summary: 将失败或已取消任务重新排队
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -1892,8 +2104,7 @@ paths:
       summary: 真人审核导入来源的疑似提示注入
       description: 仅任务发起者且具 reviewer/admin 权限的真人可复核。结论绑定当前任务与不可变 Extraction，理由与结论写入审计；明确控制指令不能放行。确认误报后重新规划且仍需计划确认和 Proposal 审核。相同 Extraction 的相同结论和理由幂等，变更结论返回 409。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       requestBody:
@@ -1918,8 +2129,7 @@ paths:
       tags: [imports]
       summary: 确认当前导入计划并继续生成审核提案
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       requestBody:
@@ -1945,8 +2155,7 @@ paths:
       tags: [imports]
       summary: 在同一任务内追加新的导入计划版本
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
         - $ref: "#/components/parameters/Idempotency-Key"
@@ -1973,8 +2182,7 @@ paths:
       tags: [governance]
       summary: 列出当前 Actor 创建的 Proposal
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
@@ -2003,8 +2211,7 @@ paths:
       tags: [governance]
       summary: 幂等创建 Proposal 草稿
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/Idempotency-Key"
       requestBody:
@@ -2035,8 +2242,7 @@ paths:
         approved 的 Proposal，不局限于当前账号；只提供发现能力，正式写入仍必须调用
         Proposal Apply 领域事务。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
@@ -2056,8 +2262,7 @@ paths:
       tags: [governance]
       summary: 读取 Proposal、Operation 与冲突
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -2075,8 +2280,7 @@ paths:
       tags: [governance]
       summary: 向 draft Proposal 追加 v1 Operation
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       requestBody:
@@ -2102,8 +2306,7 @@ paths:
       tags: [governance]
       summary: 提交并执行风险策略
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -2123,8 +2326,7 @@ paths:
       tags: [governance]
       summary: 无权威写入地预览 Base、Current 与 Proposed
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -2144,8 +2346,7 @@ paths:
       tags: [governance]
       summary: 原子应用已批准 Proposal
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -2164,8 +2365,7 @@ paths:
       tags: [governance]
       summary: 以 sequence CAS 将已验证的 Proposal Yjs delta 合并到工作副本
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       requestBody:
@@ -2193,8 +2393,7 @@ paths:
       tags: [governance]
       summary: 记录单个 MergeConflict 的人工决议
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
         - name: conflict_id
@@ -2224,8 +2423,7 @@ paths:
       tags: [governance]
       summary: 人工审核队列
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/PageSize"
       responses:
@@ -2242,8 +2440,7 @@ paths:
       tags: [governance]
       summary: 人工批准或拒绝 ReviewTask
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       requestBody:
@@ -2268,8 +2465,7 @@ paths:
       tags: [governance]
       summary: 以新版本补偿回滚 ChangeBatch
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -2288,8 +2484,7 @@ paths:
       tags: [governance]
       summary: 查询当前 Wiki 的批量审核批次
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: status
           in: query
@@ -2312,8 +2507,7 @@ paths:
       tags: [governance]
       summary: 创建并冻结批量风险审核的抽样集合与 Apply wave
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -2335,8 +2529,7 @@ paths:
       tags: [governance]
       summary: 读取批量审核、Proposal 决策与固定 wave
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -2353,8 +2546,7 @@ paths:
       tags: [governance]
       summary: 在批次中批准或拒绝单个 Proposal
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
         - name: proposal_id
@@ -2383,8 +2575,7 @@ paths:
       tags: [governance]
       summary: 抽样通过后批准未抽样 Proposal 并冻结审核结果
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -2403,8 +2594,7 @@ paths:
       tags: [governance]
       summary: 暂停后续 Proposal Apply
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -2423,8 +2613,7 @@ paths:
       tags: [governance]
       summary: 恢复后续 Proposal Apply
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -2443,8 +2632,7 @@ paths:
       tags: [governance]
       summary: 逐 Proposal 调用既有 Apply 边界应用下一固定 wave
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -2463,8 +2651,7 @@ paths:
       tags: [governance]
       summary: 查询批量审核、决策、暂停和 wave Apply 审计
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -2481,8 +2668,7 @@ paths:
       tags: [governance]
       summary: 列出 PageProtection 可用角色
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       responses:
         "200":
           description: 角色目录
@@ -2498,8 +2684,7 @@ paths:
       summary: 管理员列出本地用户与角色
       description: 仅 admin 可用；角色变更不会写入 session，下一次授权检查即时生效。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: search
           in: query
@@ -2524,8 +2709,7 @@ paths:
       summary: 管理员删除本地注册用户
       description: 删除本地登录账号并使其 Session 与 CLI Token 失效；历史内容保留 disabled actor 作为审计主体。不能删除当前账号或最后一个 active admin。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: actor_id
           in: path
@@ -2549,8 +2733,7 @@ paths:
       summary: 管理员授予用户角色
       description: 幂等操作；角色已存在时返回 changed=false。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: actor_id
           in: path
@@ -2578,8 +2761,7 @@ paths:
       summary: 管理员撤销用户角色
       description: 幂等操作；角色不存在时返回 changed=false。最后一个 active human admin 不能被撤销。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: actor_id
           in: path
@@ -2608,8 +2790,7 @@ paths:
       tags: [governance]
       summary: 列出当前 Wiki 的 PageProtection
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: page_id
           in: query
@@ -2631,8 +2812,7 @@ paths:
       tags: [governance]
       summary: 创建页面或标题范围的保护规则
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -2654,8 +2834,7 @@ paths:
       tags: [governance]
       summary: 撤销 PageProtection（审计历史保留）
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/GovernanceId"
       responses:
@@ -2669,8 +2848,7 @@ paths:
       tags: [governance]
       summary: 列出 AI/Import Actor 的信任策略
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       responses:
         "200":
           description: 未配置 Actor 以 untrusted/100% 的保守默认值返回
@@ -2685,8 +2863,7 @@ paths:
       tags: [governance]
       summary: 更新 AI 信任等级、Full Access 与低风险人工抽样比例
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: actor_id
           in: path
@@ -2713,8 +2890,7 @@ paths:
       summary: 读取站点 AI 运行时配置
       description: 仅管理员可见；API Key 永不返回，只暴露是否已配置。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       responses:
         "200":
           description: 脱敏后的当前配置；未保存时返回安全默认值
@@ -2732,8 +2908,7 @@ paths:
         配置与审计事件原子写入。首次保存必须提供 api_key；后续省略或传空字符串
         表示保留现有密钥。密钥使用部署主密钥加密后持久化。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -2756,8 +2931,7 @@ paths:
       summary: 使用已保存配置执行最小结构化模型请求
       description: 不接受临时密钥或 Prompt；仅返回供应商、模型与端到端耗时。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       responses:
         "200":
           description: Semantic Kernel 与模型供应商连通且结构化输出有效
@@ -2779,8 +2953,7 @@ paths:
         不可变 ContentSnapshot，每个快照只计一次；选择协作 Wiki 不改变统计范围。
         可迁移快照排除当前版本和其他 Wiki 共用的快照，不返回 AST 正文或对象存储键。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       responses:
         "200":
           description: 当前账户 Wiki 的冷热分层统计
@@ -2802,8 +2975,7 @@ paths:
         Page 领域服务在行锁内复核当前版本和跨 Wiki 引用，再把 hot 快照原子切换到 cold。
         当前 Revision 永远保留在 hot tier。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -2838,8 +3010,7 @@ paths:
       tags: [governance]
       summary: 创建不可变 ChangeTag
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -2861,8 +3032,7 @@ paths:
       tags: [governance]
       summary: 给 Revision、Proposal 或 AuditEvent 追加不可变标签
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: id
           in: path
@@ -2892,8 +3062,7 @@ paths:
       summary: 分页查询当前 Wiki 的不可变审计流
       description: 需要 reviewer 或 admin 角色；响应 payload 只包含领域服务写入的结构化审计数据。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
@@ -3213,8 +3382,7 @@ paths:
         Actor 身份由服务端 session cookie 解析；客户端不能声明 Actor。
       tags: [pages]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -3252,8 +3420,7 @@ paths:
         新标题被同 wiki+namespace 的活页面或其他页面的别名占用时返回 409。
       tags: [pages]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/PageId"
       requestBody:
@@ -3309,8 +3476,7 @@ paths:
         服务端验证判别联合、章节身份与完整内部链路，拒绝自重定向、循环和已删除目标。
       tags: [pages]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/PageId"
       requestBody:
@@ -3338,8 +3504,7 @@ paths:
       summary: 删除页面当前重定向
       tags: [pages]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/PageId"
       responses:
@@ -3372,8 +3537,7 @@ paths:
       description: 目标会解析并折叠到当前有效 Heading Block；服务端拒绝环和悬空目标。
       tags: [pages]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/PageId"
         - name: block_id
@@ -3401,8 +3565,7 @@ paths:
       summary: 删除错误的章节迁移映射（审计历史保留）
       tags: [pages]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/PageId"
         - name: block_id
@@ -3456,8 +3619,7 @@ paths:
         content_hash 与 size_bytes 由服务端对 canonical AST 计算，客户端提供的值不被信任。
       tags: [pages]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/PageId"
       requestBody:
@@ -3499,6 +3661,27 @@ paths:
                 request_id: 9f1c2ab3d4e5f607
         "500":
           $ref: "#/components/responses/Internal"
+  /api/v1/pages/{id}/collaboration/tickets:
+    post:
+      operationId: createCollaborationTicket
+      tags: [pages]
+      summary: 为浏览器协作 WebSocket 签发一次性短效票据（30 秒有效）
+      description: 需要当前页面编辑权限与 wiki:write Scope；票据仅可消费一次且绑定当前 Wiki 与 Page。
+      security:
+        - oauth2Bearer: []
+      parameters:
+        - $ref: "#/components/parameters/PageId"
+      responses:
+        "201":
+          description: 一次性协作票据
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollaborationTicket" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
   /api/v1/pages/{id}/buttons/{block_id}/webhooks:
     post:
       operationId: executePageButtonWebhook
@@ -3509,8 +3692,7 @@ paths:
         或 payload。出口只允许公网 HTTPS，拒绝私网、回环、重定向到非 HTTPS，
         并向接收端传递 execution_id 作为 Idempotency-Key。
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/PageId"
         - name: block_id
@@ -3621,8 +3803,7 @@ paths:
         目标 Revision 不属于该页面返回 404；并发语义与发布一致（行锁串行化）。
       tags: [history]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/PageId"
       requestBody:
@@ -3899,8 +4080,7 @@ paths:
         完全相同的请求幂等成功。mentioned 角色按 (page, entity, role) 去重。
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/PageId"
       requestBody:
@@ -3938,8 +4118,7 @@ paths:
       description: 删除 primary 时同事务清空 page.primary_entity_id。
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/PageId"
         - name: entity_id
@@ -4157,8 +4336,7 @@ paths:
       description: 编辑者为活动 Entity 新增多语言标签；权威写入、审计与投影失效在同一事务提交。
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/ReferenceTargetId"
       requestBody:
@@ -4195,8 +4373,7 @@ paths:
       description: 编辑者删除精确匹配的标签；实体始终至少保留一个主标签。
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/ReferenceTargetId"
         - name: language
@@ -4237,8 +4414,7 @@ paths:
       description: 编辑者在指定语言内切换主标签；标签必须已存在。
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/ReferenceTargetId"
       requestBody:
@@ -4272,8 +4448,7 @@ paths:
       description: 编辑者新增规范化去重的别名、历史名称、缩写或导入名称。
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/ReferenceTargetId"
       requestBody:
@@ -4310,8 +4485,7 @@ paths:
       summary: 删除 Entity 别名
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/ReferenceTargetId"
         - name: alias_id
@@ -4370,8 +4544,7 @@ paths:
       description: 管理员登记一个可用于 Entity Federation 的远端 Wiki；wiki_key 在创建后不可变。
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -4405,8 +4578,7 @@ paths:
       description: 管理员替换远端 Wiki 的展示、链接模板、信任等级和启停状态；wiki_key 保持不变。
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/ReferenceTargetId"
       requestBody:
@@ -4486,8 +4658,7 @@ paths:
       summary: 更新或弃用 Entity Federation 映射
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/ReferenceTargetId"
       requestBody:
@@ -4553,8 +4724,7 @@ paths:
       summary: 为 Entity 创建跨 Wiki 映射
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/ReferenceTargetId"
       requestBody:
@@ -4645,8 +4815,7 @@ paths:
       description: 管理员运维入口；从已发布 Claim 原子替换当前 Wiki 的全部关系边。
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       responses:
         "200":
           description: 重建统计
@@ -4690,8 +4859,7 @@ paths:
       description: 仅站点管理员或 system Actor 可触发。合并、审计与 entity.merged Outbox 在同一事务提交；引用修复 Proposal 由 Worker 异步幂等生成。
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/ReferenceTargetId"
       requestBody:
@@ -4731,8 +4899,7 @@ paths:
         移除只由该合并复制且未被后续修改的标签，并追加审计；任何状态漂移都会拒绝整笔回滚。
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/ReferenceTargetId"
       responses:
@@ -4792,8 +4959,7 @@ paths:
         human 可设置全部状态，AI 仅可设置 ai_checked；变更与审计、精准重渲染事件原子提交。
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/ReferenceTargetId"
       requestBody:
@@ -4827,8 +4993,7 @@ paths:
         默认只返回 open 问题；需要 reviewer 或 admin 权限。
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - name: status
           in: query
@@ -4875,8 +5040,7 @@ paths:
         已消失的问题标记 resolved，不修改任何权威 Claim。
       tags: [knowledge]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       responses:
         "200":
           description: 本次扫描统计
@@ -4970,8 +5134,7 @@ paths:
       summary: 创建 Manual、Rule 或 Dynamic Collection
       tags: [collections]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       requestBody:
         required: true
         content:
@@ -5043,8 +5206,7 @@ paths:
       summary: 原子替换 Manual Collection 的全部成员
       tags: [collections]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/ReferenceTargetId"
       requestBody:
@@ -5065,8 +5227,7 @@ paths:
       summary: 从 Entity/Claim 权威数据重建 Rule Collection 成员
       tags: [collections]
       security:
-        - sessionCookie: []
-        - cliBearer: []
+        - oauth2Bearer: []
       parameters:
         - $ref: "#/components/parameters/ReferenceTargetId"
       requestBody:
@@ -5306,16 +5467,25 @@ paths:
                 $ref: "#/components/schemas/ReadyResponse"
 components:
   securitySchemes:
-    sessionCookie:
-      type: apiKey
-      in: cookie
-      name: anby_session
-      description: HttpOnly 同源服务端 session cookie；名称可由部署配置覆盖
-    cliBearer:
+    oauth2Bearer:
       type: http
       scheme: bearer
-      bearerFormat: AnbyWikiCLI
-      description: 由一次性 CLI 授权码兑换、可在账号后台撤销的长期 Token
+      bearerFormat: JWT
+      description: 标准 OAuth 2.0 ES256 JWT Access Token（由 /oauth/token 或第一方登录签发，每次请求均做服务端吊销与状态核验）
+    oauth2:
+      type: oauth2
+      description: Anby Wiki 内建 OAuth 2.0 Authorization Server（Authorization Code + PKCE S256 与 Refresh Token 轮换）
+      flows:
+        authorizationCode:
+          authorizationUrl: /oauth/authorize
+          tokenUrl: /oauth/token
+          refreshUrl: /oauth/token
+          scopes:
+            wiki:read: 读取 Wiki 页面、历史、搜索、知识与媒体资产
+            wiki:write: 创建与编辑页面、协作会话、提案、上传与治理操作
+            account:manage: 管理个人资料、AI 配置、MFA、密码与登录设备
+            cli:manage: 创建与撤销 CLI 授权及管理受管机器 Actor
+            admin:manage: 访问系统管理台配置（需同时具备独立 system_admin 权限）
   headers:
     X-Request-ID:
       description: 请求 ID；客户端可携带同名请求头，服务端透传或重新生成
@@ -5449,6 +5619,13 @@ components:
           format: password
           minLength: 1
           maxLength: 128
+    LogoutRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        refresh_token:
+          type: string
+          maxLength: 256
     AuthResult:
       type: object
       required: [actor_id, wiki_id, wiki_name, main_namespace_id, display_name]
@@ -5468,9 +5645,15 @@ components:
           format: uuid
         display_name:
           type: string
+        token_type: { type: string, enum: [Bearer] }
+        access_token: { type: string, writeOnly: true }
+        expires_in: { type: integer, format: int64, minimum: 1 }
+        refresh_token: { type: string, writeOnly: true }
+        refresh_expires_in: { type: integer, format: int64, minimum: 1 }
+        scope: { type: string }
     AuthSession:
       type: object
-      required: [actor_id, wiki_id, home_wiki_id, wiki_name, main_namespace_id, actor_type, display_name, method, wikis]
+      required: [actor_id, wiki_id, home_wiki_id, wiki_name, main_namespace_id, actor_type, display_name, method, client_id, scopes, wikis]
       properties:
         system_admin: { type: boolean, description: 独立系统管理员权限，每次请求重新读取 }
         actor_id:
@@ -5494,10 +5677,298 @@ components:
           type: string
         method:
           type: string
-          enum: [session, cli_token, development_header, test_header]
+          enum: [oauth2, development_header, test_header]
+        client_id:
+          type: string
+        scopes:
+          type: array
+          items: { type: string }
+        grant_id:
+          type: string
+          format: uuid
+        access_expires_at:
+          type: string
+          format: date-time
+        grant_expires_at:
+          type: string
+          format: date-time
         wikis:
           type: array
           items: { $ref: "#/components/schemas/AuthWikiMembership" }
+    OAuthServerMetadata:
+      type: object
+      required:
+        - issuer
+        - authorization_endpoint
+        - token_endpoint
+        - revocation_endpoint
+        - introspection_endpoint
+        - jwks_uri
+        - response_types_supported
+        - grant_types_supported
+        - code_challenge_methods_supported
+        - token_endpoint_auth_methods_supported
+        - scopes_supported
+      properties:
+        issuer: { type: string, format: uri }
+        authorization_endpoint: { type: string, format: uri }
+        token_endpoint: { type: string, format: uri }
+        revocation_endpoint: { type: string, format: uri }
+        introspection_endpoint: { type: string, format: uri }
+        jwks_uri: { type: string, format: uri }
+        response_types_supported:
+          type: array
+          items: { type: string }
+        grant_types_supported:
+          type: array
+          items: { type: string }
+        code_challenge_methods_supported:
+          type: array
+          items: { type: string }
+        token_endpoint_auth_methods_supported:
+          type: array
+          items: { type: string }
+        revocation_endpoint_auth_methods_supported:
+          type: array
+          items: { type: string }
+        introspection_endpoint_auth_methods_supported:
+          type: array
+          items: { type: string }
+        scopes_supported:
+          type: array
+          items: { type: string }
+    OAuthJWK:
+      type: object
+      required: [kty, crv, x, y, kid, use, alg]
+      properties:
+        kty: { type: string }
+        crv: { type: string }
+        x: { type: string }
+        y: { type: string }
+        kid: { type: string }
+        use: { type: string }
+        alg: { type: string }
+    OAuthJWKS:
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items: { $ref: "#/components/schemas/OAuthJWK" }
+    OAuthTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [grant_type]
+      properties:
+        grant_type: { type: string, enum: [authorization_code, refresh_token] }
+        client_id: { type: string, maxLength: 64 }
+        client_secret: { type: string, format: password, maxLength: 256 }
+        code: { type: string, maxLength: 256 }
+        redirect_uri: { type: string, maxLength: 2048 }
+        code_verifier: { type: string, maxLength: 128 }
+        refresh_token: { type: string, maxLength: 256 }
+        scope: { type: string, maxLength: 512 }
+    OAuthTokenResponse:
+      type: object
+      required: [token_type, access_token, expires_in, scope]
+      properties:
+        grant_id: { type: string, format: uuid }
+        token_type: { type: string, enum: [Bearer] }
+        access_token: { type: string, writeOnly: true }
+        expires_in: { type: integer, format: int64, minimum: 1 }
+        refresh_token: { type: string, writeOnly: true }
+        refresh_expires_in: { type: integer, format: int64, minimum: 1 }
+        scope: { type: string }
+        actor_id: { type: string, format: uuid }
+        actor_type: { type: string }
+        wiki_id: { type: string, format: uuid }
+        wiki_name: { type: string }
+        main_namespace_id: { type: string, format: uuid }
+        display_name: { type: string }
+        client_id: { type: string }
+    OAuthRevokeRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        client_id: { type: string, maxLength: 64 }
+        client_secret: { type: string, format: password, maxLength: 256 }
+        token: { type: string, minLength: 1, maxLength: 4096 }
+        token_type_hint: { type: string, enum: [access_token, refresh_token] }
+    OAuthRevokeResponse:
+      type: object
+      required: [revoked]
+      properties:
+        revoked: { type: boolean }
+    OAuthIntrospectRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        client_id: { type: string, maxLength: 64 }
+        client_secret: { type: string, format: password, maxLength: 256 }
+        token: { type: string, minLength: 1, maxLength: 4096 }
+    OAuthIntrospectResponse:
+      type: object
+      required: [active]
+      properties:
+        active: { type: boolean }
+        scope: { type: string }
+        client_id: { type: string }
+        sub: { type: string }
+        token_type: { type: string }
+        exp: { type: integer, format: int64 }
+        iat: { type: integer, format: int64 }
+        jti: { type: string }
+        actor_type: { type: string }
+        wiki_id: { type: string }
+    OAuthClient:
+      type: object
+      required:
+        - client_id
+        - name
+        - description
+        - client_type
+        - secret_prefix
+        - redirect_uris
+        - allowed_scopes
+        - allowed_grants
+        - is_first_party
+        - status
+        - created_at
+        - updated_at
+      properties:
+        client_id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        client_type: { type: string, enum: [public, confidential] }
+        secret_prefix: { type: string }
+        redirect_uris:
+          type: array
+          items: { type: string }
+        allowed_scopes:
+          type: array
+          items: { type: string }
+        allowed_grants:
+          type: array
+          items: { type: string }
+        is_first_party: { type: boolean }
+        status: { type: string, enum: [active, disabled] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    OAuthClientList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OAuthClient" }
+    OAuthClientWithSecret:
+      type: object
+      required: [client]
+      properties:
+        client: { $ref: "#/components/schemas/OAuthClient" }
+        client_secret: { type: string, writeOnly: true }
+    CreateOAuthClientRequest:
+      type: object
+      additionalProperties: false
+      required: [name, client_type, redirect_uris, password]
+      properties:
+        client_id: { type: string, maxLength: 64 }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 500 }
+        client_type: { type: string, enum: [public, confidential] }
+        redirect_uris:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, minLength: 1, maxLength: 2048 }
+        allowed_scopes:
+          type: array
+          items: { type: string, enum: [wiki:read, wiki:write] }
+        allowed_grants:
+          type: array
+          items: { type: string, enum: [authorization_code, refresh_token] }
+        password: { type: string, format: password, maxLength: 128 }
+        code: { type: string, maxLength: 32 }
+    UpdateOAuthClientRequest:
+      type: object
+      additionalProperties: false
+      required: [name, redirect_uris, status, password]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 500 }
+        redirect_uris:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, minLength: 1, maxLength: 2048 }
+        allowed_scopes:
+          type: array
+          items: { type: string, enum: [wiki:read, wiki:write] }
+        allowed_grants:
+          type: array
+          items: { type: string, enum: [authorization_code, refresh_token] }
+        status: { type: string, enum: [active, disabled] }
+        password: { type: string, format: password, maxLength: 128 }
+        code: { type: string, maxLength: 32 }
+    OAuthClientReauthRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password: { type: string, format: password, maxLength: 128 }
+        code: { type: string, maxLength: 32 }
+    OAuthAuthorizeActorOption:
+      type: object
+      required: [actor_id, wiki_id, actor_type, display_name]
+      properties:
+        actor_id: { type: string, format: uuid }
+        wiki_id: { type: string, format: uuid }
+        actor_type: { type: string }
+        display_name: { type: string }
+    OAuthAuthorizePrompt:
+      type: object
+      required: [client, redirect_uri, scopes, state, code_challenge, actor_options]
+      properties:
+        client: { $ref: "#/components/schemas/OAuthClient" }
+        redirect_uri: { type: string }
+        scopes:
+          type: array
+          items: { type: string }
+        state: { type: string }
+        code_challenge: { type: string }
+        actor_options:
+          type: array
+          items: { $ref: "#/components/schemas/OAuthAuthorizeActorOption" }
+    OAuthAuthorizeDecisionRequest:
+      type: object
+      additionalProperties: false
+      required: [client_id, redirect_uri, response_type, decision]
+      properties:
+        client_id: { type: string, minLength: 1, maxLength: 64 }
+        redirect_uri: { type: string, minLength: 1, maxLength: 2048 }
+        response_type: { type: string, enum: [code] }
+        scope: { type: string, maxLength: 512 }
+        state: { type: string, maxLength: 512 }
+        code_challenge: { type: string, maxLength: 128 }
+        code_challenge_method: { type: string, enum: ["", S256] }
+        decision: { type: string, enum: [approve, deny] }
+        actor_id: { type: string, format: uuid }
+        label: { type: string, maxLength: 120 }
+    OAuthAuthorizeResult:
+      type: object
+      properties:
+        redirect_to: { type: string }
+        code: { type: string, writeOnly: true }
+        state: { type: string }
+        expires_at: { type: string, format: date-time }
+    CollaborationTicket:
+      type: object
+      required: [ticket, expires_at]
+      properties:
+        ticket: { type: string, writeOnly: true }
+        expires_at: { type: string, format: date-time }
     AuthWikiMembership:
       type: object
       required: [wiki_id, wiki_name, main_namespace_id, roles]
@@ -5607,11 +6078,16 @@ components:
         recovery_codes:
           type: array
           items: { type: string }
+        oauth_tokens: { $ref: "#/components/schemas/OAuthTokenResponse" }
     DeviceSession:
       type: object
-      required: [id, user_agent, created_at, last_seen_at, expires_at, current]
+      required: [id, client_id, client_name, label, scope, user_agent, created_at, last_seen_at, expires_at, current]
       properties:
         id: { type: string, format: uuid }
+        client_id: { type: string }
+        client_name: { type: string }
+        label: { type: string }
+        scope: { type: string }
         user_agent: { type: string }
         created_at: { type: string, format: date-time }
         last_seen_at: { type: string, format: date-time }
@@ -5671,16 +6147,20 @@ components:
     SystemSettings:
       type: object
       additionalProperties: false
-      required: [registration_enabled]
+      required: [registration_enabled, access_token_ttl_seconds, refresh_token_ttl_seconds]
       properties:
         registration_enabled: { type: boolean, description: 是否允许公开本地账号注册 }
+        access_token_ttl_seconds: { type: integer, minimum: 300, maximum: 604800, description: OAuth 2.0 Access Token 有效期（秒，默认 28800 = 8 小时） }
+        refresh_token_ttl_seconds: { type: integer, minimum: 3600, maximum: 31536000, description: OAuth 2.0 Refresh Token 有效期（秒，默认 604800 = 7 天） }
         updated_at: { type: string, format: date-time }
     UpdateSystemSettingsRequest:
       type: object
       additionalProperties: false
-      required: [registration_enabled, password]
+      required: [registration_enabled, access_token_ttl_seconds, refresh_token_ttl_seconds, password]
       properties:
         registration_enabled: { type: boolean }
+        access_token_ttl_seconds: { type: integer, minimum: 300, maximum: 604800 }
+        refresh_token_ttl_seconds: { type: integer, minimum: 3600, maximum: 31536000 }
         password: { type: string, format: password, maxLength: 128 }
         code: { type: string, maxLength: 32 }
     SystemAccount:
@@ -5714,7 +6194,7 @@ components:
     CreateCLIAuthCodeRequest:
       type: object
       additionalProperties: false
-      required: [name, token_ttl_days]
+      required: [name]
       properties:
         actor_id:
           type: string
@@ -5724,10 +6204,6 @@ components:
           type: string
           minLength: 1
           maxLength: 120
-        token_ttl_days:
-          type: integer
-          minimum: 1
-          maximum: 365
     CLIAuthCode:
       type: object
       additionalProperties: false
@@ -5740,7 +6216,7 @@ components:
         code:
           type: string
           writeOnly: true
-          pattern: "^anby_code_[A-Za-z0-9_-]+$"
+          pattern: "^anby_ac_[A-Za-z0-9_-]+$"
         name:
           type: string
         expires_at:
@@ -5749,20 +6225,11 @@ components:
         token_expires_at:
           type: string
           format: date-time
-    ExchangeCLIAuthCodeRequest:
-      type: object
-      additionalProperties: false
-      required: [code]
-      properties:
-        code:
-          type: string
-          pattern: "^anby_code_[A-Za-z0-9_-]+$"
-          maxLength: 256
     CLIToken:
       type: object
       additionalProperties: false
       required:
-        [id, name, token_prefix, status, expires_at, created_at, actor_id, wiki_id, actor_type, display_name]
+        [id, client_id, client_name, name, token_prefix, scope, status, expires_at, created_at, actor_id, wiki_id, actor_type, display_name]
       properties:
         actor_id: { type: string, format: uuid }
         wiki_id: { type: string, format: uuid }
@@ -5771,9 +6238,15 @@ components:
         id:
           type: string
           format: uuid
+        client_id:
+          type: string
+        client_name:
+          type: string
         name:
           type: string
         token_prefix:
+          type: string
+        scope:
           type: string
         status:
           type: string
@@ -5817,7 +6290,7 @@ components:
         token_expires_at:
           type: string
           format: date-time
-          description: 兑换后生成的 CLI Token 过期时间。
+          description: 兑换后生成的 OAuth 授权会话预计到期时间。
         created_at:
           type: string
           format: date-time
@@ -5841,25 +6314,7 @@ components:
         deleted:
           type: integer
           minimum: 0
-          description: 删除的已撤销或已过期 CLI Token 记录数量。
-    CLIAuthExchangeResult:
-      type: object
-      additionalProperties: false
-      required: [token, actor_id, wiki_id, actor_type, display_name, token_info]
-      properties:
-        wiki_id: { type: string, format: uuid }
-        actor_type: { type: string, enum: [human, ai, import] }
-        token:
-          type: string
-          writeOnly: true
-          pattern: "^anby_token_[A-Za-z0-9_-]+$"
-        actor_id:
-          type: string
-          format: uuid
-        display_name:
-          type: string
-        token_info:
-          $ref: "#/components/schemas/CLIToken"
+          description: 删除的已撤销或已过期授权记录数量。
     MachineActor:
       type: object
       additionalProperties: false

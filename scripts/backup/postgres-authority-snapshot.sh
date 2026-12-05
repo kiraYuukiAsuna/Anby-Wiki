@@ -59,6 +59,8 @@ local_account
 account_recovery_code
 system_mail_config
 system_runtime_config
+oauth_signing_key
+oauth_client
 account_security_event
 cli_access_token
 working_document

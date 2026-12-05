@@ -5,26 +5,23 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	authdomain "github.com/anby/wiki/backend/internal/auth"
 	"github.com/anby/wiki/backend/internal/platform/httpx"
 )
 
-// AuthAPI exposes local-account registration, password login and opaque
-// server-side sessions.
+// AuthAPI exposes local-account registration, password/MFA login, OAuth 2.0
+// Authorization Server endpoints, account security, and system settings.
 type AuthAPI struct {
 	service             *authdomain.Service
-	sessionCookie       string
-	secureCookies       bool
 	registrationEnabled bool
 }
 
-func NewAuthAPI(service *authdomain.Service, sessionCookie string, secureCookies, registrationEnabled bool) *AuthAPI {
+func NewAuthAPI(service *authdomain.Service, registrationEnabled bool) *AuthAPI {
 	return &AuthAPI{
 		service:             service,
-		sessionCookie:       sessionCookie,
-		secureCookies:       secureCookies,
 		registrationEnabled: registrationEnabled,
 	}
 }
@@ -39,6 +36,10 @@ type registerRequest struct {
 type loginRequest struct {
 	Identifier string `json:"identifier"`
 	Password   string `json:"password"`
+}
+
+type logoutRequest struct {
+	RefreshToken string `json:"refresh_token"`
 }
 
 type updateAccountProfileRequest struct {
@@ -69,6 +70,11 @@ type authSessionResponse struct {
 	ActorType       string               `json:"actor_type"`
 	DisplayName     string               `json:"display_name"`
 	Method          string               `json:"method"`
+	ClientID        string               `json:"client_id"`
+	Scopes          []string             `json:"scopes"`
+	GrantID         string               `json:"grant_id,omitempty"`
+	AccessExpiresAt *time.Time           `json:"access_expires_at,omitempty"`
+	GrantExpiresAt  *time.Time           `json:"grant_expires_at,omitempty"`
 	Wikis           []authWikiMembership `json:"wikis"`
 	SystemAdmin     bool                 `json:"system_admin"`
 }
@@ -115,7 +121,6 @@ func (a *AuthAPI) register(w http.ResponseWriter, r *http.Request) {
 	if !a.recordSessionDevice(w, r, session) {
 		return
 	}
-	a.setSessionCookie(w, session)
 	writeAuthResult(w, http.StatusCreated, session)
 }
 
@@ -143,7 +148,6 @@ func (a *AuthAPI) login(w http.ResponseWriter, r *http.Request) {
 	if !a.recordSessionDevice(w, r, session) {
 		return
 	}
-	a.setSessionCookie(w, session)
 	writeAuthResult(w, http.StatusOK, session)
 }
 
@@ -204,21 +208,47 @@ func (a *AuthAPI) session(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *AuthAPI) logout(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie(a.sessionCookie); err == nil {
-		if err := a.service.RevokeSession(r.Context(), cookie.Value); err != nil {
+	if bearer := bearerTokenFromHeader(r); bearer != "" {
+		if err := a.service.RevokeOAuthToken(r.Context(), authdomain.OAuthRevokeInput{
+			Token:       bearer,
+			RevokeGrant: true,
+		}); err != nil {
 			httpx.WriteError(w, r, http.StatusInternalServerError, httpx.CodeInternal, "无法退出登录")
 			return
 		}
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     a.sessionCookie,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   a.secureCookies,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   -1,
-	})
+	if r.Body != nil {
+		var payload logoutRequest
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&payload); err != nil && !errors.Is(err, io.EOF) {
+			httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeValidationFailed, "请求体无效")
+			return
+		}
+		if strings.TrimSpace(payload.RefreshToken) != "" {
+			if err := a.service.RevokeOAuthToken(r.Context(), authdomain.OAuthRevokeInput{
+				Token:         payload.RefreshToken,
+				TokenTypeHint: "refresh_token",
+				RevokeGrant:   true,
+			}); err != nil {
+				httpx.WriteError(w, r, http.StatusInternalServerError, httpx.CodeInternal, "无法退出登录")
+				return
+			}
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func bearerTokenFromHeader(r *http.Request) string {
+	raw := strings.TrimSpace(r.Header.Get("Authorization"))
+	if raw == "" {
+		return ""
+	}
+	scheme, token, found := strings.Cut(raw, " ")
+	if !found || !strings.EqualFold(scheme, "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(token)
 }
 
 func toAccountProfileResponse(profile authdomain.Profile) accountProfileResponse {
@@ -243,12 +273,22 @@ func toAuthSessionResponse(
 			Roles:           memberships[index].Roles,
 		}
 	}
+	scopes := append([]string(nil), principal.Scopes...)
+	if scopes == nil {
+		scopes = []string{}
+	}
+	grantID := ""
+	if principal.CredentialID.String() != "00000000-0000-0000-0000-000000000000" {
+		grantID = principal.CredentialID.String()
+	}
 	return authSessionResponse{
 		ActorID: principal.ActorID.String(), WikiID: principal.WikiID.String(),
 		HomeWikiID: principal.HomeWikiID.String(),
 		WikiName:   principal.WikiName, MainNamespaceID: principal.MainNamespaceID.String(),
 		ActorType: principal.ActorType, DisplayName: principal.DisplayName,
-		Method: principal.Method, Wikis: wikis,
+		Method: principal.Method, ClientID: principal.ClientID, Scopes: scopes,
+		GrantID: grantID, AccessExpiresAt: principal.AccessExpiresAt,
+		GrantExpiresAt: principal.GrantExpiresAt, Wikis: wikis,
 	}
 }
 
@@ -280,21 +320,8 @@ func decodeAuthJSON(w http.ResponseWriter, r *http.Request, destination any) boo
 	return true
 }
 
-func (a *AuthAPI) setSessionCookie(w http.ResponseWriter, session authdomain.Session) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     a.sessionCookie,
-		Value:    session.Token,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   a.secureCookies,
-		SameSite: http.SameSiteLaxMode,
-		Expires:  session.ExpiresAt,
-		MaxAge:   int(time.Until(session.ExpiresAt).Seconds()),
-	})
-}
-
 func writeAuthResult(w http.ResponseWriter, status int, session authdomain.Session) {
-	httpx.WriteJSON(w, status, map[string]any{
+	payload := map[string]any{
 		"actor_id":          session.ActorID.String(),
 		"wiki_id":           session.WikiID.String(),
 		"wiki_name":         session.WikiName,
@@ -302,12 +329,23 @@ func writeAuthResult(w http.ResponseWriter, status int, session authdomain.Sessi
 		"display_name":      session.DisplayName,
 		"mfa_required":      session.MFAChallenge != "",
 		"challenge_token":   session.MFAChallenge,
-	})
+	}
+	if session.AccessToken != "" {
+		payload["token_type"] = session.TokenType
+		payload["access_token"] = session.AccessToken
+		payload["expires_in"] = session.ExpiresIn
+		payload["scope"] = session.Scope
+		if session.RefreshToken != "" {
+			payload["refresh_token"] = session.RefreshToken
+			payload["refresh_expires_in"] = session.RefreshExpiresIn
+		}
+	}
+	httpx.WriteJSON(w, status, payload)
 }
 
 func (a *AuthAPI) recordSessionDevice(w http.ResponseWriter, r *http.Request, session authdomain.Session) bool {
-	if err := a.service.RecordSessionDevice(r.Context(), session.Token, r.UserAgent()); err != nil {
-		_ = a.service.RevokeSession(r.Context(), session.Token)
+	if err := a.service.RecordSessionDevice(r.Context(), session.GrantID, r.UserAgent()); err != nil {
+		_ = a.service.RevokeGrant(r.Context(), session.GrantID)
 		securityError(w, r, err)
 		return false
 	}

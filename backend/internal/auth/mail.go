@@ -55,14 +55,18 @@ type MailConfigInput struct {
 }
 
 type SystemSettings struct {
-	RegistrationEnabled bool       `json:"registration_enabled"`
-	UpdatedAt           *time.Time `json:"updated_at"`
+	RegistrationEnabled    bool       `json:"registration_enabled"`
+	AccessTokenTTLSeconds  int        `json:"access_token_ttl_seconds"`
+	RefreshTokenTTLSeconds int        `json:"refresh_token_ttl_seconds"`
+	UpdatedAt              *time.Time `json:"updated_at"`
 }
 
 type SystemSettingsInput struct {
-	RegistrationEnabled bool   `json:"registration_enabled"`
-	Password            string `json:"password"`
-	Code                string `json:"code"`
+	RegistrationEnabled    bool   `json:"registration_enabled"`
+	AccessTokenTTLSeconds  int    `json:"access_token_ttl_seconds"`
+	RefreshTokenTTLSeconds int    `json:"refresh_token_ttl_seconds"`
+	Password               string `json:"password"`
+	Code                   string `json:"code"`
 }
 
 type SystemAccount struct {
@@ -105,6 +109,9 @@ func (s *Service) requireSystemAdmin(ctx context.Context, principal Principal) e
 	if err := requireSecuritySession(principal); err != nil {
 		return err
 	}
+	if !principal.HasScope(ScopeAdminManage) {
+		return ErrSecurityForbidden
+	}
 	ok, err := s.IsSystemAdmin(ctx, principal.ActorID)
 	if err != nil {
 		return err
@@ -137,9 +144,16 @@ func (s *Service) mailConfiguration(ctx context.Context, querier db.Querier) (Ma
 }
 
 func (s *Service) systemSettings(ctx context.Context, querier db.Querier, fallbackRegistrationEnabled bool) (SystemSettings, error) {
-	settings := SystemSettings{RegistrationEnabled: fallbackRegistrationEnabled}
+	settings := SystemSettings{
+		RegistrationEnabled:    fallbackRegistrationEnabled,
+		AccessTokenTTLSeconds:  DefaultAccessTokenTTLSeconds,
+		RefreshTokenTTLSeconds: DefaultRefreshTokenTTLSeconds,
+	}
 	var updated time.Time
-	err := querier.QueryRow(ctx, `SELECT registration_enabled,updated_at FROM system_runtime_config WHERE singleton`).Scan(&settings.RegistrationEnabled, &updated)
+	err := querier.QueryRow(ctx, `SELECT registration_enabled,access_token_ttl_seconds,refresh_token_ttl_seconds,updated_at
+		FROM system_runtime_config WHERE singleton`).Scan(
+		&settings.RegistrationEnabled, &settings.AccessTokenTTLSeconds, &settings.RefreshTokenTTLSeconds, &updated,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return settings, nil
 	}
@@ -166,6 +180,29 @@ func (s *Service) UpdateSystemSettings(ctx context.Context, principal Principal,
 	if err := s.requireSystemAdmin(ctx, principal); err != nil {
 		return SystemSettings{}, err
 	}
+	accessTTL := input.AccessTokenTTLSeconds
+	refreshTTL := input.RefreshTokenTTLSeconds
+	if accessTTL == 0 {
+		accessTTL = DefaultAccessTokenTTLSeconds
+	}
+	if refreshTTL == 0 {
+		refreshTTL = DefaultRefreshTokenTTLSeconds
+	}
+	if accessTTL < MinAccessTokenTTLSeconds || accessTTL > MaxAccessTokenTTLSeconds {
+		return SystemSettings{}, &ValidationError{
+			Field: "access_token_ttl_seconds", Message: "Access Token 有效期须在 5 分钟至 7 天之间",
+		}
+	}
+	if refreshTTL < MinRefreshTokenTTLSeconds || refreshTTL > MaxRefreshTokenTTLSeconds {
+		return SystemSettings{}, &ValidationError{
+			Field: "refresh_token_ttl_seconds", Message: "Refresh Token 有效期须在 1 小时至 365 天之间",
+		}
+	}
+	if refreshTTL < accessTTL {
+		return SystemSettings{}, &ValidationError{
+			Field: "refresh_token_ttl_seconds", Message: "Refresh Token 有效期不得短于 Access Token 有效期",
+		}
+	}
 	err := s.securityTx(ctx, func(tx pgx.Tx) error {
 		account, err := s.securityAccountForPrincipal(ctx, tx, principal)
 		if err != nil {
@@ -177,16 +214,34 @@ func (s *Service) UpdateSystemSettings(ctx context.Context, principal Principal,
 		if err := s.securityProof(ctx, tx, account, input.Password, input.Code, true); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO system_runtime_config(singleton,registration_enabled)
-			VALUES (true,$1) ON CONFLICT(singleton) DO UPDATE SET
-			registration_enabled=EXCLUDED.registration_enabled,updated_at=now()`, input.RegistrationEnabled); err != nil {
+		previous, err := s.systemSettings(ctx, tx, false)
+		if err != nil {
 			return err
 		}
-		action := securityRegistrationDisabled
-		if input.RegistrationEnabled {
-			action = securityRegistrationEnabled
+		if _, err := tx.Exec(ctx, `INSERT INTO system_runtime_config
+			(singleton,registration_enabled,access_token_ttl_seconds,refresh_token_ttl_seconds)
+			VALUES (true,$1,$2,$3) ON CONFLICT(singleton) DO UPDATE SET
+			registration_enabled=EXCLUDED.registration_enabled,
+			access_token_ttl_seconds=EXCLUDED.access_token_ttl_seconds,
+			refresh_token_ttl_seconds=EXCLUDED.refresh_token_ttl_seconds,
+			updated_at=now()`, input.RegistrationEnabled, accessTTL, refreshTTL); err != nil {
+			return err
 		}
-		return s.securityAudit(ctx, tx, principal.ActorID, principal.ActorID, action)
+		if previous.UpdatedAt == nil || previous.RegistrationEnabled != input.RegistrationEnabled {
+			action := securityRegistrationDisabled
+			if input.RegistrationEnabled {
+				action = securityRegistrationEnabled
+			}
+			if err := s.securityAudit(ctx, tx, principal.ActorID, principal.ActorID, action); err != nil {
+				return err
+			}
+		}
+		if previous.UpdatedAt == nil || previous.AccessTokenTTLSeconds != accessTTL || previous.RefreshTokenTTLSeconds != refreshTTL {
+			if err := s.securityAudit(ctx, tx, principal.ActorID, principal.ActorID, securityOAuthSettingsUpdated); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return SystemSettings{}, err

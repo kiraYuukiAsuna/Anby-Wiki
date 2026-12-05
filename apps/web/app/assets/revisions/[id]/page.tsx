@@ -1,4 +1,7 @@
-import { notFound } from "next/navigation";
+"use client";
+
+import { useParams } from "next/navigation";
+import useSWR from "swr";
 
 import {
   ResponseError,
@@ -6,27 +9,50 @@ import {
 } from "../../../../../../contracts/generated/typescript";
 
 import { AssetRevisionDetail } from "@/components/assets/asset-revision-detail";
+import {
+  PageErrorState,
+  PageLoadingState,
+  PageNotFoundState,
+} from "@/components/page-state";
 import { assetsApi } from "@/lib/api";
-import { serverApiOptions } from "@/lib/server-api";
 
-export const dynamic = "force-dynamic";
+type FetchAssetResult =
+  | { kind: "ok"; data: AssetRevision }
+  | { kind: "not_found" };
 
-export default async function AssetRevisionPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  let revision: AssetRevision;
+async function fetchAssetRevision(id: string): Promise<FetchAssetResult> {
   try {
-    revision = await assetsApi(await serverApiOptions()).getAssetRevision({
-      revisionId: id,
-    });
+    const data = await assetsApi().getAssetRevision({ revisionId: id });
+    return { kind: "ok", data };
   } catch (error) {
     if (error instanceof ResponseError && error.response.status === 404) {
-      notFound();
+      return { kind: "not_found" };
     }
     throw error;
   }
-  return <AssetRevisionDetail revision={revision} />;
+}
+
+export default function AssetRevisionPage() {
+  const params = useParams<{ id?: string }>();
+  const id = typeof params.id === "string" ? params.id : "";
+
+  const { data: result, error, isLoading, mutate } = useSWR(
+    id ? ["asset-revision", id] : null,
+    ([, revisionId]) => fetchAssetRevision(revisionId),
+  );
+
+  if (!id) {
+    return <PageNotFoundState />;
+  }
+  if (isLoading && !result) {
+    return <PageLoadingState />;
+  }
+  if (error) {
+    return <PageErrorState onRetry={() => void mutate()} />;
+  }
+  if (!result || result.kind === "not_found") {
+    return <PageNotFoundState />;
+  }
+
+  return <AssetRevisionDetail revision={result.data} />;
 }

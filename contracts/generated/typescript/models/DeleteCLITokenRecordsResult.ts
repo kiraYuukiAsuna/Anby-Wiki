@@ -20,7 +20,7 @@ import { mapValues } from '../runtime';
  */
 export interface DeleteCLITokenRecordsResult {
     /**
-     * 删除的已撤销或已过期 CLI Token 记录数量。
+     * 删除的已撤销或已过期授权记录数量。
      * @type {number}
      * @memberof DeleteCLITokenRecordsResult
      */

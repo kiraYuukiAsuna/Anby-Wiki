@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -55,7 +54,7 @@ func TestMachineActorCredentialsE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	txm, ids := db.NewTxManager(pool), id.NewGenerator()
-	service := authdomain.NewService(pool, txm, ids, time.Hour)
+	service := authdomain.NewService(pool, txm, ids)
 	register := func(name string) authdomain.Session {
 		t.Helper()
 		account, err := service.Register(ctx, authdomain.RegisterInput{
@@ -94,7 +93,7 @@ func TestMachineActorCredentialsE2E(t *testing.T) {
 	codeFor := func(by, actorID uuid.UUID) authdomain.CLIAuthorizationCode {
 		t.Helper()
 		code, err := service.CreateCLIAuthorizationCode(ctx, authdomain.CreateCLIAuthCodeParams{
-			IssuedBy: by, ActorID: actorID, Name: "Agent", TokenTTLDays: 30,
+			IssuedBy: by, ActorID: actorID, Name: "Agent",
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -102,41 +101,51 @@ func TestMachineActorCredentialsE2E(t *testing.T) {
 		return code
 	}
 	if _, err := service.CreateCLIAuthorizationCode(ctx, authdomain.CreateCLIAuthCodeParams{
-		IssuedBy: other.ActorID, ActorID: machine.ActorID, Name: "Stolen", TokenTTLDays: 30,
+		IssuedBy: other.ActorID, ActorID: machine.ActorID, Name: "Stolen",
 	}); !errors.Is(err, authdomain.ErrMachineActorForbidden) {
 		t.Fatalf("cross-account binding: %v", err)
 	}
+	exchangeCLI := func(code string) (authdomain.OAuthTokenResult, error) {
+		return service.ExchangeOAuthAuthorizationCode(ctx, authdomain.OAuthCodeExchangeInput{
+			ClientID:    authdomain.OAuthClientCLI,
+			Code:        code,
+			RedirectURI: authdomain.OAuthOOBRedirectURI,
+		})
+	}
 	code := codeFor(owner.ActorID, machine.ActorID)
 	// Competing exchanges must commit exactly one token.
-	var exchanges [2]authdomain.CLIExchangeResult
+	var exchanges [2]authdomain.OAuthTokenResult
 	var exchangeErrors [2]error
 	var wg sync.WaitGroup
 	for index := range exchanges {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			exchanges[index], exchangeErrors[index] = service.ExchangeCLIAuthorizationCode(ctx, code.Code)
+			exchanges[index], exchangeErrors[index] = exchangeCLI(code.Code)
 		}()
 	}
 	wg.Wait()
-	var credential authdomain.CLIExchangeResult
+	var credential authdomain.OAuthTokenResult
 	successes := 0
 	for index, err := range exchangeErrors {
 		if err == nil {
 			successes++
 			credential = exchanges[index]
-		} else if !errors.Is(err, authdomain.ErrInvalidCLIAuthorizationCode) {
-			t.Fatal(err)
+		} else {
+			var oauthErr *authdomain.OAuthError
+			if !errors.As(err, &oauthErr) || oauthErr.Code != "invalid_grant" {
+				t.Fatal(err)
+			}
 		}
 	}
 	if successes != 1 || credential.ActorID != machine.ActorID || credential.ActorType != authdomain.ActorTypeAI {
 		t.Fatal("exchange lost machine identity or one-use guarantee")
 	}
-	principal, err := service.ResolveCLIToken(ctx, credential.Token, owner.WikiID)
+	principal, err := service.ResolveAccessToken(ctx, credential.AccessToken, owner.WikiID)
 	if err != nil || principal.ActorID != machine.ActorID {
 		t.Fatalf("machine token authentication: %v", err)
 	}
-	if _, err := service.ResolveCLIToken(ctx, credential.Token, other.WikiID); !errors.Is(err, authdomain.ErrUnauthenticated) {
+	if _, err := service.ResolveAccessToken(ctx, credential.AccessToken, other.WikiID); !errors.Is(err, authdomain.ErrUnauthenticated) {
 		t.Fatalf("cross-Wiki machine authentication: %v", err)
 	}
 	authorization := governance.NewAuthorizationService(pool)
@@ -155,10 +164,10 @@ func TestMachineActorCredentialsE2E(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].ActorID != machine.ActorID {
 		t.Fatalf("owner credential management: %v", err)
 	}
-	if err := service.RevokeCLIToken(ctx, other.ActorID, credential.TokenInfo.ID); !errors.Is(err, authdomain.ErrCLITokenNotFound) {
+	if err := service.RevokeCLIToken(ctx, other.ActorID, credential.GrantID); !errors.Is(err, authdomain.ErrCLITokenNotFound) {
 		t.Fatalf("cross-account revocation: %v", err)
 	}
-	if err := service.DeleteCLITokenRecord(ctx, owner.ActorID, credential.TokenInfo.ID); !errors.Is(err, authdomain.ErrActiveCLITokenDeletion) {
+	if err := service.DeleteCLITokenRecord(ctx, owner.ActorID, credential.GrantID); !errors.Is(err, authdomain.ErrActiveCLITokenDeletion) {
 		t.Fatalf("active credential deletion: %v", err)
 	}
 	trust := governance.NewAITrustService(governance.NewRepository(pool), authorization, txm, ids)
@@ -201,15 +210,16 @@ func TestMachineActorCredentialsE2E(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := service.ResolveCLIToken(ctx, credential.Token, uuid.Nil); !errors.Is(err, authdomain.ErrUnauthenticated) {
+		if _, err := service.ResolveAccessToken(ctx, credential.AccessToken, uuid.Nil); !errors.Is(err, authdomain.ErrUnauthenticated) {
 			t.Fatalf("old token revived after %s: %v", status, err)
 		}
-		if _, err := service.ExchangeCLIAuthorizationCode(ctx, pending.Code); !errors.Is(err, authdomain.ErrInvalidCLIAuthorizationCode) {
+		var oauthErr *authdomain.OAuthError
+		if _, err := exchangeCLI(pending.Code); !errors.As(err, &oauthErr) || oauthErr.Code != "invalid_grant" {
 			t.Fatalf("pending code revived after %s: %v", status, err)
 		}
 	}
 	freshCode := codeFor(owner.ActorID, machine.ActorID)
-	fresh, err := service.ExchangeCLIAuthorizationCode(ctx, freshCode.Code)
+	fresh, err := exchangeCLI(freshCode.Code)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +233,7 @@ func TestMachineActorCredentialsE2E(t *testing.T) {
 		if _, err := pool.Exec(ctx, mutation.disable, owner.ActorID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := service.ResolveCLIToken(ctx, fresh.Token, uuid.Nil); !errors.Is(err, authdomain.ErrUnauthenticated) {
+		if _, err := service.ResolveAccessToken(ctx, fresh.AccessToken, uuid.Nil); !errors.Is(err, authdomain.ErrUnauthenticated) {
 			t.Fatalf("machine survived owner revocation: %v", err)
 		}
 		args := []any{owner.ActorID}
@@ -234,7 +244,7 @@ func TestMachineActorCredentialsE2E(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := service.RevokeCLIToken(ctx, machine.ActorID, fresh.TokenInfo.ID); err != nil {
+	if err := service.RevokeCLIToken(ctx, machine.ActorID, fresh.GrantID); err != nil {
 		t.Fatalf("CLI self revocation: %v", err)
 	}
 	if _, err := service.DeleteInactiveCLITokenRecords(ctx, owner.ActorID); err != nil {
@@ -252,7 +262,8 @@ func TestMachineActorCredentialsE2E(t *testing.T) {
 	if err != nil || len(retired) != 1 || retired[0].OwnerActorID != uuid.Nil || retired[0].Status != authdomain.ActorStatusDisabled {
 		t.Fatalf("retired machine identity lost: %v", err)
 	}
-	if _, err := service.ExchangeCLIAuthorizationCode(ctx, pendingDeletion.Code); !errors.Is(err, authdomain.ErrInvalidCLIAuthorizationCode) {
+	var deletedOwnerErr *authdomain.OAuthError
+	if _, err := exchangeCLI(pendingDeletion.Code); !errors.As(err, &deletedOwnerErr) || deletedOwnerErr.Code != "invalid_grant" {
 		t.Fatalf("deleted owner code survived: %v", err)
 	}
 	if _, err := service.SetMachineActorStatus(ctx, authdomain.SetMachineActorStatusParams{
