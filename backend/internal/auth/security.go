@@ -78,7 +78,6 @@ type SecurityResult struct {
 	RecoveryCodes []string     `json:"recovery_codes,omitempty"`
 	SignedOut     bool         `json:"signed_out"`
 	OAuthTokens   *OAuthTokens `json:"oauth_tokens,omitempty"`
-	Session       *Session     `json:"-"`
 }
 
 type DeviceSession struct {
@@ -498,15 +497,6 @@ func (s *Service) RevokeAccountCredentials(ctx context.Context, tx pgx.Tx, actor
 		`UPDATE oauth_ws_ticket SET used_at=now() WHERE actor_id IN
 			(SELECT id FROM actor WHERE user_id=(SELECT id FROM local_account WHERE actor_id=$1)
 				AND id<>$1) AND used_at IS NULL`,
-		`UPDATE auth_session SET revoked_at=now() WHERE actor_id=$1 AND revoked_at IS NULL`,
-		`UPDATE cli_access_token SET revoked_at=now() WHERE actor_id=$1 AND revoked_at IS NULL`,
-		`UPDATE cli_authorization_code SET used_at=now() WHERE actor_id=$1 AND used_at IS NULL`,
-		`UPDATE cli_access_token SET revoked_at=now() WHERE actor_id IN
-			(SELECT id FROM actor WHERE user_id=(SELECT id FROM local_account WHERE actor_id=$1)
-				AND id<>$1) AND revoked_at IS NULL`,
-		`UPDATE cli_authorization_code SET used_at=now() WHERE actor_id IN
-			(SELECT id FROM actor WHERE user_id=(SELECT id FROM local_account WHERE actor_id=$1)
-				AND id<>$1) AND used_at IS NULL`,
 		`UPDATE account_security_token SET used_at=now() WHERE actor_id=$1 AND used_at IS NULL`,
 	} {
 		if _, err := tx.Exec(ctx, statement, actorID); err != nil {
@@ -689,7 +679,6 @@ func (s *Service) MutateSecurity(ctx context.Context, principal Principal, input
 			if err != nil {
 				return err
 			}
-			result.Session = &session
 			tokensCopy := session.OAuthTokens
 			result.OAuthTokens = &tokensCopy
 		case SecurityDisableMFA:

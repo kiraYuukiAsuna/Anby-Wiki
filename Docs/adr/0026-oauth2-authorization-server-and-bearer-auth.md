@@ -38,6 +38,6 @@
 ## 影响
 
 - 取代 ADR-0010 / ADR-0019 中关于浏览器 `HttpOnly` Session Cookie 与独立长效 CLI Token 的实现细节；ADR-0019 的本地账号/私人 Wiki 与 ADR-0024 的 `http.CrossOriginProtection` 及 ADR-0025 的 MFA/重认证/独立系统管理员边界继续保留。
-- 新增 `000008_oauth2_authorization_server.{up,down}.sql` 迁移，同步更新 `infra/deploy/.env.example` 中的 `MIGRATION_EXPECTED_VERSION=8` 与 `scripts/backup/postgres-authority-snapshot.sh`。
+- 新增 `000008_oauth2_authorization_server.{up,down}.sql` 与 `000009_drop_legacy_auth_tables.{up,down}.sql` 迁移（移除 `auth_session`、`cli_authorization_code`、`cli_access_token` 旧表），同步更新 `infra/deploy/.env.example` 中的 `MIGRATION_EXPECTED_VERSION=9` 与 `scripts/backup/postgres-authority-snapshot.sh`。
 - 更新 `contracts/openapi/openapi.yaml` 并重新生成 `contracts/generated/typescript`，移除 `sessionCookie` 与 `cliBearer` 安全方案，统一为 OAuth 2.0 Bearer。
 - 宿主机 Nginx 配置与 Next.js rewrites 同步将 `/.well-known/oauth-authorization-server`、`/.well-known/jwks.json` 与 `/oauth/{token,revoke,introspect}` 路由至 Go API，`/oauth/authorize` 由 Web 提供授权同意页。

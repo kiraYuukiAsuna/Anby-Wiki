@@ -215,8 +215,6 @@ func (s *Service) SetMachineActorStatus(ctx context.Context, in SetMachineActorS
 			`UPDATE oauth_refresh_token SET revoked_at=COALESCE(revoked_at,now()) WHERE actor_id=$1`,
 			`DELETE FROM oauth_authorization_code WHERE actor_id=$1`,
 			`DELETE FROM oauth_ws_ticket WHERE actor_id=$1`,
-			`UPDATE cli_access_token SET revoked_at=COALESCE(revoked_at,now()) WHERE actor_id=$1`,
-			`DELETE FROM cli_authorization_code WHERE actor_id=$1`,
 		} {
 			if _, err := tx.Exec(ctx, statement, in.ActorID); err != nil {
 				return err

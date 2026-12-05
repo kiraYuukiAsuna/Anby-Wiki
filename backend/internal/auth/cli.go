@@ -14,7 +14,6 @@ import (
 
 var (
 	ErrInvalidCLIInput              = errors.New("auth: invalid CLI authorization input")
-	ErrInvalidCLIAuthorizationCode  = errors.New("auth: invalid CLI authorization code")
 	ErrCLIAuthorizationCodeNotFound = errors.New("auth: CLI authorization code not found")
 	ErrCLITokenNotFound             = errors.New("auth: CLI token not found")
 	ErrActiveCLITokenDeletion       = errors.New("auth: active CLI token cannot be deleted")

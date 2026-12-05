@@ -116,7 +116,7 @@ make ci                 # 全量测试（Go + AI Kernel + Web）+ check + 客户
 ## 2. 生产部署
 
 数据库结构通过 `backend/migrations/` 下的冻结基线 `000001_initial_schema` 与连续编号增量迁移
-（`000002`..`000008`，当前 `MIGRATION_EXPECTED_VERSION=8`）前向演进。发布流程在滚动更新应用容器前
+（`000002`..`000009`，当前 `MIGRATION_EXPECTED_VERSION=9`）前向演进。发布流程在滚动更新应用容器前
 显式执行 `wiki-migrate up` 并校验迁移版本与目标版本一致，应用进程启动时不会自动修改数据库。
 复杂 PDF 与图片导入由 Worker 内置的 Poppler 工具提取原生文本与页图，并经私网 `ai-kernel`
 调用各账号配置的多模态模型完成布局与区域识别。
@@ -251,7 +251,7 @@ Compose 会把机密注入容器环境，因此具有 Docker 管理权限的人�
 | 变量 | 说明 |
 | --- | --- |
 | `RELEASE_ID` | 本地镜像版本标签，只允许字母、数字、点、下划线和连字符 |
-| `MIGRATION_EXPECTED_VERSION` | 迁移目标版本，须等于仓库最新迁移序号（当前为 `8`） |
+| `MIGRATION_EXPECTED_VERSION` | 迁移目标版本，须等于仓库最新迁移序号（当前为 `9`） |
 | `POSTGRES_DB` `POSTGRES_USER` | PostgreSQL 数据库名和用户 |
 | `POSTGRES_PASSWORD` | PostgreSQL 密码；只允许字母、数字、点、下划线和连字符，建议使用 `openssl rand -hex 32` 生成 |
 | `S3_ACCESS_KEY` `S3_SECRET_KEY` | 同时作为 RustFS 凭据与应用 S3 凭据 |

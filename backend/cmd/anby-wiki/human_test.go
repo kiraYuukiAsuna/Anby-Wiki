@@ -10,7 +10,7 @@ import (
 func TestParseHumanAuthExchange(t *testing.T) {
 	input, mode, help, err := parseHumanArguments([]string{
 		"auth", "exchange", "--base-url", "https://anbywiki.example.com",
-		"--code", "anby_code_test", "--no-persist", "--json",
+		"--code", "anby_ac_test", "--no-persist", "--json",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -21,7 +21,7 @@ func TestParseHumanAuthExchange(t *testing.T) {
 	if mode != outputJSON {
 		t.Fatalf("mode=%v want outputJSON", mode)
 	}
-	if input.Action != "auth.exchange" || input.Code != "anby_code_test" ||
+	if input.Action != "auth.exchange" || input.Code != "anby_ac_test" ||
 		input.BaseURL != "https://anbywiki.example.com" {
 		t.Fatalf("unexpected input: %#v", input)
 	}

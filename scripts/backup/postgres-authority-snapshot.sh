@@ -62,7 +62,6 @@ system_runtime_config
 oauth_signing_key
 oauth_client
 account_security_event
-cli_access_token
 working_document
 working_document_update
 working_document_snapshot

@@ -667,13 +667,6 @@ func (s *UserAdminService) DeleteUser(
 			WHERE actor_id=ANY($1::uuid[])`, retiredMachineIDs); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM cli_authorization_code WHERE actor_id=ANY($1::uuid[])`, retiredMachineIDs); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE cli_access_token SET revoked_at=COALESCE(revoked_at,now())
-			WHERE actor_id=ANY($1::uuid[])`, retiredMachineIDs); err != nil {
-			return err
-		}
 		deleted := false
 		for _, statement := range []string{
 			`DELETE FROM oauth_ws_ticket WHERE actor_id=$1`,
@@ -683,9 +676,6 @@ func (s *UserAdminService) DeleteUser(
 			`DELETE FROM oauth_grant WHERE actor_id=$1`,
 			`DELETE FROM account_security_token WHERE actor_id=$1`,
 			`DELETE FROM account_recovery_code WHERE actor_id=$1`,
-			`DELETE FROM cli_authorization_code WHERE actor_id=$1`,
-			`DELETE FROM cli_access_token WHERE actor_id=$1`,
-			`DELETE FROM auth_session WHERE actor_id=$1`,
 			`DELETE FROM actor_role WHERE actor_id=$1`,
 		} {
 			tag, err := tx.Exec(ctx, statement, targetActorID)

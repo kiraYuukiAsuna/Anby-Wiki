@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	authdomain "github.com/anby/wiki/backend/internal/auth"
 	"github.com/anby/wiki/backend/internal/platform/httpx"
 )
@@ -118,7 +120,7 @@ func (a *AuthAPI) register(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusInternalServerError, httpx.CodeInternal, "无法创建账号")
 		return
 	}
-	if !a.recordSessionDevice(w, r, session) {
+	if !a.recordGrantDevice(w, r, session.GrantID) {
 		return
 	}
 	writeAuthResult(w, http.StatusCreated, session)
@@ -145,7 +147,7 @@ func (a *AuthAPI) login(w http.ResponseWriter, r *http.Request) {
 		writeAuthResult(w, http.StatusOK, session)
 		return
 	}
-	if !a.recordSessionDevice(w, r, session) {
+	if !a.recordGrantDevice(w, r, session.GrantID) {
 		return
 	}
 	writeAuthResult(w, http.StatusOK, session)
@@ -343,9 +345,9 @@ func writeAuthResult(w http.ResponseWriter, status int, session authdomain.Sessi
 	httpx.WriteJSON(w, status, payload)
 }
 
-func (a *AuthAPI) recordSessionDevice(w http.ResponseWriter, r *http.Request, session authdomain.Session) bool {
-	if err := a.service.RecordSessionDevice(r.Context(), session.GrantID, r.UserAgent()); err != nil {
-		_ = a.service.RevokeGrant(r.Context(), session.GrantID)
+func (a *AuthAPI) recordGrantDevice(w http.ResponseWriter, r *http.Request, grantID uuid.UUID) bool {
+	if err := a.service.RecordSessionDevice(r.Context(), grantID, r.UserAgent()); err != nil {
+		_ = a.service.RevokeGrant(r.Context(), grantID)
 		securityError(w, r, err)
 		return false
 	}

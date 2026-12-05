@@ -44,9 +44,9 @@ Anby Wiki 是人工与 AI 协同维护的现代百科平台，采用模块化单
   以 SWR 作为唯一服务端数据缓存，Zustand 仅保存本地交互状态。
 - **连续编号数据库迁移**：`backend/migrations/` 由 `cmd/migrate`（golang-migrate v4）
   显式执行，进程启动不自动改库。`000001_initial_schema` 为冻结基线 Schema，
-  `000002` 至 `000008` 为连续编号双向增量迁移（覆盖跨 Wiki 协作角色、页面分享、
+  `000002` 至 `000009` 为连续编号双向增量迁移（覆盖跨 Wiki 协作角色、页面分享、
   分享链接、AI Trust `full_access`、系统运行时配置、26 项内置知识属性、中英页面翻译、
-  数据视图扩展与 OAuth 2.0 授权服务器），生产目标迁移版本为 `MIGRATION_EXPECTED_VERSION=8`。
+  数据视图扩展、OAuth 2.0 授权服务器与移除旧版认证表），生产目标迁移版本为 `MIGRATION_EXPECTED_VERSION=9`。
 
 ## 3. 多租户 Wiki、页面核心与中英双语翻译
 

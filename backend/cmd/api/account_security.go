@@ -54,8 +54,8 @@ func (a *AuthAPI) mutateSecurity(w http.ResponseWriter, r *http.Request) {
 		securityError(w, r, err)
 		return
 	}
-	if result.Session != nil {
-		if !a.recordSessionDevice(w, r, *result.Session) {
+	if result.OAuthTokens != nil {
+		if !a.recordGrantDevice(w, r, result.OAuthTokens.GrantID) {
 			return
 		}
 	}
@@ -114,7 +114,7 @@ func (a *AuthAPI) verifyMFA(w http.ResponseWriter, r *http.Request) {
 		securityError(w, r, err)
 		return
 	}
-	if !a.recordSessionDevice(w, r, session) {
+	if !a.recordGrantDevice(w, r, session.GrantID) {
 		return
 	}
 	writeAuthResult(w, http.StatusOK, session)

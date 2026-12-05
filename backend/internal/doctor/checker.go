@@ -553,8 +553,7 @@ func (c *Checker) checkExpiredAuth(ctx context.Context, issues *[]Issue) error {
 	if err := c.pool.QueryRow(ctx,
 		`SELECT (SELECT count(*) FROM oauth_access_token WHERE expires_at < $1)
 		      + (SELECT count(*) FROM oauth_refresh_token WHERE expires_at < $1)
-		      + (SELECT count(*) FROM oauth_ws_ticket WHERE expires_at < $1 OR used_at IS NOT NULL)
-		      + (SELECT count(*) FROM auth_session WHERE expires_at < $1)`, c.opts.Now,
+		      + (SELECT count(*) FROM oauth_ws_ticket WHERE expires_at < $1 OR used_at IS NOT NULL)`, c.opts.Now,
 	).Scan(&count); err != nil {
 		return fmt.Errorf("doctor: 检查过期认证会话失败: %w", err)
 	}
@@ -564,8 +563,7 @@ func (c *Checker) checkExpiredAuth(ctx context.Context, issues *[]Issue) error {
 			map[string]string{"count": strconv.FormatInt(count, 10)})
 	}
 	if err := c.pool.QueryRow(ctx,
-		`SELECT (SELECT count(*) FROM oauth_authorization_code WHERE expires_at < $1 OR used_at IS NOT NULL)
-		      + (SELECT count(*) FROM cli_authorization_code WHERE expires_at < $1 OR used_at IS NOT NULL)`, c.opts.Now,
+		`SELECT count(*) FROM oauth_authorization_code WHERE expires_at < $1 OR used_at IS NOT NULL`, c.opts.Now,
 	).Scan(&count); err != nil {
 		return fmt.Errorf("doctor: 检查过期授权码失败: %w", err)
 	}
@@ -592,7 +590,6 @@ func CleanupExpiredSessions(ctx context.Context, pool *pgxpool.Pool, now time.Ti
 		`DELETE FROM oauth_ws_ticket WHERE expires_at < $1 OR used_at IS NOT NULL`,
 		`DELETE FROM oauth_access_token WHERE expires_at < $1`,
 		`DELETE FROM oauth_refresh_token WHERE expires_at < $1`,
-		`DELETE FROM auth_session WHERE expires_at < $1`,
 	} {
 		tag, err := tx.Exec(ctx, stmt, now)
 		if err != nil {
@@ -600,17 +597,11 @@ func CleanupExpiredSessions(ctx context.Context, pool *pgxpool.Pool, now time.Ti
 		}
 		expiredTotal += tag.RowsAffected()
 	}
-	var codeTotal int64
-	for _, stmt := range []string{
-		`DELETE FROM oauth_authorization_code WHERE expires_at < $1 OR used_at IS NOT NULL`,
-		`DELETE FROM cli_authorization_code WHERE expires_at < $1 OR used_at IS NOT NULL`,
-	} {
-		tag, err := tx.Exec(ctx, stmt, now)
-		if err != nil {
-			return RepairSummary{}, fmt.Errorf("doctor: 清理过期授权码失败: %w", err)
-		}
-		codeTotal += tag.RowsAffected()
+	tag, err := tx.Exec(ctx, `DELETE FROM oauth_authorization_code WHERE expires_at < $1 OR used_at IS NOT NULL`, now)
+	if err != nil {
+		return RepairSummary{}, fmt.Errorf("doctor: 清理过期授权码失败: %w", err)
 	}
+	codeTotal := tag.RowsAffected()
 	if err := tx.Commit(ctx); err != nil {
 		return RepairSummary{}, err
 	}
