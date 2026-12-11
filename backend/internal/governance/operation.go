@@ -38,6 +38,7 @@ const (
 	OpSupersedeClaim             = "supersede_claim"
 	OpAddClaimSource             = "add_claim_source"
 	OpSetPageEntityBinding       = "set_page_entity_binding"
+	OpLinkPageTranslation        = "link_page_translation"
 	OpAddCollectionMembership    = "add_collection_membership"
 	OpRemoveCollectionMembership = "remove_collection_membership"
 )
@@ -230,6 +231,7 @@ func indexedOperationTargets(operationType string, target *OperationTarget) (*uu
 	}
 	indexedPageID := target.PageID
 	if operationType == OpCreatePage || operationType == OpSetPageEntityBinding ||
+		operationType == OpLinkPageTranslation ||
 		isCollectionOperation(operationType) {
 		// The preallocated Page does not exist until Apply commits.
 		indexedPageID = nil

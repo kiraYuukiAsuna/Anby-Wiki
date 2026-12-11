@@ -112,6 +112,37 @@ func TestSetPageEntityBindingOperationRequiresPrimaryRoleAndLanguage(t *testing.
 	}
 }
 
+func TestLinkPageTranslationOperationValidationAndTargetIndexing(t *testing.T) {
+	baseVersion := 0
+	wikiID, sourcePageID, targetPageID := uuid.New(), uuid.New(), uuid.New()
+	op := OperationV1{
+		SchemaVersion: 1, OperationType: OpLinkPageTranslation,
+		Base:     OperationBase{StateVersion: &baseVersion},
+		Target:   OperationTarget{WikiID: &wikiID, PageID: &sourcePageID},
+		Evidence: []OperationEvidence{},
+		Risk:     OperationRisk{Level: RiskMedium, Reasons: []string{"bilingual pair"}},
+		Payload:  json.RawMessage(`{"target_page_id":"` + targetPageID.String() + `"}`),
+	}
+	raw, _ := json.Marshal(op)
+	if err := ValidateOperationJSON(raw); err != nil {
+		t.Fatalf("valid link_page_translation was rejected: %v", err)
+	}
+	if params := operationParams(uuid.New(), &op); params.TargetPageID != nil {
+		t.Fatal("planned link_page_translation source page ID must not populate existing-page FK index")
+	}
+
+	op.Payload = json.RawMessage(`{}`)
+	raw, _ = json.Marshal(op)
+	if err := ValidateOperationJSON(raw); err == nil {
+		t.Fatal("link_page_translation without target_page_id must be rejected")
+	}
+	op.Payload = json.RawMessage(`{"target_page_id":"` + targetPageID.String() + `","extra":"nope"}`)
+	raw, _ = json.Marshal(op)
+	if err := ValidateOperationJSON(raw); err == nil {
+		t.Fatal("link_page_translation with unknown payload field must be rejected")
+	}
+}
+
 func TestPagePatchEngineBatchApplyPreservesInputAndValidatesOnce(t *testing.T) {
 	pageID := uuid.New()
 	entityID := uuid.New()

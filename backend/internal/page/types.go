@@ -48,6 +48,8 @@ var (
 	ErrWikiNotFound = errors.New("page: 站点不存在")
 	// ErrPageLifecycleStale 页面创建、改名或重定向之后已有其他变更，不能静默补偿。
 	ErrPageLifecycleStale = errors.New("page: 生命周期状态已变化")
+	// ErrTranslationConflict 页面已存在冲突的活跃双语译文绑定。
+	ErrTranslationConflict = errors.New("page: 页面已存在活跃双语译文绑定")
 	// ErrSnapshotStorageUnavailable 冷快照对象存储未配置或对象缺失。
 	ErrSnapshotStorageUnavailable = errors.New("page: Revision 冷存储不可用")
 	// ErrSnapshotIntegrity 冷快照大小、哈希或 AST 校验失败。
@@ -207,6 +209,10 @@ const (
 	EventTypePageRedirected = "page.redirected"
 	// EventTypePageDeleted 审计事件：回滚页面创建时进行软删除。
 	EventTypePageDeleted = "page.deleted"
+	// EventTypePageTranslationLinked 审计事件：受治理建立双语译文页面关联。
+	EventTypePageTranslationLinked = "page.translation_linked"
+	// EventTypePageTranslationUnlinked 审计事件：回滚移除受治理双语译文页面关联。
+	EventTypePageTranslationUnlinked = "page.translation_unlinked"
 	// OutboxEventRevisionPublished Outbox 事件：页面 Revision 已发布，驱动投影重建。
 	OutboxEventRevisionPublished = "page.revision_published"
 	// OutboxEventPageCreated Outbox 事件：页面已创建，驱动未解析链接 Resolver（M3-T04，设计 §5.2）。

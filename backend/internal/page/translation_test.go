@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/anby/wiki/backend/internal/ai"
 	"github.com/anby/wiki/backend/internal/governance"
+	"github.com/anby/wiki/backend/internal/knowledge"
 	"github.com/anby/wiki/backend/internal/page"
 	"github.com/anby/wiki/backend/internal/platform/db"
 	"github.com/anby/wiki/backend/internal/platform/id"
@@ -324,6 +325,177 @@ func TestTranslationLifecycle(t *testing.T) {
 		}
 		if handled == 0 || untouched == 0 {
 			t.Fatalf("handled=%d unrelated pending=%d", handled, untouched)
+		}
+	})
+	t.Run("governed link_page_translation apply and rollback", func(t *testing.T) {
+		txm := db.NewTxManager(pool)
+		ids := id.NewGenerator()
+		govRepo := governance.NewRepository(pool)
+		govSvc := governance.NewService(govRepo, txm, ids)
+		knowledgeSvc := knowledge.NewService(knowledge.NewRepository(pool), page.NewRepository(pool), txm, ids)
+		knowledgePatch := governance.NewKnowledgePatchEngine(knowledgeSvc)
+		authSvc := governance.NewAuthorizationService(pool)
+		reviewSvc := governance.NewReviewService(govRepo, txm, ids, governance.NewRiskEvaluator(knowledgeSvc)).WithAuthorization(authSvc)
+		conflictSvc := governance.NewConflictService(govRepo, service, knowledgeSvc, txm, ids)
+		applySvc := governance.NewApplyService(govRepo, service, governance.NewPagePatchEngine(), knowledgePatch, conflictSvc, txm, ids).WithAuthorization(authSvc)
+		rollbackSvc := governance.NewRollbackService(govRepo, service, knowledgePatch, txm, ids).WithAuthorization(authSvc)
+
+		if _, err := pool.Exec(ctx, `INSERT INTO actor_role(actor_id,wiki_id,role_id)
+			SELECT $1,$2,id FROM role WHERE role_key IN ('reviewer','applier','admin')
+			ON CONFLICT DO NOTHING`, actor, wiki); err != nil {
+			t.Fatal(err)
+		}
+
+		submitApproveApply := func(ops []governance.OperationV1) (*governance.ApplyResult, error) {
+			zero := 0
+			p, err := govSvc.CreateProposal(ctx, governance.CreateProposalParams{
+				WikiID: wiki, TargetType: governance.TargetWiki, TargetID: &wiki,
+				BaseStateVersion: &zero, RiskLevel: governance.RiskMedium,
+				CreatedBy: actor, IdempotencyKey: "link-tr-" + uuid.NewString(),
+			})
+			if err != nil {
+				return nil, err
+			}
+			rawOps := make([][]byte, len(ops))
+			for i := range ops {
+				rawOps[i], err = json.Marshal(ops[i])
+				if err != nil {
+					return nil, err
+				}
+			}
+			if _, err := govSvc.AddOperationsV1(ctx, p.ID, rawOps); err != nil {
+				return nil, err
+			}
+			submitted, err := reviewSvc.SubmitAs(ctx, p.ID, actor)
+			if err != nil {
+				return nil, err
+			}
+			if submitted.ReviewTask != nil {
+				if _, err := reviewSvc.Decide(ctx, wiki, submitted.ReviewTask.ID, actor, true, "approved"); err != nil {
+					return nil, err
+				}
+			}
+			return applySvc.Apply(ctx, p.ID, actor)
+		}
+
+		zero := 0
+		enID, zhID := uuid.New(), uuid.New()
+		createOp := func(pageID uuid.UUID, title, lang string) governance.OperationV1 {
+			payload, _ := json.Marshal(map[string]any{
+				"title": title, "language": lang, "content_model": "block-v1",
+				"initial_ast": document, "summary": "bilingual pilot",
+			})
+			return governance.OperationV1{
+				SchemaVersion: 1, OperationType: governance.OpCreatePage,
+				Base:     governance.OperationBase{StateVersion: &zero},
+				Target:   governance.OperationTarget{WikiID: &wiki, NamespaceID: &namespace, PageID: &pageID},
+				Evidence: []governance.OperationEvidence{{Note: "source"}},
+				Risk:     governance.OperationRisk{Level: governance.RiskMedium, Reasons: []string{"create bilingual page"}},
+				Payload:  payload,
+			}
+		}
+		linkOp := func(srcID, dstID uuid.UUID) governance.OperationV1 {
+			payload, _ := json.Marshal(map[string]any{"target_page_id": dstID})
+			return governance.OperationV1{
+				SchemaVersion: 1, OperationType: governance.OpLinkPageTranslation,
+				Base:     governance.OperationBase{StateVersion: &zero},
+				Target:   governance.OperationTarget{WikiID: &wiki, PageID: &srcID},
+				Evidence: []governance.OperationEvidence{{Note: "pair en and zh-Hans"}},
+				Risk:     governance.OperationRisk{Level: governance.RiskMedium, Reasons: []string{"link bilingual translation"}},
+				Payload:  payload,
+			}
+		}
+
+		applied, err := submitApproveApply([]governance.OperationV1{
+			createOp(enID, "RFC Pilot EN", "en"),
+			createOp(zhID, "RFC Pilot ZH", "zh-Hans"),
+			linkOp(enID, zhID),
+		})
+		if err != nil {
+			t.Fatalf("bilingual apply failed: %v", err)
+		}
+		trFromEN, err := service.Translation(ctx, enID)
+		if err != nil || trFromEN == nil || trFromEN.Status != "done" || trFromEN.TargetPageID == nil || *trFromEN.TargetPageID != zhID || trFromEN.EventID != uuid.Nil {
+			t.Fatalf("unexpected EN translation: %+v err=%v", trFromEN, err)
+		}
+		trFromZH, err := service.Translation(ctx, zhID)
+		if err != nil || trFromZH == nil || trFromZH.SourcePageID != enID || trFromZH.Status != "done" {
+			t.Fatalf("unexpected ZH reverse translation: %+v err=%v", trFromZH, err)
+		}
+
+		// Conflicting second link on an already linked page must be rejected.
+		otherZH := uuid.New()
+		if _, err := submitApproveApply([]governance.OperationV1{
+			createOp(otherZH, "RFC Pilot ZH Duplicate", "zh-Hans"),
+			linkOp(enID, otherZH),
+		}); !errors.Is(err, page.ErrTranslationConflict) {
+			t.Fatalf("expected ErrTranslationConflict, got %v", err)
+		}
+
+		// Same-language pair must be rejected.
+		enA, enB := uuid.New(), uuid.New()
+		if _, err := submitApproveApply([]governance.OperationV1{
+			createOp(enA, "Same Lang A", "en"),
+			createOp(enB, "Same Lang B", "en"),
+			linkOp(enA, enB),
+		}); !errors.Is(err, page.ErrInvalidTranslation) {
+			t.Fatalf("expected ErrInvalidTranslation for same language, got %v", err)
+		}
+
+		// Rollback must unlink page_translation and soft-delete both created pages.
+		rb, err := rollbackSvc.Rollback(ctx, applied.ChangeBatchID, actor)
+		if err != nil {
+			t.Fatalf("bilingual rollback failed: %v", err)
+		}
+		if len(rb.DeletedPageIDs) != 2 {
+			t.Fatalf("expected 2 deleted pages, got %v", rb.DeletedPageIDs)
+		}
+		if trAfter, err := service.Translation(ctx, enID); err != nil || trAfter != nil {
+			t.Fatalf("expected translation removed after rollback, got %+v err=%v", trAfter, err)
+		}
+
+		// Direct link supersedes a pending async translation request and blocks stale completion.
+		existingEN, err := service.CreatePage(ctx, page.CreatePageParams{WikiID: wiki, NamespaceID: namespace, Title: "Pending Async EN", Language: "English", ActorID: actor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Publish(ctx, page.PublishParams{PageID: existingEN.ID, ActorID: actor, AST: document}); err != nil {
+			t.Fatal(err)
+		}
+		pendingTask, err := service.RequestTranslation(ctx, existingEN.ID, actor)
+		if err != nil || pendingTask == nil || pendingTask.Status != "pending" {
+			t.Fatalf("expected pending async translation: %+v err=%v", pendingTask, err)
+		}
+		manualZH := uuid.New()
+		superseded, err := submitApproveApply([]governance.OperationV1{
+			createOp(manualZH, "Pending Async ZH Manual", "zh-Hans"),
+			linkOp(existingEN.ID, manualZH),
+		})
+		if err != nil {
+			t.Fatalf("supersede pending translation failed: %v", err)
+		}
+		linked, err := service.Translation(ctx, existingEN.ID)
+		if err != nil || linked == nil || linked.Status != "done" || linked.TargetPageID == nil || *linked.TargetPageID != manualZH {
+			t.Fatalf("unexpected superseded translation: %+v err=%v", linked, err)
+		}
+		lateTitle := "Stale Async Orphan " + uuid.NewString()
+		if err := service.CompleteTranslation(ctx, *pendingTask, lateTitle, document, allow); err != nil {
+			t.Fatal(err)
+		}
+		var orphanExists bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM page WHERE display_title=$1)`, lateTitle).Scan(&orphanExists); err != nil || orphanExists {
+			t.Fatalf("stale async completion must not publish after direct link: exists=%v err=%v", orphanExists, err)
+		}
+		// Rolling back the manualZH batch unlinks existingEN while leaving existingEN intact.
+		if _, err := rollbackSvc.Rollback(ctx, superseded.ChangeBatchID, actor); err != nil {
+			t.Fatalf("rollback of link-to-existing batch failed: %v", err)
+		}
+		if tr, err := service.Translation(ctx, existingEN.ID); err != nil || tr != nil {
+			t.Fatalf("expected existingEN unlinked after rollback: %+v err=%v", tr, err)
+		}
+		liveEN, err := service.GetPage(ctx, existingEN.ID)
+		if err != nil || liveEN.DeletedAt != nil {
+			t.Fatalf("existingEN must remain live after rollback: %+v err=%v", liveEN, err)
 		}
 	})
 }

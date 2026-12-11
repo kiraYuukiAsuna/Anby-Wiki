@@ -20,6 +20,13 @@ type languageVariants struct {
 	Status string            `json:"status"`
 }
 
+func normalizedVariantLanguage(language string) string {
+	if normalized := page.NormalizeLanguage(language); normalized != "" {
+		return normalized
+	}
+	return language
+}
+
 func (a *ReadAPI) listPageTranslations(w http.ResponseWriter, r *http.Request) {
 	pageID, ok := pageIDFrom(w, r)
 	if !ok {
@@ -33,7 +40,7 @@ func (a *ReadAPI) listPageTranslations(w http.ResponseWriter, r *http.Request) {
 	if !a.authorizeReadPage(w, r, p.ID) {
 		return
 	}
-	result := languageVariants{Items: []languageVariant{{p.ID, p.Language, p.DisplayTitle}}, Status: "none"}
+	result := languageVariants{Items: []languageVariant{{p.ID, normalizedVariantLanguage(p.Language), p.DisplayTitle}}, Status: "none"}
 	t, err := a.pages.Translation(r.Context(), pageID)
 	if err != nil {
 		serviceError(w, r, err)
@@ -59,7 +66,7 @@ func (a *ReadAPI) listPageTranslations(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if target.DeletedAt == nil && (a.auth == nil || a.auth.CheckReadPage(r.Context(), actorID, p.WikiID, target.ID) == nil) {
-			result.Items = append(result.Items, languageVariant{target.ID, target.Language, target.DisplayTitle})
+			result.Items = append(result.Items, languageVariant{target.ID, normalizedVariantLanguage(target.Language), target.DisplayTitle})
 		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, result)

@@ -242,6 +242,9 @@ docs/OperationInsertCitationReference.md
 docs/OperationInsertClaimReference.md
 docs/OperationInsertEntityReference.md
 docs/OperationInsertPageReference.md
+docs/OperationLinkPageTranslation.md
+docs/OperationLinkPageTranslationAllOfPayload.md
+docs/OperationLinkPageTranslationAllOfTarget.md
 docs/OperationMergeEntity.md
 docs/OperationMergeEntityAllOfPayload.md
 docs/OperationMoveBlock.md
@@ -606,6 +609,9 @@ models/OperationInsertCitationReference.ts
 models/OperationInsertClaimReference.ts
 models/OperationInsertEntityReference.ts
 models/OperationInsertPageReference.ts
+models/OperationLinkPageTranslation.ts
+models/OperationLinkPageTranslationAllOfPayload.ts
+models/OperationLinkPageTranslationAllOfTarget.ts
 models/OperationMergeEntity.ts
 models/OperationMergeEntityAllOfPayload.ts
 models/OperationMoveBlock.ts

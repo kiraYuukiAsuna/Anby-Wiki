@@ -970,7 +970,8 @@ func governanceError(w http.ResponseWriter, r *http.Request, err error) {
 		errors.Is(err, governance.ErrInvalidBulkReviewCursor),
 		errors.Is(err, governance.ErrInvalidBulkReviewStatus):
 		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, err.Error())
-	case errors.Is(err, governance.ErrInvalidProposal), errors.Is(err, governance.ErrInvalidOperation), errors.Is(err, governance.ErrProposalHasNoOps):
+	case errors.Is(err, governance.ErrInvalidProposal), errors.Is(err, governance.ErrInvalidOperation), errors.Is(err, governance.ErrProposalHasNoOps),
+		errors.Is(err, page.ErrInvalidTranslation):
 		httpx.WriteError(w, r, http.StatusUnprocessableEntity, httpx.CodeValidationFailed, err.Error())
 	case errors.Is(err, knowledge.ErrSelfReferentialClaim),
 		errors.Is(err, knowledge.ErrSubjectTypeMismatch),
@@ -994,6 +995,7 @@ func governanceError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, governance.ErrInvalidTransition), errors.Is(err, governance.ErrProposalNotDraft),
 		errors.Is(err, governance.ErrPatchTargetModified), errors.Is(err, governance.ErrMergeConflict),
 		errors.Is(err, governance.ErrIdentityConflict), errors.Is(err, page.ErrTitleConflict),
+		errors.Is(err, page.ErrTranslationConflict),
 		errors.Is(err, knowledge.ErrDuplicateEntityKey), errors.Is(err, knowledge.ErrBindingExists),
 		errors.Is(err, governance.ErrRollbackStale), errors.Is(err, governance.ErrApprovalRequired),
 		errors.Is(err, governance.ErrBulkReviewIncomplete), errors.Is(err, governance.ErrBulkReviewPaused),

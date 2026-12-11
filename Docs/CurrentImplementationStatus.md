@@ -44,9 +44,9 @@ Anby Wiki 是人工与 AI 协同维护的现代百科平台，采用模块化单
   以 SWR 作为唯一服务端数据缓存，Zustand 仅保存本地交互状态。
 - **连续编号数据库迁移**：`backend/migrations/` 由 `cmd/migrate`（golang-migrate v4）
   显式执行，进程启动不自动改库。`000001_initial_schema` 为冻结基线 Schema，
-  `000002` 至 `000009` 为连续编号双向增量迁移（覆盖跨 Wiki 协作角色、页面分享、
+  `000002` 至 `000010` 为连续编号双向增量迁移（覆盖跨 Wiki 协作角色、页面分享、
   分享链接、AI Trust `full_access`、系统运行时配置、26 项内置知识属性、中英页面翻译、
-  数据视图扩展、OAuth 2.0 授权服务器与移除旧版认证表），生产目标迁移版本为 `MIGRATION_EXPECTED_VERSION=9`。
+  数据视图扩展、OAuth 2.0 授权服务器、移除旧版认证表与受治理双语直连译文关联），生产目标迁移版本为 `MIGRATION_EXPECTED_VERSION=10`。
 
 ## 3. 多租户 Wiki、页面核心与中英双语翻译
 
@@ -74,7 +74,8 @@ Anby Wiki 是人工与 AI 协同维护的现代百科平台，采用模块化单
   同事务写入 `page.translation_requested` Outbox 事件触发后台翻译，阅读页亦提供中英
   切换、手动发起翻译与失败重试入口。翻译仅替换 AST 文本槽位（含公式说明、按钮文案及
   HTML 块文本 token），保留 Block ID、结构层级、代码、公式表达式、媒体资源与各类引用；
-  源批次补偿回滚同事务取消未发布的在途翻译任务。
+  源批次补偿回滚同事务取消未发布的在途翻译任务。同时支持经 `ProposalOperation` v1 的
+  `link_page_translation`（ADR-0027）在治理提案内原子关联同 Wiki 已发布的中英页面并可整批回滚。
 
 ## 4. 实时与离线协作编辑
 
@@ -157,8 +158,8 @@ HTML、纯文本、JSON、CSV）：
 
 ## 7. 治理、投影检索与平台安全运维
 
-- **Proposal 治理与 AI Trust**：`ProposalOperation` v1 覆盖 24 类页面补丁、新页创建、
-  实体/事实变更、页面主实体绑定与专题成员写入。`ConflictService` 检测跨页 Revision/Block
+- **Proposal 治理与 AI Trust**：`ProposalOperation` v1 覆盖 25 类页面补丁、新页创建、
+  实体/事实变更、页面主实体绑定、双语译文页面关联与专题成员写入。`ConflictService` 检测跨页 Revision/Block
   哈希、Claim 状态与标题/实体身份冲突；`ApplyService` 在单事务内通过 `ChangeBatch` 原子
   写入并记录审计与 Outbox；`RollbackService` 按账本整批补偿回滚。`/governance/ai-trust`
   管理 `ai`/`import` 机器 Actor、抽样复核比例，以及仅对导入提案自动批准应用的

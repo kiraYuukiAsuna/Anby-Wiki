@@ -206,6 +206,8 @@ func (s *ApplyService) Apply(ctx context.Context, proposalID, actorID uuid.UUID)
 					}
 				case isPageContentOperation(ops[i].OperationType):
 					// Content operations are applied as one immutable Revision below.
+				case isPageTranslationOperation(ops[i].OperationType):
+					// Translation links run after page creation and content publish below.
 				default:
 					return fmt.Errorf("%w: page target operation=%s", ErrUnsupportedOperation, ops[i].OperationType)
 				}
@@ -225,6 +227,19 @@ func (s *ApplyService) Apply(ctx context.Context, proposalID, actorID uuid.UUID)
 				result.RevisionID = &rev.ID
 				result.RevisionIDs = appendUniqueUUID(result.RevisionIDs, rev.ID)
 				result.PageIDs = appendUniqueUUID(result.PageIDs, *locked.TargetID)
+			}
+			for i := range ops {
+				if !isPageTranslationOperation(ops[i].OperationType) {
+					continue
+				}
+				sourceID, targetID, err := s.applyPageTranslationInTx(
+					ctx, tx, locked, ops[i], actorID, batchID,
+				)
+				if err != nil {
+					return err
+				}
+				result.PageIDs = appendUniqueUUID(result.PageIDs, sourceID)
+				result.PageIDs = appendUniqueUUID(result.PageIDs, targetID)
 			}
 		} else if locked.TargetType == TargetWiki {
 			if err := s.applyWikiOperationsInTx(
@@ -489,6 +504,8 @@ func (s *ApplyService) applyWikiOperationsInTx(
 		case isPageContentOperation(ops[i].OperationType):
 			// One immutable Revision per target page is published after all
 			// lifecycle and knowledge dependencies have been applied.
+		case isPageTranslationOperation(ops[i].OperationType):
+			// Translation links run after all pages are created and published below.
 		case isCollectionOperation(ops[i].OperationType):
 			// Memberships use the published page revision after all page writes.
 		case isKnowledgeOperation(ops[i].OperationType):
@@ -548,6 +565,17 @@ func (s *ApplyService) applyWikiOperationsInTx(
 		result.RevisionID = &revision.ID
 		result.RevisionIDs = appendUniqueUUID(result.RevisionIDs, revision.ID)
 		result.PageIDs = appendUniqueUUID(result.PageIDs, pageID)
+	}
+	for _, op := range ops {
+		if !isPageTranslationOperation(op.OperationType) {
+			continue
+		}
+		sourceID, targetID, err := s.applyPageTranslationInTx(ctx, tx, proposal, op, actorID, batchID)
+		if err != nil {
+			return err
+		}
+		result.PageIDs = appendUniqueUUID(result.PageIDs, sourceID)
+		result.PageIDs = appendUniqueUUID(result.PageIDs, targetID)
 	}
 	for _, op := range ops {
 		if !isCollectionOperation(op.OperationType) {
@@ -657,6 +685,28 @@ func (s *ApplyService) validateWikiOperationTargets(
 				ctx, tx, wikiID, op, plannedEntityIDs,
 			); err != nil {
 				return err
+			}
+		case isPageTranslationOperation(op.OperationType):
+			if op.Target.WikiID == nil || *op.Target.WikiID != wikiID ||
+				op.Target.PageID == nil || *op.Target.PageID == uuid.Nil {
+				return ErrInvalidOperation
+			}
+			var payload linkPageTranslationOperationPayload
+			if err := decodeOperationPayload(op.Payload, &payload); err != nil {
+				return err
+			}
+			if payload.TargetPageID == uuid.Nil || payload.TargetPageID == *op.Target.PageID {
+				return ErrInvalidOperation
+			}
+			if _, planned := plannedPageIDs[*op.Target.PageID]; !planned {
+				if err := requireLiveWikiPage(*op.Target.PageID, true); err != nil {
+					return err
+				}
+			}
+			if _, planned := plannedPageIDs[payload.TargetPageID]; !planned {
+				if err := requireLiveWikiPage(payload.TargetPageID, true); err != nil {
+					return err
+				}
 			}
 		case isCollectionOperation(op.OperationType):
 			if s.collections == nil || op.Target.CollectionID == nil ||

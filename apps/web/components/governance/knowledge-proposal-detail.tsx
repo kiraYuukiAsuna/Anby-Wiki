@@ -8,6 +8,7 @@ const OPERATION_LABEL: Record<string, string> = {
   create_page: "创建页面", insert_block: "追加内容块", replace_block: "更新内容块",
   create_entity: "创建实体", merge_entity: "合并实体", create_claim: "创建事实",
   supersede_claim: "更新事实", add_claim_source: "补充事实来源",
+  link_page_translation: "关联双语译文",
   add_collection_membership: "加入专题", remove_collection_membership: "移出专题",
 };
 
@@ -26,6 +27,7 @@ function operationSummary(operation: Proposal["operations"][number]["operation"]
   if (operation.operationType === "replace_block") return `替换已有内容块 ${operation.target.blockId ?? ""}`;
   if (operation.operationType === "create_entity") return `创建 ${operation.payload.typeKey} 实体`;
   if (operation.operationType === "create_claim" || operation.operationType === "supersede_claim") return `属性 ${operation.payload.propertyKey}`;
+  if (operation.operationType === "link_page_translation") return `关联目标译文页面 ${operation.payload.targetPageId}`;
   if (operation.operationType === "add_collection_membership" || operation.operationType === "remove_collection_membership") return Array.from(operation.risk.reasons).join("；");
   return null;
 }

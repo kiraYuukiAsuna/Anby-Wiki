@@ -96,6 +96,13 @@ import {
     OperationInsertPageReferenceFromJSONTyped,
     OperationInsertPageReferenceToJSON,
 } from './OperationInsertPageReference';
+import type { OperationLinkPageTranslation } from './OperationLinkPageTranslation';
+import {
+    instanceOfOperationLinkPageTranslation,
+    OperationLinkPageTranslationFromJSON,
+    OperationLinkPageTranslationFromJSONTyped,
+    OperationLinkPageTranslationToJSON,
+} from './OperationLinkPageTranslation';
 import type { OperationMergeEntity } from './OperationMergeEntity';
 import {
     instanceOfOperationMergeEntity,
@@ -186,7 +193,7 @@ import {
  *
  * @export
  */
-export type ProposalOperationV1 = { operationType: 'add_claim_source' } & OperationAddClaimSource | { operationType: 'add_collection_membership' } & OperationAddCollectionMembership | { operationType: 'create_claim' } & OperationCreateClaim | { operationType: 'create_entity' } & OperationCreateEntity | { operationType: 'create_page' } & OperationCreatePage | { operationType: 'create_redirect' } & OperationCreateRedirect | { operationType: 'delete_block' } & OperationDeleteBlock | { operationType: 'insert_block' } & OperationInsertBlock | { operationType: 'insert_citation_reference' } & OperationInsertCitationReference | { operationType: 'insert_claim_reference' } & OperationInsertClaimReference | { operationType: 'insert_entity_reference' } & OperationInsertEntityReference | { operationType: 'insert_page_reference' } & OperationInsertPageReference | { operationType: 'merge_entity' } & OperationMergeEntity | { operationType: 'move_block' } & OperationMoveBlock | { operationType: 'remove_collection_membership' } & OperationRemoveCollectionMembership | { operationType: 'rename_page' } & OperationRenamePage | { operationType: 'replace_block' } & OperationReplaceBlock | { operationType: 'retarget_citation_reference' } & OperationRetargetCitationReference | { operationType: 'retarget_claim_reference' } & OperationRetargetClaimReference | { operationType: 'retarget_entity_reference' } & OperationRetargetEntityReference | { operationType: 'retarget_external_link' } & OperationRetargetExternalLink | { operationType: 'retarget_page_reference' } & OperationRetargetPageReference | { operationType: 'set_page_entity_binding' } & OperationSetPageEntityBinding | { operationType: 'supersede_claim' } & OperationSupersedeClaim;
+export type ProposalOperationV1 = { operationType: 'add_claim_source' } & OperationAddClaimSource | { operationType: 'add_collection_membership' } & OperationAddCollectionMembership | { operationType: 'create_claim' } & OperationCreateClaim | { operationType: 'create_entity' } & OperationCreateEntity | { operationType: 'create_page' } & OperationCreatePage | { operationType: 'create_redirect' } & OperationCreateRedirect | { operationType: 'delete_block' } & OperationDeleteBlock | { operationType: 'insert_block' } & OperationInsertBlock | { operationType: 'insert_citation_reference' } & OperationInsertCitationReference | { operationType: 'insert_claim_reference' } & OperationInsertClaimReference | { operationType: 'insert_entity_reference' } & OperationInsertEntityReference | { operationType: 'insert_page_reference' } & OperationInsertPageReference | { operationType: 'link_page_translation' } & OperationLinkPageTranslation | { operationType: 'merge_entity' } & OperationMergeEntity | { operationType: 'move_block' } & OperationMoveBlock | { operationType: 'remove_collection_membership' } & OperationRemoveCollectionMembership | { operationType: 'rename_page' } & OperationRenamePage | { operationType: 'replace_block' } & OperationReplaceBlock | { operationType: 'retarget_citation_reference' } & OperationRetargetCitationReference | { operationType: 'retarget_claim_reference' } & OperationRetargetClaimReference | { operationType: 'retarget_entity_reference' } & OperationRetargetEntityReference | { operationType: 'retarget_external_link' } & OperationRetargetExternalLink | { operationType: 'retarget_page_reference' } & OperationRetargetPageReference | { operationType: 'set_page_entity_binding' } & OperationSetPageEntityBinding | { operationType: 'supersede_claim' } & OperationSupersedeClaim;
 
 export function ProposalOperationV1FromJSON(json: any): ProposalOperationV1 {
     return ProposalOperationV1FromJSONTyped(json, false);
@@ -221,6 +228,8 @@ export function ProposalOperationV1FromJSONTyped(json: any, ignoreDiscriminator:
             return Object.assign({}, OperationInsertEntityReferenceFromJSONTyped(json, true), { operationType: 'insert_entity_reference' } as const);
         case 'insert_page_reference':
             return Object.assign({}, OperationInsertPageReferenceFromJSONTyped(json, true), { operationType: 'insert_page_reference' } as const);
+        case 'link_page_translation':
+            return Object.assign({}, OperationLinkPageTranslationFromJSONTyped(json, true), { operationType: 'link_page_translation' } as const);
         case 'merge_entity':
             return Object.assign({}, OperationMergeEntityFromJSONTyped(json, true), { operationType: 'merge_entity' } as const);
         case 'move_block':
@@ -283,6 +292,8 @@ export function ProposalOperationV1ToJSONTyped(value?: ProposalOperationV1 | nul
             return Object.assign({}, OperationInsertEntityReferenceToJSON(value), { 'operation_type': 'insert_entity_reference' } as const);
         case 'insert_page_reference':
             return Object.assign({}, OperationInsertPageReferenceToJSON(value), { 'operation_type': 'insert_page_reference' } as const);
+        case 'link_page_translation':
+            return Object.assign({}, OperationLinkPageTranslationToJSON(value), { 'operation_type': 'link_page_translation' } as const);
         case 'merge_entity':
             return Object.assign({}, OperationMergeEntityToJSON(value), { 'operation_type': 'merge_entity' } as const);
         case 'move_block':

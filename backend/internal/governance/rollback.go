@@ -358,6 +358,10 @@ func (s *RollbackService) applyAuditInverse(
 		return s.rollbackRedirectEvent(
 			ctx, tx, event, batchID, actorID, result,
 		)
+	case page.EventTypePageTranslationLinked:
+		return s.rollbackPageTranslationLinkedEvent(
+			ctx, tx, event, batchID, actorID, result,
+		)
 	case "entity.created":
 		return s.rollbackEntityCreatedEvent(
 			ctx, tx, event, batchID, actorID, result,
@@ -385,6 +389,42 @@ func (s *RollbackService) applyAuditInverse(
 			ErrUnsupportedOperation, event.EventType,
 		)
 	}
+}
+
+type pageTranslationLinkedLedger struct {
+	SourcePageID uuid.UUID `json:"source_page_id"`
+	TargetPageID uuid.UUID `json:"target_page_id"`
+}
+
+func (s *RollbackService) rollbackPageTranslationLinkedEvent(
+	ctx context.Context,
+	tx pgx.Tx,
+	event BatchAuditEvent,
+	batchID, actorID uuid.UUID,
+	result *RollbackResult,
+) error {
+	if event.AggregateType != page.AggregateTypePage || s.pages == nil {
+		return invalidLedger(event)
+	}
+	var payload pageTranslationLinkedLedger
+	if err := decodeLedger(event, &payload); err != nil {
+		return err
+	}
+	if payload.SourcePageID == uuid.Nil {
+		payload.SourcePageID = event.AggregateID
+	}
+	if payload.SourcePageID != event.AggregateID || payload.TargetPageID == uuid.Nil {
+		return invalidLedger(event)
+	}
+	if err := s.pages.RollbackLinkedTranslationInTx(
+		ctx, tx, payload.SourcePageID, payload.TargetPageID, actorID, batchID,
+	); err != nil {
+		return err
+	}
+	result.CompensatedPageIDs = appendUniqueUUID(
+		result.CompensatedPageIDs, payload.SourcePageID,
+	)
+	return nil
 }
 
 type pageEntityBindingLedger struct {

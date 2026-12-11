@@ -29,6 +29,7 @@
         { "$ref": "#/$defs/supersede_claim" },
         { "$ref": "#/$defs/add_claim_source" },
         { "$ref": "#/$defs/set_page_entity_binding" },
+        { "$ref": "#/$defs/link_page_translation" },
         { "$ref": "#/$defs/add_collection_membership" },
         { "$ref": "#/$defs/remove_collection_membership" }
       ]
@@ -121,6 +122,7 @@
             "supersede_claim",
             "add_claim_source",
             "set_page_entity_binding",
+            "link_page_translation",
             "add_collection_membership",
             "remove_collection_membership"
           ]
@@ -262,6 +264,21 @@
         "operation_type": { "const": "set_page_entity_binding" },
         "target": { "required": ["wiki_id", "page_id", "entity_id"] },
         "payload": { "$ref": "#/$defs/set_page_entity_binding_payload" }
+      }
+    },
+    "link_page_translation_payload": {
+      "type": "object",
+      "properties": {
+        "target_page_id": { "$ref": "#/$defs/uuid" }
+      },
+      "required": ["target_page_id"],
+      "additionalProperties": false
+    },
+    "link_page_translation": {
+      "properties": {
+        "operation_type": { "const": "link_page_translation" },
+        "target": { "required": ["wiki_id", "page_id"] },
+        "payload": { "$ref": "#/$defs/link_page_translation_payload" }
       }
     },
     "add_collection_membership_payload": {

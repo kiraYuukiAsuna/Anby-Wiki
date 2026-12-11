@@ -15,4 +15,6 @@
 
 `add_collection_membership` 必须提供 `sort_key`。以 Collection 为目标的提案仍需显式指定 `source_revision_id`；以 Wiki 为目标的提案对当前 Wiki 内的页面可省略该字段，Apply 会在本批次所有页面发布完成后自动绑定其最新 Revision。Wiki 级提案仅支持向现有手动专题添加页面成员，禁止跨 Wiki 操作，也不允许写入规则或动态集合。若页面已在目标专题中，操作会保留原有成员元数据且不生成新增审计记录，避免回滚时误删既有归属。
 
+`link_page_translation` 在 `target` 中指定源页面的 `{ wiki_id, page_id }`，在 `payload` 中指定 `{ target_page_id }`；两页均支持引用同一 `Proposal` 内预分配的 `create_page` UUID 或既有已发布页面。Apply 会在本批次页面创建与正文发布完成后执行关联，校验两页同 Wiki、未删除、均已发布且分属相反的双语语言（`en` ↔ `zh-Hans`），并在回滚时移除本批次建立的直连译文关系。
+
 本项目尚处预发布阶段，`schema_version=1` 在冻结前允许直接替换；冻结后，任何删除字段、改变既有语义或新增必填字段的变更都必须新建 v2。

@@ -7571,6 +7571,23 @@ components:
                   type: string
                   minLength: 1
                   maxLength: 64
+    OperationLinkPageTranslation:
+      allOf:
+        - $ref: "#/components/schemas/ProposalOperationEnvelope"
+        - type: object
+          properties:
+            operation_type: { type: string, enum: [link_page_translation] }
+            target:
+              allOf:
+                - $ref: "#/components/schemas/OperationTarget"
+                - type: object
+                  required: [wiki_id, page_id]
+            payload:
+              type: object
+              required: [target_page_id]
+              additionalProperties: false
+              properties:
+                target_page_id: { type: string, format: uuid }
     OperationAddCollectionMembership:
       allOf:
         - $ref: "#/components/schemas/ProposalOperationEnvelope"
@@ -7622,6 +7639,7 @@ components:
           supersede_claim: "#/components/schemas/OperationSupersedeClaim"
           add_claim_source: "#/components/schemas/OperationAddClaimSource"
           set_page_entity_binding: "#/components/schemas/OperationSetPageEntityBinding"
+          link_page_translation: "#/components/schemas/OperationLinkPageTranslation"
           add_collection_membership: "#/components/schemas/OperationAddCollectionMembership"
           remove_collection_membership: "#/components/schemas/OperationRemoveCollectionMembership"
       oneOf:
@@ -7647,6 +7665,7 @@ components:
         - { $ref: "#/components/schemas/OperationSupersedeClaim" }
         - { $ref: "#/components/schemas/OperationAddClaimSource" }
         - { $ref: "#/components/schemas/OperationSetPageEntityBinding" }
+        - { $ref: "#/components/schemas/OperationLinkPageTranslation" }
         - { $ref: "#/components/schemas/OperationAddCollectionMembership" }
         - { $ref: "#/components/schemas/OperationRemoveCollectionMembership" }
     ProposalOperationRecord:

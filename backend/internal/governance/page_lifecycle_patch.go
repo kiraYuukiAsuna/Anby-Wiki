@@ -35,6 +35,10 @@ type createRedirectOperationPayload struct {
 	TargetInterwiki     string     `json:"target_interwiki"`
 }
 
+type linkPageTranslationOperationPayload struct {
+	TargetPageID uuid.UUID `json:"target_page_id"`
+}
+
 type pageLifecycleResult struct {
 	PageID     *uuid.UUID
 	RevisionID *uuid.UUID
@@ -47,6 +51,10 @@ func isPageLifecycleOperation(operationType string) bool {
 	default:
 		return false
 	}
+}
+
+func isPageTranslationOperation(operationType string) bool {
+	return operationType == OpLinkPageTranslation
 }
 
 func isPageContentOperation(operationType string) bool {
@@ -206,6 +214,58 @@ func (s *ApplyService) applyPageLifecycleInTx(
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrUnsupportedOperation, op.OperationType)
 	}
+}
+
+func (s *ApplyService) applyPageTranslationInTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	proposal *Proposal,
+	op OperationV1,
+	actorID, changeBatchID uuid.UUID,
+) (uuid.UUID, uuid.UUID, error) {
+	if s.pages == nil {
+		return uuid.Nil, uuid.Nil, fmt.Errorf("%w: Page 领域服务未装配", ErrUnsupportedOperation)
+	}
+	if op.OperationType != OpLinkPageTranslation || op.Target.WikiID == nil ||
+		op.Target.PageID == nil || *op.Target.PageID == uuid.Nil {
+		return uuid.Nil, uuid.Nil, ErrInvalidOperation
+	}
+	wikiID := wikiIDForProposal(proposal)
+	if wikiID == uuid.Nil || *op.Target.WikiID != wikiID {
+		return uuid.Nil, uuid.Nil, ErrInvalidOperation
+	}
+	if proposal.TargetType == TargetPage &&
+		(proposal.TargetID == nil || *proposal.TargetID != *op.Target.PageID) {
+		return uuid.Nil, uuid.Nil, ErrInvalidOperation
+	}
+	if proposal.TargetType != TargetPage && proposal.TargetType != TargetWiki {
+		return uuid.Nil, uuid.Nil, ErrInvalidOperation
+	}
+	var payload linkPageTranslationOperationPayload
+	if err := decodeOperationPayload(op.Payload, &payload); err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	if payload.TargetPageID == uuid.Nil || payload.TargetPageID == *op.Target.PageID {
+		return uuid.Nil, uuid.Nil, ErrInvalidOperation
+	}
+	if s.auth != nil {
+		if err := s.auth.CheckTx(ctx, tx, actorID, wikiID, ActionEdit, op.Target.PageID); err != nil {
+			return uuid.Nil, uuid.Nil, err
+		}
+		if err := s.auth.CheckTx(ctx, tx, actorID, wikiID, ActionEdit, &payload.TargetPageID); err != nil {
+			return uuid.Nil, uuid.Nil, err
+		}
+	}
+	if _, err := s.pages.LinkTranslationInTx(ctx, tx, page.LinkTranslationParams{
+		WikiID:        wikiID,
+		SourcePageID:  *op.Target.PageID,
+		TargetPageID:  payload.TargetPageID,
+		ActorID:       actorID,
+		ChangeBatchID: &changeBatchID,
+	}); err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	return *op.Target.PageID, payload.TargetPageID, nil
 }
 
 func (s *ApplyService) requirePageInProposalWikiInTx(

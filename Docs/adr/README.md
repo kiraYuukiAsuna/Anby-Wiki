@@ -28,6 +28,7 @@
 | [ADR-0024](./0024-native-cross-origin-protection.md) | Go 标准库浏览器写请求来源校验 | 已接受 |
 | [ADR-0025](./0025-account-security-and-system-administration.md) | 邮箱恢复、TOTP 与独立系统管理台 | 已接受 |
 | [ADR-0026](./0026-oauth2-authorization-server-and-bearer-auth.md) | OAuth 2.0 授权服务器与全端 Bearer 鉴权 | 已接受 |
+| [ADR-0027](./0027-governed-page-translation-linking.md) | 受治理的双语页面译文关联（`link_page_translation`） | 已接受 |
 
 新增 ADR 规则：编号只增不复用；状态为「提议 / 已接受 / 已废弃 / 被 ADR-XXXX 取代」；
 涉及核心架构、公共契约或跨模块边界的决策变更必须先更新 ADR 再改代码。
