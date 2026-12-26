@@ -87,7 +87,7 @@ export default function EntityDetailPage() {
           entityTypeKey={detail.entityType.typeKey}
           entityTypeName={detail.entityType.name}
           status={detail.status}
-          mergedIntoEntityId={detail.mergedIntoEntityId}
+          mergedIntoEntityId={detail.mergedIntoEntityId ?? undefined}
           sourceLabelCount={detail.labels.length}
           sourceAliasCount={detail.aliases.length}
           sourcePageCount={usages.totalPageCount}

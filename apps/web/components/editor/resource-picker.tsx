@@ -16,7 +16,7 @@ export type MediaKind = "image" | "video" | "audio" | "file" | "pdf";
 export type ResourceChoice = { id: string; label: string; description?: string; pageId?: string };
 const names: Record<ResourceKind, string> = { page: "页面", heading: "章节", entity: "实体", claim: "事实", citation: "引文", member: "人员", component: "组件", asset: "文件" };
 
-export async function loadResourceChoices(kind: ResourceKind, query: string, cursor: string, mediaKind?: MediaKind, pageId?: string): Promise<{ items: ResourceChoice[]; nextCursor?: string }> {
+export async function loadResourceChoices(kind: ResourceKind, query: string, cursor: string, mediaKind?: MediaKind, pageId?: string): Promise<{ items: ResourceChoice[]; nextCursor?: string | null }> {
   const params = { q: query || undefined, cursor: cursor || undefined, pageSize: 20 };
   switch (kind) {
     case "claim": return knowledgeApi().listClaimOptions(params);

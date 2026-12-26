@@ -13,13 +13,6 @@
  */
 
 import { mapValues } from '../runtime';
-import type { OperationTarget } from './OperationTarget';
-import {
-    OperationTargetFromJSON,
-    OperationTargetFromJSONTyped,
-    OperationTargetToJSON,
-    OperationTargetToJSONTyped,
-} from './OperationTarget';
 import type { OperationBase } from './OperationBase';
 import {
     OperationBaseFromJSON,
@@ -41,6 +34,13 @@ import {
     OperationRenamePageAllOfPayloadToJSON,
     OperationRenamePageAllOfPayloadToJSONTyped,
 } from './OperationRenamePageAllOfPayload';
+import type { OperationRenamePageAllOfTarget } from './OperationRenamePageAllOfTarget';
+import {
+    OperationRenamePageAllOfTargetFromJSON,
+    OperationRenamePageAllOfTargetFromJSONTyped,
+    OperationRenamePageAllOfTargetToJSON,
+    OperationRenamePageAllOfTargetToJSONTyped,
+} from './OperationRenamePageAllOfTarget';
 import type { OperationRisk } from './OperationRisk';
 import {
     OperationRiskFromJSON,
@@ -75,10 +75,10 @@ export interface OperationRenamePage {
     base: OperationBase;
     /**
      *
-     * @type {OperationTarget}
+     * @type {OperationRenamePageAllOfTarget}
      * @memberof OperationRenamePage
      */
-    target: OperationTarget;
+    target: OperationRenamePageAllOfTarget;
     /**
      *
      * @type {string}
@@ -155,7 +155,7 @@ export function OperationRenamePageFromJSONTyped(json: any, ignoreDiscriminator:
         'schemaVersion': json['schema_version'],
         'operationType': json['operation_type'],
         'base': OperationBaseFromJSON(json['base']),
-        'target': OperationTargetFromJSON(json['target']),
+        'target': OperationRenamePageAllOfTargetFromJSON(json['target']),
         'expectedHash': json['expected_hash'],
         'evidence': ((json['evidence'] as Array<any>).map(OperationEvidenceFromJSON)),
         'risk': OperationRiskFromJSON(json['risk']),
@@ -177,7 +177,7 @@ export function OperationRenamePageToJSONTyped(value?: OperationRenamePage | nul
         'schema_version': value['schemaVersion'],
         'operation_type': value['operationType'],
         'base': OperationBaseToJSON(value['base']),
-        'target': OperationTargetToJSON(value['target']),
+        'target': OperationRenamePageAllOfTargetToJSON(value['target']),
         'expected_hash': value['expectedHash'],
         'evidence': ((value['evidence'] as Array<any>).map(OperationEvidenceToJSON)),
         'risk': OperationRiskToJSON(value['risk']),

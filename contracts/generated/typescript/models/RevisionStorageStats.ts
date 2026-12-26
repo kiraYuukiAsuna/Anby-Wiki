@@ -72,7 +72,7 @@ export interface RevisionStorageStats {
      * @type {Date}
      * @memberof RevisionStorageStats
      */
-    oldestHotCreatedAt?: Date;
+    oldestHotCreatedAt?: Date | null;
 }
 
 /**
@@ -108,7 +108,7 @@ export function RevisionStorageStatsFromJSONTyped(json: any, ignoreDiscriminator
         'hotBytes': json['hot_bytes'],
         'coldBytes': json['cold_bytes'],
         'eligibleSnapshots': json['eligible_snapshots'],
-        'oldestHotCreatedAt': json['oldest_hot_created_at'] == null ? undefined : (new Date(json['oldest_hot_created_at'])),
+        'oldestHotCreatedAt': json['oldest_hot_created_at'] === undefined ? undefined : json['oldest_hot_created_at'] === null ? null : (new Date(json['oldest_hot_created_at'])),
     };
 }
 

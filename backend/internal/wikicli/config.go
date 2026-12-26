@@ -41,28 +41,17 @@ func loadConfig(path string) (Config, error) {
 }
 
 func saveConfig(path string, value Config) error {
-	directory := filepath.Dir(path)
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return fmt.Errorf("create config directory: %w", err)
-	}
-	if err := os.Chmod(directory, 0o700); err != nil {
-		return fmt.Errorf("secure config directory: %w", err)
-	}
 	raw, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode config: %w", err)
 	}
 	raw = append(raw, '\n')
-	file, err := os.CreateTemp(directory, ".cli-config-*")
+	file, err := createConfigTemp(path)
 	if err != nil {
-		return fmt.Errorf("create temporary config: %w", err)
+		return err
 	}
 	temporary := file.Name()
 	defer os.Remove(temporary)
-	if err := file.Chmod(0o600); err != nil {
-		file.Close()
-		return fmt.Errorf("secure temporary config: %w", err)
-	}
 	if _, err := file.Write(raw); err != nil {
 		file.Close()
 		return fmt.Errorf("write config: %w", err)
@@ -77,30 +66,27 @@ func saveConfig(path string, value Config) error {
 	if err := os.Rename(temporary, path); err != nil {
 		return fmt.Errorf("replace config: %w", err)
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		return fmt.Errorf("secure config: %w", err)
-	}
 	return nil
 }
 
-func ensureConfigWritable(path string) error {
+func createConfigTemp(path string) (*os.File, error) {
 	directory := filepath.Dir(path)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return fmt.Errorf("create config directory: %w", err)
+		return nil, fmt.Errorf("create config directory: %w", err)
 	}
-	if err := os.Chmod(directory, 0o700); err != nil {
-		return fmt.Errorf("secure config directory: %w", err)
-	}
-	file, err := os.CreateTemp(directory, ".cli-config-check-*")
+	file, err := createPrivateTemp(directory)
 	if err != nil {
-		return fmt.Errorf("create temporary config: %w", err)
+		return nil, fmt.Errorf("create private temporary config: %w", err)
 	}
-	temporary := file.Name()
-	defer os.Remove(temporary)
-	if err := file.Chmod(0o600); err != nil {
-		file.Close()
-		return fmt.Errorf("secure temporary config: %w", err)
+	return file, nil
+}
+
+func ensureConfigWritable(path string) error {
+	file, err := createConfigTemp(path)
+	if err != nil {
+		return err
 	}
+	defer os.Remove(file.Name())
 	if _, err := file.Write([]byte("{}\n")); err != nil {
 		file.Close()
 		return fmt.Errorf("write config: %w", err)

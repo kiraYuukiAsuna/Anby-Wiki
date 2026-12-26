@@ -94,26 +94,11 @@ type PipelineRequest struct {
 	ExpectedContentHash string
 }
 
-type UploadRequest struct {
-	PipelineRequest
-	Filename string
-	MIMEType string
-	Content  []byte
-}
-
 type PipelineResult struct {
 	Job             *Job
 	SourceVersionID uuid.UUID
 	ProposalIDs     []uuid.UUID
-	Reused          bool
 	Unresolved      []EntityResolution
-}
-
-func (p *Pipeline) RunUpload(ctx context.Context, request UploadRequest) (*PipelineResult, error) {
-	request.PipelineRequest.ExpectedContentHash = HashBytes(request.Content)
-	return p.run(ctx, request.PipelineRequest, func(ctx context.Context) (*AcquiredSource, error) {
-		return ValidateUpload(ctx, DefaultURLPolicy(), p.scanner, request.Filename, request.MIMEType, request.Content)
-	})
 }
 
 // RunStoredUpload acquires a previously validated upload from private object
@@ -198,7 +183,8 @@ func (p *Pipeline) run(ctx context.Context, request PipelineRequest, acquire acq
 		return nil, err
 	}
 	if acquire == nil || request.JobID == uuid.Nil || request.WikiID == uuid.Nil ||
-		request.ActorID == uuid.Nil || strings.TrimSpace(request.RunKey) == "" {
+		request.ActorID == uuid.Nil || strings.TrimSpace(request.RunKey) == "" ||
+		(!request.SourceOnly && request.MaxInputTokens <= 0) {
 		return nil, ErrInvalidJob
 	}
 	run, err := p.jobs.BeginRun(ctx, request.JobID, request.RunKey)
@@ -240,9 +226,6 @@ func (p *Pipeline) run(ctx context.Context, request PipelineRequest, acquire acq
 					failure.Details = &FailureDetails{}
 				}
 				failure.Details.MaxInputTokens = request.MaxInputTokens
-				if failure.Details.MaxInputTokens <= 0 {
-					failure.Details.MaxInputTokens = DefaultModelMaxInputTokens
-				}
 			}
 			failCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
@@ -461,6 +444,15 @@ func (p *Pipeline) run(ctx context.Context, request PipelineRequest, acquire acq
 					return fail(current, ErrorProposalApplyFailed, err)
 				}
 			}
+		} else if proposal.Status == governance.ProposalApproved && p.apply != nil {
+			var decision governance.RiskDecision
+			if json.Unmarshal(proposal.PolicyDecision, &decision) == nil &&
+				decision.AutoApprove &&
+				decision.AITrustLevel == governance.AITrustFullAccess {
+				if _, err := p.apply.Apply(ctx, proposal.ID, fullAccessApplyActorID); err != nil {
+					return fail(current, ErrorProposalApplyFailed, err)
+				}
+			}
 		}
 	}
 	reviewOutput := composeOutput
@@ -546,19 +538,18 @@ func buildMatchReview(candidates *Candidates, resolutions []EntityResolution) *M
 		}
 		ambiguous[resolution.CandidateID] = true
 		candidate := entities[resolution.CandidateID]
+		aliases := append([]string{}, candidate.Aliases...)
+		alternatives := append([]EntityAlternative{}, resolution.Alternatives...)
 		review.Candidates = append(review.Candidates, EntityMatchReview{
-			CandidateID: resolution.CandidateID,
-			TypeKey:     candidate.TypeKey,
-			Label:       candidate.Label,
-			Aliases:     append([]string(nil), candidate.Aliases...),
-			Outcome:     resolution.Outcome,
-			EntityID:    resolution.EntityID,
-			Score:       resolution.Score,
-			Reason:      resolution.Reason,
-			Alternatives: append(
-				[]EntityAlternative(nil),
-				resolution.Alternatives...,
-			),
+			CandidateID:  resolution.CandidateID,
+			TypeKey:      candidate.TypeKey,
+			Label:        candidate.Label,
+			Aliases:      aliases,
+			Outcome:      resolution.Outcome,
+			EntityID:     resolution.EntityID,
+			Score:        resolution.Score,
+			Reason:       resolution.Reason,
+			Alternatives: alternatives,
 		})
 	}
 	if len(ambiguous) == 0 {

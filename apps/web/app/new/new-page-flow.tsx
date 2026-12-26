@@ -30,24 +30,28 @@ export function NewPageFlow() {
 
   const [status, setStatus] = useState<Status>("creating");
   const [titleInput, setTitleInput] = useState("");
-  // 重试计数：每次 attempt 变化触发一次创建；ref 防止同一 attempt 重复执行
-  // （StrictMode 双调用 effect）。
+  // 重试计数：每次 attempt 变化触发一次创建；ref 防止同一 (title, namespace, attempt) 重复执行。
   const [attempt, setAttempt] = useState(0);
-  const ranAttemptRef = useRef(-1);
+  const ranKeyRef = useRef("");
 
   useEffect(() => {
-    if (!title || ranAttemptRef.current === attempt) return;
-    ranAttemptRef.current = attempt;
+    if (!title) return;
+    const runKey = `${namespace}\0${title}\0${attempt}`;
+    if (ranKeyRef.current === runKey) return;
+    ranKeyRef.current = runKey;
+    let cancelled = false;
 
     pagesApi()
       .createPage({
         createPageRequest: { namespace, title },
       })
       .then((page) => {
+        if (cancelled) return;
         toast.success(`页面「${page.displayTitle}」已创建`);
         router.replace(`/pages/${page.id}/edit`);
       })
       .catch((error: unknown) => {
+        if (cancelled) return;
         if (error instanceof ResponseError) {
           if (error.response.status === 409) {
             // 标题冲突（含与别名冲突）：跳既有页面阅读页，由用户从那里进入编辑。
@@ -67,6 +71,10 @@ export function NewPageFlow() {
           description: "网络或服务端错误，可重试。",
         });
       });
+
+    return () => {
+      cancelled = true;
+    };
   }, [title, namespace, attempt, router]);
 
   // 无 title：标题输入表单（顶栏「新建页面」入口）。
@@ -83,8 +91,9 @@ export function NewPageFlow() {
               toast.error("请输入页面标题");
               return;
             }
+            setStatus("creating");
             router.push(
-              `/new?title=${encodeURIComponent(nextTitle)}&namespace=${DEFAULT_NAMESPACE}`,
+              `/new?title=${encodeURIComponent(nextTitle)}&namespace=${encodeURIComponent(namespace)}`,
             );
           }}
         >

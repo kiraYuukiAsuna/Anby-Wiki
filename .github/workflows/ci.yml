@@ -212,3 +212,10 @@ jobs:
           go run ./cmd/migrate version
           go run ./cmd/migrate up
           go run ./cmd/migrate version
+      - name: 验证 Outbox 租约、导入重试与翻译事务
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: 'postgres://wiki:wiki@localhost:5432/wiki?sslmode=disable'
+          IMPORT_E2E_DATABASE_URL: 'postgres://wiki:wiki@localhost:5432/wiki?sslmode=disable'
+          TRANSLATION_TEST_DATABASE_URL: 'postgres://wiki:wiki@localhost:5432/wiki?sslmode=disable'
+        run: go test -count=1 -run 'TestReclaimedOutboxRejectsStaleWorker|TestImportFailureLifecycleE2E|TestTranslationLifecycle' ./internal/projection ./internal/importer ./internal/page

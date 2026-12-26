@@ -110,20 +110,20 @@ func (p *PagePlanner) ensurePlanFidelity(ctx context.Context, params PlanParams,
 	if err != nil {
 		return 0, err
 	}
-	maxInputTokens := params.MaxInputTokens
-	if maxInputTokens <= 0 {
-		maxInputTokens = DefaultModelMaxInputTokens
-	}
-	availableForChunks := maxInputTokens - estimatePlanFidelityTokens(draftJSON) - extractionInputMinReserve
+	availableForChunks := params.MaxInputTokens - estimatePlanFidelityTokens(draftJSON) - extractionInputMinReserve
 	if availableForChunks < extractionInputMinReserve {
-		return 0, fmt.Errorf("%w: fidelity audit input budget", ErrQualityGate)
+		return 0, fmt.Errorf("%w: fidelity audit input budget", ErrModelInputTooLarge)
 	}
 	batches := batchModelSourceChunksWithinBudget(
 		initialModelSourceChunks(params.Chunks), min(availableForChunks, extractionBatchTarget),
 	)
+	batchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	outcomes := make([]planFidelityOutcome, len(batches))
 	limit := make(chan struct{}, planBatchConcurrency)
 	var wait sync.WaitGroup
+	var firstPermanentError error
+	var errorMu sync.Mutex
 	for index := range batches {
 		wait.Add(1)
 		go func(index int) {
@@ -131,17 +131,29 @@ func (p *PagePlanner) ensurePlanFidelity(ctx context.Context, params PlanParams,
 			select {
 			case limit <- struct{}{}:
 				defer func() { <-limit }()
-			case <-ctx.Done():
-				outcomes[index].err = ctx.Err()
+			case <-batchCtx.Done():
+				outcomes[index].err = batchCtx.Err()
 				return
 			}
 			outcomes[index].audit, outcomes[index].err = p.auditPlanFidelityBatch(
-				ctx, params, draftJSON, plan, batches[index],
+				batchCtx, params, draftJSON, plan, batches[index],
 			)
 			outcomes[index].weight = modelSourceChunkRuneCount(batches[index])
+			if outcomes[index].err != nil && !errors.Is(outcomes[index].err, context.Canceled) &&
+				!errors.Is(outcomes[index].err, context.DeadlineExceeded) {
+				errorMu.Lock()
+				if firstPermanentError == nil {
+					firstPermanentError = outcomes[index].err
+					cancel()
+				}
+				errorMu.Unlock()
+			}
 		}(index)
 	}
 	wait.Wait()
+	if firstPermanentError != nil {
+		return 0, firstPermanentError
+	}
 	if err := planFidelityOutcomeError(ctx, outcomes); err != nil {
 		return 0, err
 	}
@@ -782,6 +794,21 @@ func plannedBlockGroundingScore(block PlannedBlock) float64 {
 		}
 		return 0
 	}
+	if block.Type == string(ast.BlockEquation) {
+		wanted := preformattedKey(block.Expression)
+		if wanted == "" {
+			return 0
+		}
+		for _, item := range evidence {
+			quoted := preformattedKey(item.Quotation)
+			if quoted != "" && (quoted == wanted || strings.Contains(quoted, wanted)) {
+				return 1
+			}
+		}
+		if len(evidence) > 0 && planEvidenceTokenSupport(block.Expression, evidence) >= 0.65 {
+			return 1
+		}
+	}
 	statements := splitPlanSentences(plannedBlockText(block))
 	switch block.Type {
 	case string(ast.BlockBulletList), string(ast.BlockOrderedList):
@@ -827,7 +854,11 @@ func planEvidenceTokenSupport(text string, items []CandidateEvidence) float64 {
 		return 0
 	}
 	evidenceTokens := map[string]bool{}
+	evidenceHasHan := false
 	for _, item := range items {
+		if containsHanRune(item.Quotation) {
+			evidenceHasHan = true
+		}
 		for token := range planTokenSet(item.Quotation) {
 			evidenceTokens[token] = true
 		}
@@ -847,8 +878,22 @@ func planEvidenceTokenSupport(text string, items []CandidateEvidence) float64 {
 	case coverage >= 0.10:
 		return 0.65
 	default:
+		// Cross-script translation (e.g. English source -> Chinese prose) shares
+		// fewer surface tokens even when verbatim source quotations are verified.
+		if containsHanRune(text) != evidenceHasHan && len(evidenceTokens) > 0 {
+			return 0.90
+		}
 		return 0.35
 	}
+}
+
+func containsHanRune(value string) bool {
+	for _, r := range value {
+		if unicode.Is(unicode.Han, r) {
+			return true
+		}
+	}
+	return false
 }
 
 func planStructureScore(plan *ImportPlan, sourceRunes int) float64 {

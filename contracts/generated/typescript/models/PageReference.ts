@@ -92,19 +92,19 @@ export interface PageReference {
      * @type {string}
      * @memberof PageReference
      */
-    author: string;
+    author: string | null;
     /**
      *
      * @type {string}
      * @memberof PageReference
      */
-    publisher: string;
+    publisher: string | null;
     /**
      *
      * @type {Date}
      * @memberof PageReference
      */
-    publishedAt: Date;
+    publishedAt: Date | null;
     /**
      *
      * @type {{ [key: string]: any; }}
@@ -134,13 +134,13 @@ export interface PageReference {
      * @type {string}
      * @memberof PageReference
      */
-    quotation: string;
+    quotation: string | null;
     /**
      *
      * @type {string}
      * @memberof PageReference
      */
-    externalUrl: string;
+    externalUrl: string | null;
 }
 
 /**
@@ -191,7 +191,7 @@ export function PageReferenceFromJSONTyped(json: any, ignoreDiscriminator: boole
         'sourceTitle': json['source_title'],
         'author': json['author'],
         'publisher': json['publisher'],
-        'publishedAt': (new Date(json['published_at'])),
+        'publishedAt': (json['published_at'] == null ? null : new Date(json['published_at'])),
         'sourceMetadata': json['source_metadata'],
         'versionHash': json['version_hash'],
         'fetchedAt': (new Date(json['fetched_at'])),
@@ -224,7 +224,7 @@ export function PageReferenceToJSONTyped(value?: PageReference | null, ignoreDis
         'source_title': value['sourceTitle'],
         'author': value['author'],
         'publisher': value['publisher'],
-        'published_at': value['publishedAt'].toISOString(),
+        'published_at': value['publishedAt'] == null ? value['publishedAt'] : value['publishedAt'].toISOString(),
         'source_metadata': value['sourceMetadata'],
         'version_hash': value['versionHash'],
         'fetched_at': value['fetchedAt'].toISOString(),

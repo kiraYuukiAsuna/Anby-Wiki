@@ -226,6 +226,16 @@ function reconcileBlockArray(
   target: Y.Array<unknown>,
   desired: Array<Record<string, JSONValue> & { id: string }>,
 ): void {
+  const desiredIds = new Set(desired.map((block) => block.id));
+  // Delete removed blocks first so remaining blocks keep their Y.Map/Y.Text
+  // identities instead of being moved/cloned across every subsequent index.
+  for (let index = target.length - 1; index >= 0; index -= 1) {
+    const existing = target.get(index);
+    const id = existing instanceof Y.Map ? existing.get("id") : undefined;
+    if (typeof id !== "string" || !desiredIds.has(id)) {
+      target.delete(index, 1);
+    }
+  }
   for (let index = 0; index < desired.length; index += 1) {
     const block = desired[index];
     let currentIndex = findBlockIndex(target, block.id);

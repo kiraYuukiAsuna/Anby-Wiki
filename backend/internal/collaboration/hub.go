@@ -19,6 +19,7 @@ const broadcastTimeout = 3 * time.Second
 // PostgreSQL remains the reconnect source of truth.
 type Hub struct {
 	mu         sync.RWMutex
+	closed     bool
 	rooms      map[uuid.UUID]map[*Subscription]struct{}
 	redis      *redis.Client
 	channel    string
@@ -98,6 +99,9 @@ type broadcastEnvelope struct {
 }
 
 func (h *Hub) Close() {
+	h.mu.Lock()
+	h.closed = true
+	h.mu.Unlock()
 	if h.cancel != nil {
 		h.cancel()
 		_ = h.pubsub.Close()
@@ -111,6 +115,12 @@ func (h *Hub) Subscribe(documentID uuid.UUID) *Subscription {
 		hub: h, documentID: documentID, messages: make(chan HubMessage, subscriptionBuffer),
 	}
 	h.mu.Lock()
+	if h.closed {
+		subscription.closed = true
+		close(subscription.messages)
+		h.mu.Unlock()
+		return subscription
+	}
 	if h.rooms[documentID] == nil {
 		h.rooms[documentID] = make(map[*Subscription]struct{})
 	}

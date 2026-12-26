@@ -38,7 +38,7 @@ export interface EntityFederationLinkListPage {
      * @type {string}
      * @memberof EntityFederationLinkListPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
 }
 
 /**

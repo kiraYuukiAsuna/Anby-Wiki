@@ -58,6 +58,9 @@ func (a *KnowledgeReadAPI) getEntityGraph(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	entityID, ok := pageIDFrom(w, r)
 	if !ok {
 		return

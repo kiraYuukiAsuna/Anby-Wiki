@@ -58,13 +58,13 @@ export interface ImportPageRoute {
      * @type {string}
      * @memberof ImportPageRoute
      */
-    pageId: string;
+    pageId: string | null;
     /**
      *
      * @type {string}
      * @memberof ImportPageRoute
      */
-    plannedRevisionId?: string;
+    plannedRevisionId?: string | null;
     /**
      *
      * @type {string}
@@ -144,7 +144,7 @@ export function ImportPageRouteFromJSONTyped(json: any, ignoreDiscriminator: boo
         'action': json['action'],
         'title': json['title'],
         'pageId': json['page_id'],
-        'plannedRevisionId': json['planned_revision_id'] == null ? undefined : json['planned_revision_id'],
+        'plannedRevisionId': json['planned_revision_id'] === undefined ? undefined : json['planned_revision_id'] === null ? null : json['planned_revision_id'],
         'reason': json['reason'],
         'confidence': json['confidence'],
         'relatedTo': json['related_to'],

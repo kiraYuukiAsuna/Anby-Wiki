@@ -157,8 +157,29 @@ func (e *KnowledgePatchEngine) ValidateWikiOperationInTx(
 		if op.Target.ClaimID == nil {
 			return ErrInvalidOperation
 		}
-		_, err := requireClaim(*op.Target.ClaimID)
-		return err
+		if _, err := requireClaim(*op.Target.ClaimID); err != nil {
+			return err
+		}
+		var payload struct {
+			CitationID uuid.UUID `json:"citation_id"`
+		}
+		if err := json.Unmarshal(op.Payload, &payload); err != nil || payload.CitationID == uuid.Nil {
+			return ErrInvalidOperation
+		}
+		var citationOK bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(
+			SELECT 1
+			FROM citation c
+			JOIN source_version sv ON sv.id = c.source_version_id
+			JOIN source s ON s.id = sv.source_id
+			WHERE c.id = $1 AND s.wiki_id = $2
+		)`, payload.CitationID, wikiID).Scan(&citationOK); err != nil {
+			return err
+		}
+		if !citationOK {
+			return ErrInvalidOperation
+		}
+		return nil
 	case OpSetPageEntityBinding:
 		if op.Target.PageID == nil || op.Target.EntityID == nil {
 			return ErrInvalidOperation

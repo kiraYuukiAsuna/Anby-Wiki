@@ -55,24 +55,6 @@ export interface DatasetViewConfig {
     filter?: DatasetViewFilter;
     /**
      *
-     * @type {DatasetViewSort}
-     * @memberof DatasetViewConfig
-     */
-    sort?: DatasetViewSort;
-    /**
-     *
-     * @type {string}
-     * @memberof DatasetViewConfig
-     */
-    groupBy?: string;
-    /**
-     * 新视图类型的持久化兼容判别值；创建时由服务端写入。
-     * @type {DatasetViewConfigViewModeEnum}
-     * @memberof DatasetViewConfig
-     */
-    readonly viewMode?: DatasetViewConfigViewModeEnum;
-    /**
-     *
      * @type {Array<DatasetViewSort>}
      * @memberof DatasetViewConfig
      */
@@ -167,20 +149,6 @@ export interface DatasetViewConfig {
 /**
  * @export
  */
-export const DatasetViewConfigViewModeEnum = {
-    Board: 'board',
-    Timeline: 'timeline',
-    Calendar: 'calendar',
-    List: 'list',
-    Gallery: 'gallery',
-    Form: 'form',
-    Dashboard: 'dashboard'
-} as const;
-export type DatasetViewConfigViewModeEnum = typeof DatasetViewConfigViewModeEnum[keyof typeof DatasetViewConfigViewModeEnum];
-
-/**
- * @export
- */
 export const DatasetViewConfigCardSizeEnum = {
     Small: 'small',
     Medium: 'medium',
@@ -208,9 +176,6 @@ export function DatasetViewConfigFromJSONTyped(json: any, ignoreDiscriminator: b
 
         'columns': json['columns'] == null ? undefined : new Set(json['columns']),
         'filter': json['filter'] == null ? undefined : DatasetViewFilterFromJSON(json['filter']),
-        'sort': json['sort'] == null ? undefined : DatasetViewSortFromJSON(json['sort']),
-        'groupBy': json['group_by'] == null ? undefined : json['group_by'],
-        'viewMode': json['view_mode'] == null ? undefined : json['view_mode'],
         'sorts': json['sorts'] == null ? undefined : ((json['sorts'] as Array<any>).map(DatasetViewSortFromJSON)),
         'groups': json['groups'] == null ? undefined : ((json['groups'] as Array<any>).map(DatasetViewGroupFromJSON)),
         'titleField': json['title_field'] == null ? undefined : json['title_field'],
@@ -233,7 +198,7 @@ export function DatasetViewConfigToJSON(json: any): DatasetViewConfig {
     return DatasetViewConfigToJSONTyped(json, false);
 }
 
-export function DatasetViewConfigToJSONTyped(value?: Omit<DatasetViewConfig, 'viewMode'> | null, ignoreDiscriminator: boolean = false): any {
+export function DatasetViewConfigToJSONTyped(value?: DatasetViewConfig | null, ignoreDiscriminator: boolean = false): any {
     if (value == null) {
         return value;
     }
@@ -242,8 +207,6 @@ export function DatasetViewConfigToJSONTyped(value?: Omit<DatasetViewConfig, 'vi
 
         'columns': value['columns'] == null ? undefined : Array.from(value['columns'] as Set<any>),
         'filter': DatasetViewFilterToJSON(value['filter']),
-        'sort': DatasetViewSortToJSON(value['sort']),
-        'group_by': value['groupBy'],
         'sorts': value['sorts'] == null ? undefined : ((value['sorts'] as Array<any>).map(DatasetViewSortToJSON)),
         'groups': value['groups'] == null ? undefined : ((value['groups'] as Array<any>).map(DatasetViewGroupToJSON)),
         'title_field': value['titleField'],

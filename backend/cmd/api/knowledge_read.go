@@ -213,7 +213,30 @@ type citationDetailResponse struct {
 	ExternalResource *externalResourceResponse `json:"external_resource"`
 }
 
+func (a *KnowledgeReadAPI) requireWikiAccess(w http.ResponseWriter, r *http.Request) bool {
+	if a.authorization == nil {
+		return true
+	}
+	actorID, ok := actorIDFrom(w, r)
+	if !ok {
+		return false
+	}
+	allowed, err := a.authorization.HasWikiAccess(r.Context(), actorID, wikiIDFromRequest(r))
+	if err != nil {
+		a.writeError(w, r, err)
+		return false
+	}
+	if !allowed {
+		a.writeError(w, r, governance.ErrPermissionDenied)
+		return false
+	}
+	return true
+}
+
 func (a *KnowledgeReadAPI) listEntities(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	limit, ok := pageSizeFrom(w, r)
 	if !ok {
 		return
@@ -247,6 +270,9 @@ func (a *KnowledgeReadAPI) listEntities(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *KnowledgeReadAPI) getEntity(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -333,6 +359,9 @@ func (a *KnowledgeReadAPI) resolveEntityArticles(w http.ResponseWriter, r *http.
 }
 
 func (a *KnowledgeReadAPI) getClaim(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -393,6 +422,9 @@ func (a *KnowledgeReadAPI) currentWikiEntity(
 }
 
 func (a *KnowledgeReadAPI) getCitation(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return

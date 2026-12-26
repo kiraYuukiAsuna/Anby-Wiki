@@ -33,17 +33,6 @@ const (
 	ViewDashboard = "dashboard"
 )
 
-func databaseViewType(viewType string) string {
-	switch viewType {
-	case ViewCards, ViewGallery:
-		return ViewCards
-	case ViewChart:
-		return ViewChart
-	default:
-		return ViewTable
-	}
-}
-
 type Dataset struct {
 	ID        uuid.UUID       `json:"id"`
 	WikiID    uuid.UUID       `json:"wiki_id"`
@@ -96,14 +85,8 @@ type ViewGroup struct {
 type ViewConfig struct {
 	Columns []string    `json:"columns,omitempty"`
 	Filter  *ViewFilter `json:"filter,omitempty"`
-	Sort    *ViewSort   `json:"sort,omitempty"`
-	GroupBy string      `json:"group_by,omitempty"`
-	// ViewMode preserves additive view types while the pre-release database
-	// keeps its original table/cards/chart CHECK constraint.
-	ViewMode string `json:"view_mode,omitempty"`
-
-	Sorts  []ViewSort  `json:"sorts,omitempty"`
-	Groups []ViewGroup `json:"groups,omitempty"`
+	Sorts   []ViewSort  `json:"sorts,omitempty"`
+	Groups  []ViewGroup `json:"groups,omitempty"`
 
 	TitleField       string `json:"title_field,omitempty"`
 	DescriptionField string `json:"description_field,omitempty"`

@@ -20,10 +20,20 @@ const names = { button: "按钮", html: "HTML", image: "图片", video: "视频"
 
 export function EditableAtomView(props: ReactNodeViewProps & { onUpdateAttrs: (attrs: Record<string, unknown>) => boolean }) {
   const editable = useEditorState({ editor: props.editor, selector: ({ editor }) => editor.isEditable });
-  const block = toAst({ type: "doc", content: [props.node.toJSON()] }).children[0] as EditableBlock;
+  let block: EditableBlock | null = null;
+  try {
+    block = (toAst({ type: "doc", content: [props.node.toJSON()] }).children[0] as EditableBlock) ?? null;
+  } catch {
+    block = null;
+  }
   const [draft, setDraft] = useState<EditableBlock | null>(null);
   const baseline = useRef("");
   const trigger = useRef<HTMLButtonElement>(null);
+  if (!block) {
+    return <NodeViewWrapper as="section" className="ast-editable-block" data-editor-block-type={props.node.type.name} data-id={props.node.attrs.id} contentEditable={false}>
+      <p className="text-xs text-muted-foreground">块属性格式无效，无法预览。</p>
+    </NodeViewWrapper>;
+  }
   const close = (open: boolean) => {
     if (!open) { setDraft(null); requestAnimationFrame(() => trigger.current?.focus()); }
   };

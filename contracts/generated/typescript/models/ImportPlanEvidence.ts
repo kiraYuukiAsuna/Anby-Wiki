@@ -48,7 +48,7 @@ export interface ImportPlanEvidence {
      * @type {number}
      * @memberof ImportPlanEvidence
      */
-    page?: number;
+    page?: number | null;
 }
 
 /**
@@ -76,7 +76,7 @@ export function ImportPlanEvidenceFromJSONTyped(json: any, ignoreDiscriminator: 
         'quotation': json['quotation'],
         'charStart': json['char_start'],
         'charEnd': json['char_end'],
-        'page': json['page'] == null ? undefined : json['page'],
+        'page': json['page'] === undefined ? undefined : json['page'] === null ? null : json['page'],
     };
 }
 

@@ -56,7 +56,7 @@ export interface EntityCatalogItem {
      * @type {string}
      * @memberof EntityCatalogItem
      */
-    mergedIntoEntityId?: string;
+    mergedIntoEntityId?: string | null;
     /**
      *
      * @type {EntityTypeSummary}
@@ -165,7 +165,7 @@ export function EntityCatalogItemFromJSONTyped(json: any, ignoreDiscriminator: b
         'wikiId': json['wiki_id'],
         'canonicalKey': json['canonical_key'],
         'status': json['status'],
-        'mergedIntoEntityId': json['merged_into_entity_id'] == null ? undefined : json['merged_into_entity_id'],
+        'mergedIntoEntityId': json['merged_into_entity_id'] === undefined ? undefined : json['merged_into_entity_id'] === null ? null : json['merged_into_entity_id'],
         'entityType': EntityTypeSummaryFromJSON(json['entity_type']),
         'displayLabel': json['display_label'],
         'displayLanguage': json['display_language'],

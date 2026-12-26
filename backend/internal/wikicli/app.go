@@ -105,7 +105,6 @@ type operationSummary struct {
 	Path        string   `json:"path"`
 	Summary     string   `json:"summary"`
 	Tags        []string `json:"tags"`
-	CLIOnly     bool     `json:"cli_only"`
 }
 
 type remoteResponse struct {
@@ -194,7 +193,7 @@ func (a *App) Execute(ctx context.Context, input Input) (Result, int) {
 	default:
 		return failure(
 			input.Action, "unknown_action",
-			"unsupported action; use help, version, operations.list, operation.describe, operation.call, collaboration.run, auth.exchange, auth.status, auth.logout, or config.show",
+			"unsupported action; use help, version, operations.list, operation.describe, operation.call, collaboration.run, auth.login, auth.exchange, auth.status, auth.logout, or config.show",
 			nil,
 		), 2
 	}
@@ -218,7 +217,7 @@ func HelpResult(version string) Result {
 			{
 				"step":    2,
 				"title":   "Exchange the code",
-				"command": `printf '%s\n' '{"action":"auth.exchange","base_url":"https://anbywiki.example.com","code":"anby_code_..."}' | anby-wiki`,
+				"command": `printf '%s\n' '{"action":"auth.exchange","base_url":"https://anbywiki.example.com","code":"anby_ac_..."}' | anby-wiki`,
 			},
 			{
 				"step":    3,
@@ -292,12 +291,20 @@ func HelpResult(version string) Result {
 				"example":     map[string]any{"action": "version"},
 			},
 			{
+				"name":        "auth.login",
+				"description": "Start OAuth 2.0 Authorization Code + PKCE browser login via loopback callback.",
+				"example": map[string]any{
+					"action":   "auth.login",
+					"base_url": "https://anbywiki.example.com",
+				},
+			},
+			{
 				"name":        "auth.exchange",
 				"description": "Exchange a one-time authorization code from /settings/cli for a stored CLI token.",
 				"example": map[string]any{
 					"action":   "auth.exchange",
 					"base_url": "https://anbywiki.example.com",
-					"code":     "anby_code_...",
+					"code":     "anby_ac_...",
 				},
 			},
 			{
@@ -474,7 +481,7 @@ func (a *App) listOperations(input Input) Result {
 		items = append(items, operationSummary{
 			OperationID: operation.ID, Method: operation.Method,
 			Path: operation.Path, Summary: operation.Summary,
-			Tags: operation.Tags, CLIOnly: operation.CLIOnly,
+			Tags: operation.Tags,
 		})
 	}
 	return success(input.Action, map[string]any{
@@ -499,19 +506,27 @@ func (a *App) callOperation(ctx context.Context, input Input) (Result, int) {
 	if err != nil {
 		return failure(input.Action, "config_invalid", err.Error(), nil), 2
 	}
-	if input.OperationID != "oauthToken" && input.OperationID != "oauthRevoke" {
-		config, _ = a.ensureFreshConfig(ctx, configPath, config, input.TimeoutSeconds)
+	canRefresh := input.OperationID != "oauthToken" && input.OperationID != "oauthRevoke" && config.RefreshToken != ""
+	refreshAttempted := false
+	if canRefresh {
+		config, refreshAttempted, err = a.ensureFreshConfig(ctx, configPath, config, input.TimeoutSeconds)
+		if err != nil {
+			return invocationFailure(input.Action, err, nil)
+		}
 	}
 	response, err := a.invoke(ctx, input, config)
 	if err != nil {
 		return invocationFailure(input.Action, err, nil)
 	}
-	if response.Status == http.StatusUnauthorized &&
-		input.OperationID != "oauthToken" && input.OperationID != "oauthRevoke" &&
-		config.RefreshToken != "" && strings.TrimSpace(a.getenv("ANBY_WIKI_TOKEN")) == "" {
-		if refreshed, refreshErr := a.refreshStoredToken(ctx, configPath, config, input.TimeoutSeconds); refreshErr == nil && refreshed.Token != "" && refreshed.Token != config.Token {
-			if retryResp, retryErr := a.invoke(ctx, input, refreshed); retryErr == nil {
-				response = retryResp
+	if response.Status == http.StatusUnauthorized && canRefresh && !refreshAttempted {
+		refreshed, err := a.refreshStoredToken(ctx, configPath, config, input.TimeoutSeconds)
+		if err != nil {
+			return invocationFailure(input.Action, err, nil)
+		}
+		if refreshed.Token != "" && refreshed.Token != config.Token {
+			response, err = a.invoke(ctx, input, refreshed)
+			if err != nil {
+				return invocationFailure(input.Action, err, nil)
 			}
 		}
 	}
@@ -622,30 +637,10 @@ func (a *App) exchange(ctx context.Context, input Input) (Result, int) {
 }
 
 func (a *App) authStatus(ctx context.Context, input Input) (Result, int) {
-	configPath, config, err := a.runtimeConfig(input)
-	if err != nil {
-		return failure(input.Action, "config_invalid", err.Error(), nil), 2
-	}
-	config, _ = a.ensureFreshConfig(ctx, configPath, config, input.TimeoutSeconds)
-	response, err := a.invoke(ctx, Input{
-		Action: "operation.call", OperationID: "getSession",
-		BaseURL: config.BaseURL, TimeoutSeconds: input.TimeoutSeconds,
-	}, config)
-	if err != nil {
-		return invocationFailure(input.Action, err, nil)
-	}
-	if response.Status == http.StatusUnauthorized &&
-		config.RefreshToken != "" && strings.TrimSpace(a.getenv("ANBY_WIKI_TOKEN")) == "" {
-		if refreshed, refreshErr := a.refreshStoredToken(ctx, configPath, config, input.TimeoutSeconds); refreshErr == nil && refreshed.Token != "" && refreshed.Token != config.Token {
-			if retryResp, retryErr := a.invoke(ctx, Input{
-				Action: "operation.call", OperationID: "getSession",
-				BaseURL: refreshed.BaseURL, TimeoutSeconds: input.TimeoutSeconds,
-			}, refreshed); retryErr == nil {
-				response = retryResp
-			}
-		}
-	}
-	return remoteResult(input.Action, "getSession", response)
+	return a.callOperation(ctx, Input{
+		Action: input.Action, OperationID: "getSession",
+		BaseURL: input.BaseURL, ConfigPath: input.ConfigPath, TimeoutSeconds: input.TimeoutSeconds,
+	})
 }
 
 func (a *App) logout(ctx context.Context, input Input) (Result, int) {
@@ -679,23 +674,15 @@ func (a *App) logout(ctx context.Context, input Input) (Result, int) {
 	if errors.As(invokeErr, &inputErr) {
 		return invocationFailure(input.Action, invokeErr, nil)
 	}
-	config.ClientID = ""
-	config.Token = ""
-	config.TokenPrefix = ""
-	config.RefreshToken = ""
-	config.Scope = ""
-	config.ActorID = ""
-	config.ActorType = ""
-	config.WikiID = ""
-	config.DisplayName = ""
-	config.ExpiresAt = nil
-	config.RefreshExpiresAt = nil
-	if err := saveConfig(configPath, config); err != nil {
-		return failure(input.Action, "config_write_failed", err.Error(), nil), 1
+	removeStored := strings.TrimSpace(a.getenv("ANBY_WIKI_TOKEN")) == ""
+	if removeStored {
+		if err := saveConfig(configPath, Config{BaseURL: config.BaseURL}); err != nil {
+			return failure(input.Action, "config_write_failed", err.Error(), nil), 1
+		}
 	}
 	if invokeErr != nil {
 		return invocationFailure(input.Action, invokeErr, map[string]any{
-			"local_credentials_removed": true,
+			"local_credentials_removed": removeStored,
 		})
 	}
 	if response.Status != http.StatusOK &&
@@ -705,7 +692,7 @@ func (a *App) logout(ctx context.Context, input Input) (Result, int) {
 	}
 	result := success(input.Action, map[string]any{
 		"revoked":                   response.Status == http.StatusOK || response.Status == http.StatusNoContent,
-		"local_credentials_removed": true,
+		"local_credentials_removed": removeStored,
 		"config_path":               configPath,
 	})
 	result.Meta = responseMeta("oauthRevoke", response)
@@ -852,23 +839,25 @@ func (a *App) runtimeConfig(input Input) (string, Config, error) {
 	if err != nil {
 		return "", Config{}, err
 	}
-	if value := strings.TrimSpace(a.getenv("ANBY_WIKI_BASE_URL")); value != "" {
-		config.BaseURL = value
+	baseURL := strings.TrimSpace(input.BaseURL)
+	if baseURL == "" {
+		baseURL = strings.TrimSpace(a.getenv("ANBY_WIKI_BASE_URL"))
 	}
-	if value := strings.TrimSpace(a.getenv("ANBY_WIKI_TOKEN")); value != "" {
-		config.Token = value
-		if config.TokenPrefix == "" {
-			config.TokenPrefix = redactToken(value)
-		}
+	if baseURL == "" {
+		baseURL = config.BaseURL
 	}
-	if value := strings.TrimSpace(input.BaseURL); value != "" {
-		config.BaseURL = value
-	}
-	if config.BaseURL != "" {
-		config.BaseURL, err = normalizeBaseURL(config.BaseURL)
+	if baseURL != "" {
+		baseURL, err = normalizeBaseURL(baseURL)
 		if err != nil {
 			return "", Config{}, err
 		}
+	}
+	// Never mix saved credentials with another server or an explicit token.
+	if baseURL != config.BaseURL || baseURL == "" {
+		config = Config{BaseURL: baseURL}
+	}
+	if token := strings.TrimSpace(a.getenv("ANBY_WIKI_TOKEN")); token != "" {
+		config = Config{BaseURL: baseURL, Token: token, TokenPrefix: redactToken(token)}
 	}
 	return path, config, nil
 }
@@ -892,6 +881,9 @@ func asCLIInputError(err error) error {
 }
 
 func invocationFailure(action string, err error, details any) (Result, int) {
+	if errors.Is(err, errRefreshConfigWrite) {
+		return failure(action, "config_write_failed", err.Error(), details), 1
+	}
 	var inputErr *cliInputError
 	if errors.As(err, &inputErr) {
 		code := "validation_failed"
@@ -1075,7 +1067,10 @@ func operationURL(
 	if err != nil {
 		return "", err
 	}
-	endpoint := base.ResolveReference(relative)
+	endpoint := *base
+	endpoint.Path = strings.TrimRight(base.Path, "/") + "/" + strings.TrimLeft(relative.Path, "/")
+	endpoint.RawPath = ""
+	endpoint.RawQuery = relative.RawQuery
 	query := endpoint.Query()
 	queryKeys := make([]string, 0, len(queryValues))
 	for key := range queryValues {
@@ -1187,14 +1182,6 @@ func isJSONContentType(value string) bool {
 	value = strings.ToLower(value)
 	return strings.Contains(value, "application/json") ||
 		strings.Contains(value, "+json")
-}
-
-func parseJSONTime(value any) (time.Time, error) {
-	text, ok := value.(string)
-	if !ok {
-		return time.Time{}, errors.New("time is not a string")
-	}
-	return time.Parse(time.RFC3339Nano, text)
 }
 
 func containsFold(values []string, want string) bool {

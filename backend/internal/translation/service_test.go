@@ -94,7 +94,7 @@ func TestTranslateEquationAndButtonText(t *testing.T) {
  {"type":"button","id":"00000000-0000-7000-8000-000000000002","label":"Start","actions":[
  {"type":"notification","message":"Done","tone":"success"},
  {"type":"insert_blocks","target_page_id":"00000000-0000-7000-8000-000000000003","blocks":[{"type":"paragraph","id":"00000000-0000-7000-8000-000000000004","content":[{"type":"text","text":"Inserted"}]}]},
- {"type":"update_dataset_record","record_id":"00000000-0000-7000-8000-000000000005","values":{"message":"Stored value"}}
+ {"type":"webhook","url":"https://example.com/hook","payload":{"message":"Stored value"}}
  ]}]}`)
 	g := generatorFunc(func(_ context.Context, r ai.Request) (*ai.Result, error) {
 		var texts []string

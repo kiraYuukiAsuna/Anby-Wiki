@@ -13,13 +13,6 @@
  */
 
 import { mapValues } from '../runtime';
-import type { OperationTarget } from './OperationTarget';
-import {
-    OperationTargetFromJSON,
-    OperationTargetFromJSONTyped,
-    OperationTargetToJSON,
-    OperationTargetToJSONTyped,
-} from './OperationTarget';
 import type { OperationBase } from './OperationBase';
 import {
     OperationBaseFromJSON,
@@ -34,6 +27,13 @@ import {
     OperationEvidenceToJSON,
     OperationEvidenceToJSONTyped,
 } from './OperationEvidence';
+import type { OperationRetargetCitationReferenceAllOfTarget } from './OperationRetargetCitationReferenceAllOfTarget';
+import {
+    OperationRetargetCitationReferenceAllOfTargetFromJSON,
+    OperationRetargetCitationReferenceAllOfTargetFromJSONTyped,
+    OperationRetargetCitationReferenceAllOfTargetToJSON,
+    OperationRetargetCitationReferenceAllOfTargetToJSONTyped,
+} from './OperationRetargetCitationReferenceAllOfTarget';
 import type { OperationRisk } from './OperationRisk';
 import {
     OperationRiskFromJSON,
@@ -68,10 +68,10 @@ export interface OperationRetargetCitationReference {
     base: OperationBase;
     /**
      *
-     * @type {OperationTarget}
+     * @type {OperationRetargetCitationReferenceAllOfTarget}
      * @memberof OperationRetargetCitationReference
      */
-    target: OperationTarget;
+    target: OperationRetargetCitationReferenceAllOfTarget;
     /**
      *
      * @type {string}
@@ -148,7 +148,7 @@ export function OperationRetargetCitationReferenceFromJSONTyped(json: any, ignor
         'schemaVersion': json['schema_version'],
         'operationType': json['operation_type'],
         'base': OperationBaseFromJSON(json['base']),
-        'target': OperationTargetFromJSON(json['target']),
+        'target': OperationRetargetCitationReferenceAllOfTargetFromJSON(json['target']),
         'expectedHash': json['expected_hash'],
         'evidence': ((json['evidence'] as Array<any>).map(OperationEvidenceFromJSON)),
         'risk': OperationRiskFromJSON(json['risk']),
@@ -170,7 +170,7 @@ export function OperationRetargetCitationReferenceToJSONTyped(value?: OperationR
         'schema_version': value['schemaVersion'],
         'operation_type': value['operationType'],
         'base': OperationBaseToJSON(value['base']),
-        'target': OperationTargetToJSON(value['target']),
+        'target': OperationRetargetCitationReferenceAllOfTargetToJSON(value['target']),
         'expected_hash': value['expectedHash'],
         'evidence': ((value['evidence'] as Array<any>).map(OperationEvidenceToJSON)),
         'risk': OperationRiskToJSON(value['risk']),

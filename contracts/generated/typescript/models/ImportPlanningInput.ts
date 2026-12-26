@@ -42,7 +42,7 @@ export interface ImportPlanningInput {
      * @type {string}
      * @memberof ImportPlanningInput
      */
-    pageId?: string;
+    pageId?: string | null;
     /**
      *
      * @type {number}
@@ -84,7 +84,7 @@ export function ImportPlanningInputFromJSONTyped(json: any, ignoreDiscriminator:
         'title': json['title'] == null ? undefined : json['title'],
         'instructions': json['instructions'] == null ? undefined : json['instructions'],
         'routeMode': json['route_mode'],
-        'pageId': json['page_id'] == null ? undefined : json['page_id'],
+        'pageId': json['page_id'] === undefined ? undefined : json['page_id'] === null ? null : json['page_id'],
         'qualityThreshold': json['quality_threshold'] == null ? undefined : json['quality_threshold'],
     };
 }

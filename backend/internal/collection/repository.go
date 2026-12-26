@@ -253,7 +253,7 @@ func (r *Repository) ValidateRevision(
 	var exists bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (
 		SELECT 1 FROM revision r JOIN page p ON p.id=r.page_id
-		WHERE r.id=$1 AND p.wiki_id=$2 AND p.current_revision_id IS NOT NULL
+		WHERE r.id=$1 AND p.wiki_id=$2 AND p.deleted_at IS NULL AND p.current_revision_id IS NOT NULL
 	)`, revisionID, wikiID).Scan(&exists)
 	if err != nil {
 		return err
@@ -571,6 +571,8 @@ func (r *Repository) ListMembers(
 			WHERE entity_id=e.id ORDER BY is_primary DESC,language,label LIMIT 1
 		) el ON true
 		WHERE m.collection_id=$1
+		  AND (m.member_type<>'page' OR (p.id IS NOT NULL AND p.deleted_at IS NULL))
+		  AND (m.member_type<>'entity' OR (e.id IS NOT NULL AND e.status='active'))
 		  AND ($2='' OR (m.sort_key,m.member_type,COALESCE(m.page_id,m.entity_id)) > ($2,$3,$4))
 		ORDER BY m.sort_key,m.member_type,COALESCE(m.page_id,m.entity_id)
 		LIMIT $5`, collectionID, after.SortKey, after.MemberType, after.TargetID, limit+1)

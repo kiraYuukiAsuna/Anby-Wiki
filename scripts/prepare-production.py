@@ -62,7 +62,7 @@ def main() -> None:
         "MIGRATION_EXPECTED_VERSION": str(latest_migration),
         "COLLABORATION_ORIGIN_PATTERNS": "https://" + settings["ANBY_DOMAIN"],
     })
-    for name in ["postgres", "rustfs", "meilisearch", "upload-tmp"]:
+    for name in ["postgres", "rustfs", "meilisearch", "upload-tmp", "worker-tmp"]:
         (root / "data" / name).mkdir(mode=0o700, exist_ok=True)
     print("Production settings prepared; existing credentials preserved.")
 

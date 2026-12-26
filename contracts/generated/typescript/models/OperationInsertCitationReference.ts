@@ -13,13 +13,13 @@
  */
 
 import { mapValues } from '../runtime';
-import type { OperationTarget } from './OperationTarget';
+import type { OperationInsertCitationReferenceAllOfTarget } from './OperationInsertCitationReferenceAllOfTarget';
 import {
-    OperationTargetFromJSON,
-    OperationTargetFromJSONTyped,
-    OperationTargetToJSON,
-    OperationTargetToJSONTyped,
-} from './OperationTarget';
+    OperationInsertCitationReferenceAllOfTargetFromJSON,
+    OperationInsertCitationReferenceAllOfTargetFromJSONTyped,
+    OperationInsertCitationReferenceAllOfTargetToJSON,
+    OperationInsertCitationReferenceAllOfTargetToJSONTyped,
+} from './OperationInsertCitationReferenceAllOfTarget';
 import type { OperationBase } from './OperationBase';
 import {
     OperationBaseFromJSON,
@@ -68,10 +68,10 @@ export interface OperationInsertCitationReference {
     base: OperationBase;
     /**
      *
-     * @type {OperationTarget}
+     * @type {OperationInsertCitationReferenceAllOfTarget}
      * @memberof OperationInsertCitationReference
      */
-    target: OperationTarget;
+    target: OperationInsertCitationReferenceAllOfTarget;
     /**
      *
      * @type {string}
@@ -148,7 +148,7 @@ export function OperationInsertCitationReferenceFromJSONTyped(json: any, ignoreD
         'schemaVersion': json['schema_version'],
         'operationType': json['operation_type'],
         'base': OperationBaseFromJSON(json['base']),
-        'target': OperationTargetFromJSON(json['target']),
+        'target': OperationInsertCitationReferenceAllOfTargetFromJSON(json['target']),
         'expectedHash': json['expected_hash'],
         'evidence': ((json['evidence'] as Array<any>).map(OperationEvidenceFromJSON)),
         'risk': OperationRiskFromJSON(json['risk']),
@@ -170,7 +170,7 @@ export function OperationInsertCitationReferenceToJSONTyped(value?: OperationIns
         'schema_version': value['schemaVersion'],
         'operation_type': value['operationType'],
         'base': OperationBaseToJSON(value['base']),
-        'target': OperationTargetToJSON(value['target']),
+        'target': OperationInsertCitationReferenceAllOfTargetToJSON(value['target']),
         'expected_hash': value['expectedHash'],
         'evidence': ((value['evidence'] as Array<any>).map(OperationEvidenceToJSON)),
         'risk': OperationRiskToJSON(value['risk']),

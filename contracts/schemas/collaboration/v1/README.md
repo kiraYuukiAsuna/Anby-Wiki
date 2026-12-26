@@ -2,16 +2,21 @@
 
 Endpoint:
 
-`GET /api/v1/pages/{page_id}/collaboration?client_id={uuid}&last_sequence={n}`
+`GET /api/v1/pages/{page_id}/collaboration?client_id={uuid}&last_sequence={n}[&ticket={one_time_ticket}]`
 
-The HTTP upgrade authenticates via the standard server-side session. Development actor headers are restricted to development builds; production configuration rejects that option, and the Go API strips spoofed identity headers.
+Authentication uses OAuth 2.0 Bearer tokens (ADR-0026):
+
+- **Browsers**: Request a 30-second one-time ticket via `POST /api/v1/pages/{page_id}/collaboration/tickets` with `Authorization: Bearer <access_token>` and pass `ticket` as a query parameter on the WebSocket upgrade.
+- **CLI / Non-browser clients**: Send `Authorization: Bearer <access_token>` directly on the WebSocket upgrade request.
+
+Development actor headers are restricted to development builds; production configuration rejects that option, and the Go API strips spoofed identity headers.
 
 ## Server Messages
 
-1. A JSON `hello` message conforming to `message.schema.json`.
+1. A JSON `hello` message containing `type`, `document_id`, `page_id`, `base_revision_id`, `current_sequence`, `actor_id`, and `client_id`.
 2. An optional binary snapshot frame.
 3. Zero or more binary update frames.
-4. Live binary updates, JSON presence events, and `snapshot_saved` messages.
+4. Live binary updates, JSON `presence` events (cursor validated against `presence-cursor.schema.json`), `snapshot_saved` messages, and structured `error` messages.
 
 Server binary frame layout:
 
@@ -34,7 +39,7 @@ The server never parses Yjs bytes. Submitting the same `(document, client, updat
 
 Clients send `{"type":"presence","cursor":{...}}`. The server attaches the authenticated `actor_id`, `actor_username`, `actor_display_name`, optional `actor_email` (local account email), and `client_id`. Only authorized editors in the same page room receive this profile data, and identity fields are never accepted from client payloads.
 
-The cursor format uses version 1 with `anchor` and `head`. Each endpoint carries a stable AST `block_id`, a UTF-16 `offset` (inline atoms occupy one position), and an optional base64-encoded Yjs `relative_position` (up to 256 decoded bytes). Legacy block-only cursors remain accepted. The editor resolves relative positions across concurrent edits and renders named caret and selection decorations; deleted positions disappear.
+The cursor format uses version 1 with `anchor` and `head`. Each endpoint carries a stable AST `block_id`, a UTF-16 `offset` (inline atoms occupy one position), and an optional base64-encoded Yjs `relative_position` (up to 256 decoded bytes). Only an empty object is valid before selection. Unknown fields and unversioned selections are rejected. The editor resolves relative positions across concurrent edits and renders named caret and selection decorations; deleted positions disappear.
 
 Presence payloads are capped at 4 KiB and are not persisted. A 10-second heartbeat resends the latest cursor (or an empty cursor object before any selection is made). Clients announce presence immediately upon completing sync; the server skips echoing back to the sender, and remote entries expire after 30 seconds.
 

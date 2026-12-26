@@ -13,7 +13,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import { z } from "zod";
 
 import {
@@ -121,6 +121,7 @@ export function RedirectPageButton({
   label?: string;
 }) {
   const router = useRouter();
+  const { mutate } = useSWRConfig();
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<RedirectKind>(
     initialTarget?.kind ?? PageRedirectTargetKindEnum.Page,
@@ -253,7 +254,14 @@ export function RedirectPageButton({
             : "跳转目标已保存，修改前的设置已记录。",
       });
       await onSaved?.();
-      router.refresh();
+      await mutate(["reading-id", sourcePageId]);
+      await mutate(
+        (key) =>
+          Array.isArray(key) &&
+          (key[0] === "reading-title" || key[0] === "page-redirects"),
+        undefined,
+        { revalidate: true },
+      );
     } catch (error) {
       if (isUnauthorized(error)) {
         toast.error("请先登录后管理重定向");

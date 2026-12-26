@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anby/wiki/backend/internal/evidence"
+	"github.com/anby/wiki/backend/internal/governance"
 	"github.com/anby/wiki/backend/internal/linkhealth"
 	"github.com/anby/wiki/backend/internal/platform/httpx"
 )
@@ -16,6 +17,7 @@ import (
 type SourceAPI struct {
 	service *evidence.Service
 	preview *linkhealth.HTTPProber
+	auth    *governance.AuthorizationService
 }
 
 func NewSourceAPI(service *evidence.Service) *SourceAPI {
@@ -25,6 +27,45 @@ func NewSourceAPI(service *evidence.Service) *SourceAPI {
 func (a *SourceAPI) WithLinkPreview(preview *linkhealth.HTTPProber) *SourceAPI {
 	a.preview = preview
 	return a
+}
+
+func (a *SourceAPI) WithAuthorization(auth *governance.AuthorizationService) *SourceAPI {
+	a.auth = auth
+	return a
+}
+
+func (a *SourceAPI) requireWikiAccess(w http.ResponseWriter, r *http.Request) bool {
+	if a.auth == nil {
+		return true
+	}
+	actorID, ok := actorIDFrom(w, r)
+	if !ok {
+		return false
+	}
+	allowed, err := a.auth.HasWikiAccess(r.Context(), actorID, wikiIDFromRequest(r))
+	if err != nil {
+		governanceError(w, r, err)
+		return false
+	}
+	if !allowed {
+		governanceError(w, r, governance.ErrPermissionDenied)
+		return false
+	}
+	return true
+}
+
+func (a *SourceAPI) requireWikiEdit(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	actorID, ok := actorIDFrom(w, r)
+	if !ok {
+		return uuid.Nil, false
+	}
+	if a.auth != nil {
+		if err := a.auth.Check(r.Context(), actorID, wikiIDFromRequest(r), governance.ActionEdit, nil); err != nil {
+			governanceError(w, r, err)
+			return uuid.Nil, false
+		}
+	}
+	return actorID, true
 }
 
 type sourceListResponse struct {
@@ -125,7 +166,7 @@ type resolveLinkPreviewRequest struct {
 }
 
 func (a *SourceAPI) resolveLinkPreview(w http.ResponseWriter, r *http.Request) {
-	if _, ok := actorIDFrom(w, r); !ok {
+	if !a.requireWikiAccess(w, r) {
 		return
 	}
 	var body resolveLinkPreviewRequest
@@ -175,6 +216,9 @@ func toSourceVersionCatalogResponse(value evidence.SourceVersion) sourceVersionC
 }
 
 func (a *SourceAPI) list(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	limit, ok := pageSizeFrom(w, r)
 	if !ok {
 		return
@@ -198,7 +242,7 @@ func (a *SourceAPI) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *SourceAPI) create(w http.ResponseWriter, r *http.Request) {
-	actorID, ok := actorIDFrom(w, r)
+	actorID, ok := a.requireWikiEdit(w, r)
 	if !ok {
 		return
 	}
@@ -221,6 +265,9 @@ func (a *SourceAPI) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *SourceAPI) get(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -247,6 +294,9 @@ func (a *SourceAPI) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *SourceAPI) versions(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -273,6 +323,9 @@ func (a *SourceAPI) versions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *SourceAPI) chunks(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -304,7 +357,7 @@ func (a *SourceAPI) chunks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *SourceAPI) createCitation(w http.ResponseWriter, r *http.Request) {
-	actorID, ok := actorIDFrom(w, r)
+	actorID, ok := a.requireWikiEdit(w, r)
 	if !ok {
 		return
 	}

@@ -15,7 +15,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import { z } from "zod";
 
 import {
@@ -71,6 +71,7 @@ function MergedEntityPanel({
   mergedIntoEntityId?: string;
 }) {
   const router = useRouter();
+  const { mutate } = useSWRConfig();
   const session = useSession();
   const [rollbackOpen, setRollbackOpen] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -108,7 +109,10 @@ function MergedEntityPanel({
         description: `恢复 ${result.compensatedClaimIds.length} 条事实，移除 ${result.removedTargetLabels} 个目标名称映射。`,
       });
       await mergeState.mutate();
-      router.refresh();
+      await mutate(["entity-detail", sourceEntityId]);
+      if (mergedIntoEntityId) {
+        await mutate(["entity-detail", mergedIntoEntityId]);
+      }
     } catch (error) {
       if (isUnauthorized(error)) {
         toast.error("登录状态已失效");
@@ -305,6 +309,7 @@ export function EntityMergePanel({
   sourcePageCount: number;
 }) {
   const router = useRouter();
+  const { mutate } = useSWRConfig();
   const session = useSession();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -405,7 +410,8 @@ export function EntityMergePanel({
       toast.success(merge.idempotent ? "该合并此前已经完成" : "实体合并已完成", {
         description: `${merge.labelMappings.length} 个名称映射，${merge.claimMappings.length} 条事实映射。`,
       });
-      router.refresh();
+      await mutate(["entity-detail", sourceEntityId]);
+      await mutate(["entity-detail", merge.targetEntityId]);
     } catch (error) {
       if (isUnauthorized(error)) {
         toast.error("登录状态已失效");

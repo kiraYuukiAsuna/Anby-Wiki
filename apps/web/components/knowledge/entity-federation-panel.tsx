@@ -33,6 +33,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { safeHttpUrl } from "@/lib/http-url";
 import { Label } from "@/components/ui/label";
 import { knowledgeApi } from "@/lib/api";
 import { isUnauthorized, LOGIN_PATH, useSession } from "@/lib/auth";
@@ -470,19 +471,27 @@ export function EntityFederationPanel({
               <p className="mt-3 text-[10px] font-semibold tracking-wide text-indigo-700 uppercase">
                 {item.remoteWikiName} · {TRUST_LABEL[item.remoteTrustLevel]}
               </p>
-              <a
-                href={item.remoteEntityUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-sm font-semibold hover:text-indigo-700 hover:underline"
-              >
-                <span className="truncate">
+              {safeHttpUrl(item.remoteEntityUrl) ? (
+                <a
+                  href={safeHttpUrl(item.remoteEntityUrl)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-sm font-semibold hover:text-indigo-700 hover:underline"
+                >
+                  <span className="truncate">
+                    {item.remoteLabel ||
+                      item.remoteCanonicalKey ||
+                      item.remoteEntityId}
+                  </span>
+                  <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
+                </a>
+              ) : (
+                <span className="mt-1 block truncate text-sm font-semibold text-muted-foreground">
                   {item.remoteLabel ||
                     item.remoteCanonicalKey ||
                     item.remoteEntityId}
                 </span>
-                <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
-              </a>
+              )}
               <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
                 {item.remoteWikiKey}:{item.remoteEntityId}
               </p>

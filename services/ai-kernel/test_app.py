@@ -452,3 +452,63 @@ def test_v2_stream_receipts_include_failed_attempts_and_request_ids(monkeypatch)
     assert events[1]["attempt"]["input_tokens"] == 7
     assert events[-1]["body"]["input_tokens"] == 14
     assert events[-1]["status"] == 200
+
+
+def test_openai_strict_schema_detection_and_alternating_retry_turns(monkeypatch):
+    module = importlib.import_module("app")
+    assert module.is_openai_strict_schema({
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["a"],
+        "properties": {"a": {"type": "string"}},
+    }) is True
+    assert module.is_openai_strict_schema({
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["a"],
+        "properties": {"a": {"type": "string"}, "optional_b": {"type": "integer"}},
+    }) is False
+    assert module.is_openai_strict_schema({
+        "type": "object",
+        "oneOf": [{"required": ["a"]}],
+    }) is False
+
+    requests = []
+    outputs = iter(["not-json", '{"a":"ok"}'])
+
+    class FakeCompletions:
+        async def create(self, **request):
+            requests.append(request)
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=next(outputs)), finish_reason="stop")],
+                usage=SimpleNamespace(prompt_tokens=3, completion_tokens=2),
+            )
+
+    class FakeClient:
+        def __init__(self):
+            self.chat = SimpleNamespace(completions=FakeCompletions())
+
+        async def close(self):
+            pass
+
+    monkeypatch.setattr(module, "AsyncOpenAI", lambda **_: FakeClient())
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["a"],
+        "properties": {"a": {"type": "string"}, "opt": {"type": "string"}},
+    }
+    response = load_app().post("/v1/generate", headers={"X-Anby-Internal-Token": "test-token"}, json={
+        "version": 2,
+        "config": {
+            "provider": "openai-compatible", "base_url": "https://provider.invalid", "api_key": "not-used",
+            "model": "test", "response_format": "json_schema", "request_timeout_seconds": 30, "max_attempts": 2,
+        },
+        "system_prompt": "Return JSON.", "user_prompt": "Return a.",
+        "json_schema": schema,
+    })
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert events[-1]["status"] == 200
+    assert requests[0]["response_format"]["json_schema"]["strict"] is False
+    roles = [m["role"] for m in requests[1]["messages"]]
+    assert roles == ["system", "user", "assistant", "user"]

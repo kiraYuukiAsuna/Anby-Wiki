@@ -3,7 +3,7 @@
 > 设计依据：[整体设计方案](WikiDesignOnePage.md)、[架构决策记录](adr/README.md)
 > 遗留与待决事项：[待解决问题](OutstandingIssues.md)
 
-本文描述 Anby Wiki 当前有效的系统组成、领域能力、运行链路与不变量边界。
+更新于 2026-12-26。数据库目标版本为 **12**。升级前请阅读 [ADR-0028](adr/0028-current-contracts-and-outbox-leases.md) 和[部署步骤](../Deploy.md#升级到数据库版本-12)。
 
 ## 1. 系统组成与运行边界
 
@@ -14,9 +14,9 @@ Anby Wiki 是人工与 AI 协同维护的现代百科平台，采用模块化单
 | Go HTTP API | `backend/cmd/api` | OAuth 2.0 授权服务器与 Bearer 鉴权、RBAC 与页面保护、领域服务装配、REST API、Yjs 协作 WebSocket、Prometheus `/metrics` |
 | Go Worker | `backend/cmd/worker` | Outbox 消费、可重建投影构建、来源导入七阶段编排、中英异步翻译、外链巡检、Revision 冷归档、`:9091` 指标 |
 | AI Kernel Sidecar | `services/ai-kernel` | Python 3.12 + FastAPI + Semantic Kernel 内网边界，执行多模态/结构化调用、Schema 纠正重试与 NDJSON 协议 v2 回执 |
-| Next.js 16 Web | `apps/web` | 百科阅读与目录、Tiptap 块编辑器、知识图谱与证据浏览、导入与治理工作台、个人中心 `/account`、系统管理台 `/admin` |
+| Next.js 16.4.6 Web | `apps/web` | 百科阅读与目录、Tiptap 块编辑器、知识图谱与证据浏览、导入与治理工作台、个人中心 `/account`、系统管理台 `/admin` |
 | Agent & Human CLI | `backend/cmd/anby-wiki` | 单二进制双模式 CLI（Agent JSON envelope 模式与人类子命令/flag 模式），覆盖全部 OpenAPI HTTP 操作与协作 WebSocket |
-| 运维与质量工具 | `backend/cmd/{migrate,doctor,perf,system-admin}` | 显式数据库迁移、只读数据一致性巡检、隔离容量压测、系统管理员授权 |
+| 运维与质量工具 | `backend/cmd/{migrate,doctor,perf,system-admin}` | 显式数据库迁移、默认只读的数据一致性巡检与可选过期凭据清理、隔离容量压测、系统管理员授权 |
 
 核心架构不变量：
 
@@ -36,17 +36,19 @@ Anby Wiki 是人工与 AI 协同维护的现代百科平台，采用模块化单
 ## 2. 契约、客户端与数据库演进
 
 - **统一契约嵌入（`github.com/anby/wiki/contracts`）**：`contracts/embed.go` 在编译期
-  直接嵌入权威 OpenAPI 3.1（`contracts/openapi/openapi.yaml`）及 Typed Block AST、
+  直接嵌入权威 OpenAPI 3.1（`contracts/openapi/openapi.yaml`，采用原生 OpenAPI 3.1
+  联合类型与 `anyOf` 表达可空字段）及 Typed Block AST、
   ProposalOperation、抽取候选、导入规划/保真审计、文档布局/区域解析等版本化 JSON Schema
-  （`contracts/schemas/**`），作为 Go API、Worker 与 CLI 的单一事实源。
+  （`contracts/schemas/**`），作为 Go API、Worker 与 CLI 的单一事实源。成员管理统一使用
+  `/api/v1/wiki/members*`，文档理解模型配置统一使用 `/api/v1/account/ai-config*`。
 - **生成客户端**：`make gen-client` 从 `contracts/openapi/openapi.yaml` 生成
   `contracts/generated/typescript`；Web 统一经 `apps/web/lib/api.ts` 访问服务端，
   以 SWR 作为唯一服务端数据缓存，Zustand 仅保存本地交互状态。
 - **连续编号数据库迁移**：`backend/migrations/` 由 `cmd/migrate`（golang-migrate v4）
   显式执行，进程启动不自动改库。`000001_initial_schema` 为冻结基线 Schema，
-  `000002` 至 `000010` 为连续编号双向增量迁移（覆盖跨 Wiki 协作角色、页面分享、
-  分享链接、AI Trust `full_access`、系统运行时配置、26 项内置知识属性、中英页面翻译、
-  数据视图扩展、OAuth 2.0 授权服务器、移除旧版认证表与受治理双语直连译文关联），生产目标迁移版本为 `MIGRATION_EXPECTED_VERSION=10`。
+  增量迁移连续至 `000012`。其中 `000008` 和 `000009` 完成 OAuth 切换，`000010` 支持治理提案直连译文，
+  `000011` 将十种数据集视图转换为原生类型，`000012` 给 Outbox 增加租约 ID。
+  生产闸门要求 `MIGRATION_EXPECTED_VERSION=12`，且数据库无脏迁移。
 
 ## 3. 多租户 Wiki、页面核心与中英双语翻译
 
@@ -61,7 +63,7 @@ Anby Wiki 是人工与 AI 协同维护的现代百科平台，采用模块化单
   定时冷归档与透明读取回源。
 - **Typed Block AST v1 与直接编辑**：支持多级与可折叠标题、段落、有序/无序列表、
   Todo、Toggle、引用、Callout、语义表格、代码块、块级公式、预格式文本、面包屑、
-  多列布局、受治理页面动作按钮、零权限沙盒 HTML iframe、动态组件、媒体块
+  多列布局、页面按钮（通知、提案插入块、Webhook）、零权限沙盒 HTML iframe、动态组件、媒体块
   （`image`/`video`/`audio`/`file`/`pdf`）、冻结元数据的 `bookmark`/`link_preview`
   及白名单交互式 `embed`（YouTube/Vimeo/Figma）；行内支持富文本标记、颜色、代码、
   公式、`page_reference`、`entity_reference`、`claim_reference`、`citation_reference`
@@ -84,6 +86,7 @@ Anby Wiki 是人工与 AI 协同维护的现代百科平台，采用模块化单
   30 秒一次性 Ticket 建连，CLI 直接使用 `Authorization: Bearer` 握手；增量 update 经幂等
   `update_id` 落库 PostgreSQL 并分配递增 sequence，达到阈值自动生成压缩 snapshot。
 - **离线恢复与多实例广播**：浏览器端通过 IndexedDB 按账号与页面持久化未确认更新，
+  Presence 心跳在无选区时携带空对象，有选区时携带 v1 的 `anchor` 和 `head`。
   断网或重启后幂等重放；权限失效或页面受保护时立即终止连接与重连队列。Redis Pub/Sub
   按数据库编号隔离跨 API 副本实时广播 update、快照事件及带用户名与字符光标的 Presence。
 - **受控发布与客户端辅助合并**：普通发布与客户端辅助 AI Proposal 合并均校验
@@ -117,8 +120,8 @@ Anby Wiki 是人工与 AI 协同维护的现代百科平台，采用模块化单
     （`rule`），提供 `/collections` 工作台与页面反向归属查询。
   - **Dataset**：后端领域服务与契约完整维护 `Dataset`、`DatasetRecord` 及 10 类
     `DatasetView`（`table`、`cards`、`chart`、`board`、`timeline`、`calendar`、
-    `list`、`gallery`、`form`、`dashboard`）以保障 API 与历史 AST 兼容；Web 端将
-    `/datasets` 与 `/forms` 重定向至 `/explore`。
+    `list`、`gallery`、`form`、`dashboard`）。API 和 CLI 直接使用 `view_type`，配置中的
+    排序和分组分别使用 `sorts`、`groups` 数组。Web 已移除数据集和表单工作台及其跳转入口。
 
 ## 6. AI 来源导入流水线
 
@@ -129,17 +132,18 @@ HTML、纯文本、JSON、CSV）：
 - **受控输入与恢复点**：支持 SSRF 防护公网 HTTP(S) URL 抓取与最高 300 MiB 流式
   multipart 上传，覆盖 Markdown、HTML、纯文本、JSON、CSV、PDF、PNG 与 JPEG。解析完成
   后同事务固化 `SourceVersion` 恢复点，失败重试自动跳过获取与安全扫描；超期中断的
-  Worker 运行自动标记 `worker_interrupted` 并重新排队。
+  Worker 运行自动标记 `worker_interrupted` 并重新排队。任务完成时校验 Job、Run 和运行状态。
+  AI 任务按 Wiki 加载模型和输入预算，跳过不可用的 Wiki，纯来源任务可独立领取。
 - **Poppler + AI Kernel 多模态视觉解析与来源图片资产化**：文本类来源执行确定性结构化解析（DOM 主正文与
-  `<figure>`/`<img>` 图片提取、Markdown 结构与独立图片语法保留、256 KiB 元数据推导）。PDF（上限 500 页）由无环境变量受限
-  子进程调用 Poppler（`pdfinfo`/`pdftotext`/`pdftoppm`）提取原生文本并渲染页图，还原
+  `<figure>`/`<img>` 图片提取、Markdown 结构与独立图片语法保留、256 KiB 元数据推导）。PDF（上限 500 页）由最小化环境受限
+  子进程调用 Poppler（`pdfinfo`/`pdftotext`/`pdftoppm -png`）提取原生文本并由 Go 编码页图 JPEG（生产 Worker 使用盘载 `TMPDIR`），还原
   每页 `/Rotate` 方向与外缘空白；PDF 与 PNG/JPEG（上限 4000 万像素）共用账号配置的多模态
   模型执行两阶段视觉解析——先由 `document-page-layout-v2` 识别有序版面区域，再按带安全
   边距的原图裁图由 `document-region-analysis-v2` 识别正文、表格、图表与图片，原生 PDF
   文本仅在精确或纯空白等价匹配时回填。解析阶段将 PDF/多图来源中的 `figure`/`chart` 裁图、单图来源的无损原图
   以及 HTML/Markdown 中的 `data:image/*` 与受 SSRF/尺寸/签名校验保护的 `http(s)` 图片（单次上限 12 张、单张上限 16 MiB、最小边长 32px）
   经 `evidence` 服务固化为不可变 `AssetRevision`，并在对应 `SourceChunk` 记录资产引用与题注。
-- **窗口化事实抽取与注入复核**：`source-extraction-v10` 按模型上下文预算并行分批抽取
+- **窗口化事实抽取与注入复核**：`source-extraction-v11` 按模型上下文预算并行分批抽取
   26 项属性词表内的 Entity/Claim 候选、来源支撑简介与括号内中英/缩写别名，支持单长分片
   语义二分重试与精确引文定位纠偏。明确控制指令注入直接拒绝；模型标记的疑似注入进入
   `action_required`，由具备权限的真人发起者经 `reviewImportSafety` 审计复核。
@@ -164,11 +168,14 @@ HTML、纯文本、JSON、CSV）：
   写入并记录审计与 Outbox；`RollbackService` 按账本整批补偿回滚。`/governance/ai-trust`
   管理 `ai`/`import` 机器 Actor、抽样复核比例，以及仅对导入提案自动批准应用的
   `full_access` 信任策略。
+- **Outbox 领取与重试**：领取事务提交后再执行处理器。每批领取分配新的 `lease_id`，
+  续租、成功和失败回写必须匹配事件 ID 与当前租约。重领与死信重放保留原事件 ID，处理器仍须幂等。
 - **可重建投影与 Meilisearch 混合检索**：Worker 维护 `page_links`、`document_outline`、
-  `rendered_page`、`external_links`、`entity_mentions`、`claim_usage`、`citation_usage`、
-  `related_pages`、`component_dependency` 与 `search_document` 十类投影。生产强制启用
+  `rendered_page`、`rendered_sections`、`external_links`、`entity_mentions`、`claim_usage`、`citation_usage`、
+  `related_pages`、`component_dependency` 与 `search`（表 `search_document`）十一类投影。搜索查询严格校验
+  Wiki 隔离并在分页前按当前身份可读页面集合（含页面分享范围）过滤（Meilisearch 启用 `page_id` 过滤属性）。生产启用
   Meilisearch，支持关键词、构面过滤、纯文本标记高亮及基于本地 HuggingFace 或 OpenAI
-  embedder 的语义/混合检索；PostgreSQL FTS 作为 staging 与本地开发回退。
+  embedder 的语义/混合检索；PostgreSQL FTS 作为 staging 与本地开发后端。
 - **Web 信息架构**：纯客户端 Bearer 桌面优先百科 Shell（无认证 Cookie）提供
   `/wiki/[...title]` 与 `/pages/[id]` 阅读、编辑、历史、Diff 与分享；`/explore` 搜索与
   `/explore/graph` 图谱工作台；`/entities`、`/concepts/[id]`、`/claims/[id]`、
@@ -183,6 +190,7 @@ HTML、纯文本、JSON、CSV）：
     Token 为 ES256（ECDSA P-256）签名的 `at+jwt` 并经服务端数据库实时核验撤销、MFA 与
     角色权限，Refresh Token 为高熵不透明令牌并执行严格轮换与重放全族吊销；内置第一方客户端
     `anby-web` 与 `anby-cli`，并支持第三方 `public`/`confidential` 客户端注册。
+  - Web 端对同一刷新令牌合并并发请求。退出或切换账号后，旧刷新结果不能覆盖当前登录。
   - 本地账号采用 Argon2id 密码哈希，支持 RFC 6238 TOTP MFA（防时间步重放、5 分钟登录
     challenge）、10 个一次性恢复码、URL fragment 令牌邮箱验证/变更与保留 MFA 要求的密码
     恢复、活跃 OAuth 授权设备管理，以及连续 5 次重认证失败后的 10 分钟安全冷却；敏感变更

@@ -52,7 +52,7 @@ type Limiter struct {
 
 // New builds a Limiter over the supplied Redis client.
 func New(client Counter, window time.Duration) *Limiter {
-	if window <= 0 {
+	if window < time.Millisecond {
 		window = time.Minute
 	}
 	return &Limiter{client: client, window: window, failOpen: true, now: time.Now}

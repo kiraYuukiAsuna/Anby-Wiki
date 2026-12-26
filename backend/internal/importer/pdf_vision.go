@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"os"
 	"os/exec"
@@ -341,7 +343,7 @@ func extractNativePDFPages(
 	pageCount int,
 ) ([]string, error) {
 	command := exec.CommandContext(ctx, textPath, "-enc", "UTF-8", "-eol", "unix", "-", "-")
-	command.Env = []string{}
+	command.Env = sanitizedPopplerEnv()
 	command.Stdin = bytes.NewReader(content)
 	command.Stderr = io.Discard
 	output, err := readBoundedCommandOutput(
@@ -388,12 +390,11 @@ func renderPDFPageForVision(
 		"-l", page,
 		"-singlefile",
 		"-scale-to", strconv.Itoa(visionRenderEdge),
-		"-jpeg",
-		"-jpegopt", "quality=85,optimize=y",
+		"-png",
 		"-",
 		outputRoot,
 	)
-	command.Env = []string{}
+	command.Env = sanitizedPopplerEnv()
 	command.Stdin = bytes.NewReader(content)
 	command.Stdout = io.Discard
 	command.Stderr = io.Discard
@@ -401,20 +402,41 @@ func renderPDFPageForVision(
 		if ctx.Err() != nil {
 			return renderedVisionPage{}, ctx.Err()
 		}
-		return renderedVisionPage{}, ErrPDFRasterizerUnavailable
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
+			return renderedVisionPage{}, ErrPDFRasterizerUnavailable
+		}
+		return renderedVisionPage{}, ErrParseFailed
 	}
-	outputPath := outputRoot + ".jpg"
+	outputPath := outputRoot + ".png"
 	info, err := os.Stat(outputPath)
-	if err != nil || info.Size() <= 0 || info.Size() > maxVisionPageImageBytes {
-		return renderedVisionPage{}, ErrOCRImageTooLarge
+	if err != nil || info.Size() <= 0 {
+		return renderedVisionPage{}, ErrParseFailed
 	}
-	data, err := os.ReadFile(outputPath)
+	rawPNG, err := os.ReadFile(outputPath)
 	if err != nil {
 		return renderedVisionPage{}, ErrParseFailed
 	}
-	config, _, err := image.DecodeConfig(bytes.NewReader(data))
+	config, err := png.DecodeConfig(bytes.NewReader(rawPNG))
 	if err != nil || config.Width <= 0 || config.Height <= 0 {
 		return renderedVisionPage{}, ErrParseFailed
+	}
+	if int64(config.Width) > maxVisionImagePixels/int64(config.Height) {
+		return renderedVisionPage{}, ErrOCRImageTooLarge
+	}
+	decoded, err := png.Decode(bytes.NewReader(rawPNG))
+	if err != nil {
+		return renderedVisionPage{}, ErrParseFailed
+	}
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, decoded, &jpeg.Options{Quality: 85}); err != nil {
+		return renderedVisionPage{}, ErrParseFailed
+	}
+	data := encoded.Bytes()
+	if len(data) <= 0 {
+		return renderedVisionPage{}, ErrParseFailed
+	}
+	if int64(len(data)) > maxVisionPageImageBytes {
+		return renderedVisionPage{}, ErrOCRImageTooLarge
 	}
 	return renderedVisionPage{
 		Data: data, Width: int32(config.Width), Height: int32(config.Height),

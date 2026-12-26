@@ -73,3 +73,36 @@ func TestApplyPatchesAndCanonicalHelpers(t *testing.T) {
 		t.Fatalf("ParseSnapshot failed: doc=%+v err=%v", snapDoc, err)
 	}
 }
+
+func TestButtonActionRejectsRemovedLegacyUpdateDatasetRecord(t *testing.T) {
+	valid := []byte(`{
+		"type":"document","schema_version":1,
+		"children":[{
+			"id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01",
+			"type":"button",
+			"label":"Run",
+			"actions":[
+				{"type":"notification","message":"Done","tone":"success"},
+				{"type":"webhook","url":"https://example.com/hook","payload":{"ok":true}}
+			]
+		}]
+	}`)
+	if _, err := ValidateAndCanonicalizeJSON(valid); err != nil {
+		t.Fatalf("expected valid button actions to pass, got %v", err)
+	}
+
+	legacy := []byte(`{
+		"type":"document","schema_version":1,
+		"children":[{
+			"id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01",
+			"type":"button",
+			"label":"Legacy",
+			"actions":[
+				{"type":"update_dataset_record","record_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a02","values":{"k":"v"}}
+			]
+		}]
+	}`)
+	if _, err := ValidateAndCanonicalizeJSON(legacy); err == nil {
+		t.Fatal("expected removed legacy update_dataset_record button action to be rejected")
+	}
+}

@@ -31,13 +31,7 @@ FROM go-builder AS cli-downloads
 COPY scripts/build-cli-downloads.sh /src/scripts/build-cli-downloads.sh
 RUN sh /src/scripts/build-cli-downloads.sh /out/cli-downloads
 
-FROM go-builder AS cli-downloads
-COPY scripts/build-cli-downloads.sh /src/scripts/build-cli-downloads.sh
-RUN sh /src/scripts/build-cli-downloads.sh /out/cli-downloads
-
 FROM ${NODE_IMAGE} AS web-builder
-ARG API_BASE_URL=http://api:8080
-ENV API_BASE_URL=${API_BASE_URL}
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /src/apps/web
 COPY apps/web/package.json apps/web/package-lock.json ./

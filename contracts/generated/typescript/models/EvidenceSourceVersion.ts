@@ -42,13 +42,13 @@ export interface EvidenceSourceVersion {
      * @type {string}
      * @memberof EvidenceSourceVersion
      */
-    rawAssetId?: string;
+    rawAssetId?: string | null;
     /**
      *
      * @type {string}
      * @memberof EvidenceSourceVersion
      */
-    extractedAssetId?: string;
+    extractedAssetId?: string | null;
     /**
      *
      * @type {EvidenceSourceVersionParseTrackEnum}
@@ -135,8 +135,8 @@ export function EvidenceSourceVersionFromJSONTyped(json: any, ignoreDiscriminato
         'id': json['id'],
         'sourceId': json['source_id'],
         'versionHash': json['version_hash'],
-        'rawAssetId': json['raw_asset_id'] == null ? undefined : json['raw_asset_id'],
-        'extractedAssetId': json['extracted_asset_id'] == null ? undefined : json['extracted_asset_id'],
+        'rawAssetId': json['raw_asset_id'] === undefined ? undefined : json['raw_asset_id'] === null ? null : json['raw_asset_id'],
+        'extractedAssetId': json['extracted_asset_id'] === undefined ? undefined : json['extracted_asset_id'] === null ? null : json['extracted_asset_id'],
         'parseTrack': json['parse_track'],
         'parserName': json['parser_name'],
         'parserVersion': json['parser_version'],

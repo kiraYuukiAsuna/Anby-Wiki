@@ -68,7 +68,7 @@ export interface BulkReviewBatch {
      * @type {BulkReviewBatchForceFullReasonEnum}
      * @memberof BulkReviewBatch
      */
-    forceFullReason?: BulkReviewBatchForceFullReasonEnum;
+    forceFullReason?: BulkReviewBatchForceFullReasonEnum | null;
     /**
      *
      * @type {number}
@@ -92,19 +92,19 @@ export interface BulkReviewBatch {
      * @type {Date}
      * @memberof BulkReviewBatch
      */
-    finalizedAt?: Date;
+    finalizedAt?: Date | null;
     /**
      *
      * @type {Date}
      * @memberof BulkReviewBatch
      */
-    pausedAt?: Date;
+    pausedAt?: Date | null;
     /**
      *
      * @type {Date}
      * @memberof BulkReviewBatch
      */
-    completedAt?: Date;
+    completedAt?: Date | null;
     /**
      *
      * @type {Array<BulkReviewItem>}
@@ -178,13 +178,13 @@ export function BulkReviewBatchFromJSONTyped(json: any, ignoreDiscriminator: boo
         'status': json['status'],
         'samplingMode': json['sampling_mode'],
         'samplePercent': json['sample_percent'],
-        'forceFullReason': json['force_full_reason'] == null ? undefined : json['force_full_reason'],
+        'forceFullReason': json['force_full_reason'] === undefined ? undefined : json['force_full_reason'] === null ? null : json['force_full_reason'],
         'waveSize': json['wave_size'],
         'currentWave': json['current_wave'],
         'createdAt': (new Date(json['created_at'])),
-        'finalizedAt': json['finalized_at'] == null ? undefined : (new Date(json['finalized_at'])),
-        'pausedAt': json['paused_at'] == null ? undefined : (new Date(json['paused_at'])),
-        'completedAt': json['completed_at'] == null ? undefined : (new Date(json['completed_at'])),
+        'finalizedAt': json['finalized_at'] === undefined ? undefined : json['finalized_at'] === null ? null : (new Date(json['finalized_at'])),
+        'pausedAt': json['paused_at'] === undefined ? undefined : json['paused_at'] === null ? null : (new Date(json['paused_at'])),
+        'completedAt': json['completed_at'] === undefined ? undefined : json['completed_at'] === null ? null : (new Date(json['completed_at'])),
         'items': ((json['items'] as Array<any>).map(BulkReviewItemFromJSON)),
     };
 }

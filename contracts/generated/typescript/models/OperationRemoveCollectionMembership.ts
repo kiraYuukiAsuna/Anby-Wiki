@@ -13,13 +13,13 @@
  */
 
 import { mapValues } from '../runtime';
-import type { OperationTarget } from './OperationTarget';
+import type { OperationRemoveCollectionMembershipAllOfTarget } from './OperationRemoveCollectionMembershipAllOfTarget';
 import {
-    OperationTargetFromJSON,
-    OperationTargetFromJSONTyped,
-    OperationTargetToJSON,
-    OperationTargetToJSONTyped,
-} from './OperationTarget';
+    OperationRemoveCollectionMembershipAllOfTargetFromJSON,
+    OperationRemoveCollectionMembershipAllOfTargetFromJSONTyped,
+    OperationRemoveCollectionMembershipAllOfTargetToJSON,
+    OperationRemoveCollectionMembershipAllOfTargetToJSONTyped,
+} from './OperationRemoveCollectionMembershipAllOfTarget';
 import type { OperationBase } from './OperationBase';
 import {
     OperationBaseFromJSON,
@@ -68,10 +68,10 @@ export interface OperationRemoveCollectionMembership {
     base: OperationBase;
     /**
      *
-     * @type {OperationTarget}
+     * @type {OperationRemoveCollectionMembershipAllOfTarget}
      * @memberof OperationRemoveCollectionMembership
      */
-    target: OperationTarget;
+    target: OperationRemoveCollectionMembershipAllOfTarget;
     /**
      *
      * @type {string}
@@ -148,7 +148,7 @@ export function OperationRemoveCollectionMembershipFromJSONTyped(json: any, igno
         'schemaVersion': json['schema_version'],
         'operationType': json['operation_type'],
         'base': OperationBaseFromJSON(json['base']),
-        'target': OperationTargetFromJSON(json['target']),
+        'target': OperationRemoveCollectionMembershipAllOfTargetFromJSON(json['target']),
         'expectedHash': json['expected_hash'],
         'evidence': ((json['evidence'] as Array<any>).map(OperationEvidenceFromJSON)),
         'risk': OperationRiskFromJSON(json['risk']),
@@ -170,7 +170,7 @@ export function OperationRemoveCollectionMembershipToJSONTyped(value?: Operation
         'schema_version': value['schemaVersion'],
         'operation_type': value['operationType'],
         'base': OperationBaseToJSON(value['base']),
-        'target': OperationTargetToJSON(value['target']),
+        'target': OperationRemoveCollectionMembershipAllOfTargetToJSON(value['target']),
         'expected_hash': value['expectedHash'],
         'evidence': ((value['evidence'] as Array<any>).map(OperationEvidenceToJSON)),
         'risk': OperationRiskToJSON(value['risk']),

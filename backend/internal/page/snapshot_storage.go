@@ -329,7 +329,7 @@ func (s *Service) hydrateSnapshot(
 	if snapshot == nil {
 		return nil
 	}
-	if snapshot.StorageTier == "" || snapshot.StorageTier == SnapshotTierHot {
+	if snapshot.StorageTier == SnapshotTierHot {
 		if len(snapshot.AST) == 0 {
 			return ErrSnapshotIntegrity
 		}

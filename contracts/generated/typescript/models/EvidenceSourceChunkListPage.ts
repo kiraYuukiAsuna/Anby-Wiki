@@ -38,7 +38,7 @@ export interface EvidenceSourceChunkListPage {
      * @type {string}
      * @memberof EvidenceSourceChunkListPage
      */
-    nextCursor?: string;
+    nextCursor?: string | null;
 }
 
 /**
@@ -60,7 +60,7 @@ export function EvidenceSourceChunkListPageFromJSONTyped(json: any, ignoreDiscri
     return {
 
         'items': ((json['items'] as Array<any>).map(EvidenceSourceChunkFromJSON)),
-        'nextCursor': json['next_cursor'] == null ? undefined : json['next_cursor'],
+        'nextCursor': json['next_cursor'] === undefined ? undefined : json['next_cursor'] === null ? null : json['next_cursor'],
     };
 }
 

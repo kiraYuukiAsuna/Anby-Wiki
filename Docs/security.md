@@ -25,11 +25,10 @@ production 启动前必须满足：
   生产 Nginx 保留公开 Host，Next.js 同源 rewrite 保留浏览器来源头。
 
 全站按 [ADR-0026](adr/0026-oauth2-authorization-server-and-bearer-auth.md) 使用纯
-`Authorization: Bearer` 认证（`fetch` 设为 `credentials: "omit"`），不再下发或解析
-认证 Cookie。浏览器访问同源 API，不启用 CORS。WebSocket 握手使用独立 Origin 校验、
+`Authorization: Bearer` 认证（`fetch` 设为 `credentials: "omit"`），无认证 Cookie。浏览器访问同源 API，不启用 CORS。WebSocket 握手使用独立 Origin 校验、
 页面权限校验，以及 30 秒一次性 Ticket（浏览器）或 Bearer Token（CLI）。私有媒体内容
-响应 `Cache-Control: private, max-age=31536000, immutable`，由前端经 Bearer 拉取为
-`blob:` URL 渲染。来源校验不替代认证、授权或读取方法的无副作用约束。
+接口强制核验目标资产所属 Wiki 或页面分享权限，响应 `Cache-Control: private, max-age=31536000, immutable`，由前端经 Bearer 拉取为
+`blob:` URL 渲染。搜索查询严格校验 Wiki 归属并在分页前按当前身份可读页面集合过滤。来源校验不替代认证、授权或读取方法的无副作用约束。
 
 ## 本地账号、MFA 与系统管理
 
@@ -75,5 +74,5 @@ production 启动前必须满足：
 当前依赖安全基线：
 
 - Go 构建基线为 `1.26.10`（含 `golang.org/x/net v0.62.0`、`golang.org/x/text v0.43.0`、gRPC `v1.83.1`、OpenTelemetry Go `v1.45.0`），以 `govulncheck` 实际可达调用链零漏洞作为阻断门禁。
-- Web 基于 Next.js `16.4.3` 与 Zod `4.6.7`，在 `apps/web/package.json` 的 `overrides` 中固定已修复的 `postcss`、`sharp`、`source-map-js`、`nanoid`、`shell-quote`、`@hono/node-server`、`@modelcontextprotocol/sdk` 与 `brace-expansion`（含针对 `minimatch@^3` 的 `1.1.12` 作用域覆盖），`npm audit --omit=dev --audit-level=high` 零高危/严重漏洞。
+- Web 基于 Next.js `16.4.6` 与 Zod `4.6.7`，在 `apps/web/package.json` 的 `overrides` 中固定已修复的 `postcss`、`sharp`、`source-map-js`、`nanoid`、`shell-quote`、`@hono/node-server`、`@modelcontextprotocol/sdk` 与 `brace-expansion`（含针对 `minimatch@^3` 的 `1.1.12` 作用域覆盖），`npm audit --omit=dev --audit-level=high` 零高危/严重漏洞。
 - `.gitleaks.toml` 仅精确豁免 Next `.next` 本地生成目录与部署模板中的完整字面占位值，源码与其余模板项全量扫描。

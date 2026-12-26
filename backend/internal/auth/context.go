@@ -13,7 +13,6 @@ import (
 const (
 	MethodOAuth2            = "oauth2"
 	MethodDevelopmentHeader = "development_header"
-	MethodTestHeader        = "test_header"
 
 	OAuthClientWeb      = "anby-web"
 	OAuthClientCLI      = "anby-cli"
@@ -50,9 +49,9 @@ type Principal struct {
 }
 
 // HasScope reports whether the principal was granted the named OAuth scope.
-// Explicit development/test headers bypass scope checks in non-production runs.
+// Explicit development headers bypass scope checks in non-production runs.
 func (p Principal) HasScope(scope string) bool {
-	if p.Method == MethodDevelopmentHeader || p.Method == MethodTestHeader {
+	if p.Method == MethodDevelopmentHeader {
 		return true
 	}
 	return slices.Contains(p.Scopes, scope)

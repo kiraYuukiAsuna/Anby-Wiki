@@ -203,6 +203,7 @@ func (q *Queries) Backlinks(
 		JOIN page p ON p.id = l.source_page_id
 		WHERE l.target_page_id = $1
 		  AND l.resolution_status = 'resolved'
+		  AND l.source_revision_id = p.current_revision_id
 		  AND p.wiki_id = $2
 		  AND p.deleted_at IS NULL
 		  AND ($3::uuid IS NULL
@@ -250,6 +251,7 @@ func (q *Queries) Outline(ctx context.Context, pageID uuid.UUID) ([]OutlineItem,
 		SELECT o.heading_block_id, o.parent_heading_block_id, o.level, o.title,
 		       a.current_slug, o.position_key
 		FROM document_outline_projection o
+		JOIN page p ON p.id = o.page_id AND p.deleted_at IS NULL AND o.source_revision_id = p.current_revision_id
 		JOIN page_anchor a ON a.page_id = o.page_id AND a.heading_block_id = o.heading_block_id
 		WHERE o.page_id = $1
 		ORDER BY string_to_array(o.position_key, '.')::int[]`, pageID)
@@ -783,18 +785,35 @@ func (q *Queries) ensureReferenceTargetExists(
 		).Scan(&exists); err != nil {
 			return fmt.Errorf("projection: 检查 Claim 目标失败: %w", err)
 		}
-	default:
-		tables := map[string]string{
-			"citation": "citation", "source": "source", "component": "component",
-		}
-		table, ok := tables[kind]
-		if !ok {
-			return fmt.Errorf("projection: 未知引用目标类型 %q", kind)
-		}
+	case "source":
 		if err := q.pool.QueryRow(ctx,
-			fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s WHERE id = $1)", table), id).Scan(&exists); err != nil {
-			return fmt.Errorf("projection: 检查 %s 目标失败: %w", kind, err)
+			`SELECT EXISTS (SELECT 1 FROM source WHERE id = $1 AND wiki_id = $2)`,
+			id, wikiID,
+		).Scan(&exists); err != nil {
+			return fmt.Errorf("projection: 检查 source 目标失败: %w", err)
 		}
+	case "component":
+		if err := q.pool.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM component WHERE id = $1 AND wiki_id = $2)`,
+			id, wikiID,
+		).Scan(&exists); err != nil {
+			return fmt.Errorf("projection: 检查 component 目标失败: %w", err)
+		}
+	case "citation":
+		if err := q.pool.QueryRow(ctx,
+			`SELECT EXISTS (
+				SELECT 1
+				FROM citation c
+				JOIN source_version sv ON sv.id = c.source_version_id
+				JOIN source s ON s.id = sv.source_id
+				WHERE c.id = $1 AND s.wiki_id = $2
+			)`,
+			id, wikiID,
+		).Scan(&exists); err != nil {
+			return fmt.Errorf("projection: 检查 citation 目标失败: %w", err)
+		}
+	default:
+		return fmt.Errorf("projection: 未知引用目标类型 %q", kind)
 	}
 	if !exists {
 		return fmt.Errorf("%w: %s id=%s", ErrReferenceTargetNotFound, kind, id)
@@ -882,7 +901,7 @@ func decodeBacklinkCursor(cursor string) (backlinkRow, error) {
 	if err != nil {
 		return backlinkRow{}, fmt.Errorf("%w: 非 base64url", page.ErrInvalidCursor)
 	}
-	parts := strings.Split(string(raw), ":")
+	parts := strings.SplitN(string(raw), ":", 3)
 	if len(parts) != 3 || parts[2] == "" {
 		return backlinkRow{}, fmt.Errorf("%w: 结构非法", page.ErrInvalidCursor)
 	}

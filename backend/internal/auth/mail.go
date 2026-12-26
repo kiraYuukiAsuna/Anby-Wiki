@@ -211,7 +211,7 @@ func (s *Service) UpdateSystemSettings(ctx context.Context, principal Principal,
 		if !account.SystemAdmin {
 			return ErrSecurityForbidden
 		}
-		if err := s.securityProof(ctx, tx, account, input.Password, input.Code, true); err != nil {
+		if err := s.securityProof(ctx, tx, &account, input.Password, input.Code, true); err != nil {
 			return err
 		}
 		previous, err := s.systemSettings(ctx, tx, false)
@@ -313,7 +313,7 @@ func (s *Service) UpdateMailConfig(ctx context.Context, principal Principal, inp
 		if !account.SystemAdmin {
 			return ErrSecurityForbidden
 		}
-		if err := s.securityProof(ctx, tx, account, input.Password, input.Code, true); err != nil {
+		if err := s.securityProof(ctx, tx, &account, input.Password, input.Code, true); err != nil {
 			return err
 		}
 		_, ciphertext, err := s.mailConfiguration(ctx, tx)
@@ -577,7 +577,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password, code strin
 		if !account.EmailVerified || !strings.EqualFold(account.Email, target) {
 			return ErrSecurityToken
 		}
-		if err := s.securityProof(ctx, tx, account, "", code, false); err != nil {
+		if err := s.securityProof(ctx, tx, &account, "", code, false); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE local_account SET password_hash=$2,password_changed_at=now(),
@@ -666,7 +666,7 @@ func (s *Service) SetSystemAdmin(ctx context.Context, principal Principal, targe
 		if !account.SystemAdmin {
 			return ErrSecurityForbidden
 		}
-		if err := s.securityProof(ctx, tx, account, password, code, true); err != nil {
+		if err := s.securityProof(ctx, tx, &account, password, code, true); err != nil {
 			return err
 		}
 		return s.setSystemAdmin(ctx, tx, principal.ActorID, targetID, grant)

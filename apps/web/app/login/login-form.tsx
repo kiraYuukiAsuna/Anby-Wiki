@@ -36,12 +36,14 @@ export function LoginForm() {
 
   // 只接受站内相对路径，避免开放重定向。
   const rawNext = searchParams.get("next") ?? "/";
-  const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/";
+  const next =
+    rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.startsWith("/\\")
+      ? rawNext
+      : "/";
   const registerHref = `/register?next=${encodeURIComponent(next)}`;
 
   const redirectToNext = useCallback(() => {
     router.replace(next);
-    router.refresh();
   }, [next, router]);
 
   useEffect(() => {
@@ -79,6 +81,7 @@ export function LoginForm() {
         scope: result.scope,
       });
       persistSelectedWikiID(result.wikiId);
+      await mutate((key) => key !== AUTH_SESSION_KEY, undefined, { revalidate: false });
       await mutate(AUTH_SESSION_KEY);
       toast.success(`已登录为 ${result.displayName}`);
       redirectToNext();

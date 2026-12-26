@@ -72,7 +72,7 @@ export interface Page {
      * @type {string}
      * @memberof Page
      */
-    currentRevisionId: string;
+    currentRevisionId: string | null;
     /**
      *
      * @type {string}

@@ -33,11 +33,7 @@ const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   allowedDevOrigins: isDevelopment ? ["127.0.0.1"] : undefined,
-  experimental: {
-    // 宿主机 Nginx 生产入口会把 /api 直送 Go API；此上限保留给开发环境和
-    // 未采用该拓扑的外部代理，避免 Next 默认 10 MiB 缓冲截断上传。
-    proxyClientMaxBodySize: "301mb",
-  },
+  experimental: isDevelopment ? { proxyClientMaxBodySize: "301mb" } : undefined,
   turbopack: {
     // 生成客户端位于仓库根的 contracts/generated/typescript（app 根之外）。
     // Turbopack 默认不解析项目根以外的文件，需把 root 提升到仓库根（monorepo 布局）。
@@ -46,32 +42,9 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
-  async redirects() {
-    return [
-      { source: "/datasets", destination: "/explore", permanent: false },
-      { source: "/datasets/:id", destination: "/explore", permanent: false },
-      {
-        source: "/datasets/views/:id",
-        destination: "/explore",
-        permanent: false,
-      },
-      { source: "/forms/:id", destination: "/explore", permanent: false },
-      {
-        source: "/admin/users",
-        destination: "/admin/members",
-        permanent: false,
-      },
-      {
-        source: "/admin/ai",
-        destination: "/account#document-understanding-model",
-        permanent: false,
-      },
-    ];
-  },
   async rewrites() {
-    // Next.js 会在构建期把外部 rewrite 写入 routes-manifest。生产宿主机
-    // Nginx 会绕过该路径直连 API；开发环境与无此网关的部署仍依赖它。
-    // Docker build arg 和运行时 API_BASE_URL 由 Compose 保持一致。
+    // Production Nginx sends API, OAuth and health requests directly to Go.
+    if (!isDevelopment) return [];
     const apiBaseUrl = process.env.API_BASE_URL ?? "http://localhost:8080";
     return [
       {

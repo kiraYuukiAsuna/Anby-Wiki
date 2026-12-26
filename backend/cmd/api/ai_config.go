@@ -53,30 +53,21 @@ func NewAIConfigAPI(service *aiconfig.Service, gateway *ai.Gateway, auth *govern
 	return &AIConfigAPI{service: service, gateway: gateway, auth: auth}
 }
 
-func (a *AIConfigAPI) withWikiScope(
-	account bool,
-	next func(http.ResponseWriter, *http.Request, uuid.UUID),
-) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		wikiID := wikiIDFromRequest(r)
-		if account {
-			actorID, ok := actorIDFrom(w, r)
-			if !ok {
-				return
-			}
-			if a.auth == nil {
-				aiConfigError(w, r, governance.ErrPermissionDenied)
-				return
-			}
-			var err error
-			wikiID, err = a.auth.CheckAccountManage(r.Context(), actorID)
-			if err != nil {
-				aiConfigError(w, r, err)
-				return
-			}
-		}
-		next(w, r, wikiID)
+func (a *AIConfigAPI) accountWikiID(w http.ResponseWriter, r *http.Request) (uuid.UUID, uuid.UUID, bool) {
+	actorID, ok := actorIDFrom(w, r)
+	if !ok {
+		return uuid.Nil, uuid.Nil, false
 	}
+	if a.auth == nil {
+		aiConfigError(w, r, governance.ErrPermissionDenied)
+		return uuid.Nil, uuid.Nil, false
+	}
+	wikiID, err := a.auth.CheckAccountManage(r.Context(), actorID)
+	if err != nil {
+		aiConfigError(w, r, err)
+		return uuid.Nil, uuid.Nil, false
+	}
+	return actorID, wikiID, true
 }
 
 type updateAIConfigRequest struct {
@@ -115,8 +106,8 @@ type aiConfigTestResponse struct {
 	LatencyMS int64  `json:"latency_ms"`
 }
 
-func (a *AIConfigAPI) get(w http.ResponseWriter, r *http.Request, wikiID uuid.UUID) {
-	actorID, ok := actorIDFrom(w, r)
+func (a *AIConfigAPI) get(w http.ResponseWriter, r *http.Request) {
+	actorID, wikiID, ok := a.accountWikiID(w, r)
 	if !ok {
 		return
 	}
@@ -128,8 +119,8 @@ func (a *AIConfigAPI) get(w http.ResponseWriter, r *http.Request, wikiID uuid.UU
 	httpx.WriteJSON(w, http.StatusOK, toAIConfigResponse(value))
 }
 
-func (a *AIConfigAPI) update(w http.ResponseWriter, r *http.Request, wikiID uuid.UUID) {
-	actorID, ok := actorIDFrom(w, r)
+func (a *AIConfigAPI) update(w http.ResponseWriter, r *http.Request) {
+	actorID, wikiID, ok := a.accountWikiID(w, r)
 	if !ok {
 		return
 	}
@@ -153,8 +144,8 @@ func (a *AIConfigAPI) update(w http.ResponseWriter, r *http.Request, wikiID uuid
 	httpx.WriteJSON(w, http.StatusOK, toAIConfigResponse(value))
 }
 
-func (a *AIConfigAPI) test(w http.ResponseWriter, r *http.Request, wikiID uuid.UUID) {
-	actorID, ok := actorIDFrom(w, r)
+func (a *AIConfigAPI) test(w http.ResponseWriter, r *http.Request) {
+	actorID, wikiID, ok := a.accountWikiID(w, r)
 	if !ok {
 		return
 	}
@@ -264,15 +255,15 @@ func aiConfigError(w http.ResponseWriter, r *http.Request, err error) {
 
 func classifyAIConfigProviderError(err *ai.ProviderError) (string, string) {
 	switch err.Code {
-	case "authentication_failed", "http_401", "http_403":
+	case "authentication_failed":
 		return "authentication_failed", "模型供应商拒绝了 API Key"
-	case "rate_limited", "http_429":
+	case "rate_limited":
 		return "rate_limited", "模型供应商正在限流，请稍后重试"
 	case ai.ProviderCodeQuotaExhausted:
 		return ai.ProviderCodeQuotaExhausted, "模型供应商额度已耗尽，请恢复额度后重试"
-	case "invalid_request", "http_400", "http_404":
+	case "invalid_request":
 		return "invalid_request", "模型地址、模型 ID 或请求格式不被供应商接受"
-	case "provider_unavailable", "transport", "kernel_unavailable":
+	case "provider_unavailable", "kernel_unavailable":
 		return "provider_unavailable", "模型供应商暂时不可用"
 	case "invalid_structured_output", "output_truncated":
 		return "structured_output_invalid", "模型未返回兼容的结构化输出"

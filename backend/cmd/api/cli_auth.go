@@ -75,8 +75,10 @@ func (a *AuthAPI) createCLIAuthCode(w http.ResponseWriter, r *http.Request) {
 			w, r, http.StatusBadRequest, httpx.CodeValidationFailed,
 			"名称须为 1–120 个字符",
 		)
-	case errors.Is(err, authdomain.ErrUnauthenticated):
+	case errors.Is(err, authdomain.ErrUnauthenticated), errors.Is(err, authdomain.ErrInvalidCredentials):
 		httpx.WriteError(w, r, http.StatusForbidden, httpx.CodeForbidden, "Actor 已停用或所属账户已失去管理员权限")
+	case errors.Is(err, authdomain.ErrSecurityForbidden):
+		httpx.WriteError(w, r, http.StatusForbidden, httpx.CodeForbidden, "当前 OAuth 令牌缺少所需权限范围")
 	case errors.Is(err, authdomain.ErrMachineActorForbidden):
 		httpx.WriteError(w, r, http.StatusForbidden, httpx.CodeForbidden, "只能绑定本人创建的机器 Actor")
 	case err != nil:

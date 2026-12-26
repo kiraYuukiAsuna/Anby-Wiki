@@ -47,9 +47,6 @@ func batchModelSourceChunks(chunks []modelSourceChunk, maxInputTokens int) [][]m
 }
 
 func modelChunkBudget(maxInputTokens int) int {
-	if maxInputTokens <= 0 {
-		maxInputTokens = DefaultModelMaxInputTokens
-	}
 	reserve := max(extractionInputMinReserve, maxInputTokens/5)
 	return min(max(1, maxInputTokens-reserve), extractionBatchTarget)
 }
@@ -59,12 +56,7 @@ func batchModelSourceChunksWithinBudget(chunks []modelSourceChunk, budget int) [
 }
 
 func batchPlanSourceChunks(chunks []modelSourceChunk, maxInputTokens int) [][]modelSourceChunk {
-	if maxInputTokens <= 0 {
-		maxInputTokens = DefaultModelMaxInputTokens
-	}
-	reserve := max(extractionInputMinReserve, maxInputTokens/5)
-	budget := min(max(1, maxInputTokens-reserve), extractionBatchTarget)
-	return batchModelSourceChunksWithinLimit(chunks, budget, 0)
+	return batchModelSourceChunksWithinLimit(chunks, modelChunkBudget(maxInputTokens), 0)
 }
 
 func oversizedModelSourceChunks(batches [][]modelSourceChunk, budget int) []modelSourceChunk {
@@ -121,6 +113,21 @@ func fitModelSourceChunksToBudget(chunks []modelSourceChunk, budget int) []model
 	return result
 }
 
+func canSplitModelSourceChunks(chunks []modelSourceChunk) bool {
+	if len(chunks) > 1 {
+		return true
+	}
+	if len(chunks) != 1 {
+		return false
+	}
+	runes := []rune(chunks[0].View.TextContent)
+	if len(runes) <= minAdaptiveModelWindowCharacters {
+		return false
+	}
+	localEnd := semanticChunkEnd(runes, 0, (len(runes)+1)/2)
+	return localEnd > 0 && localEnd < len(runes)
+}
+
 func splitModelSourceChunks(chunks []modelSourceChunk) ([]modelSourceChunk, []modelSourceChunk, bool) {
 	if len(chunks) > 1 {
 		middle := len(chunks) / 2
@@ -150,6 +157,7 @@ func newChildModelSourceChunk(parent modelSourceChunk, localStart, localEnd int,
 	view.TextContent = string(text)
 	view.TextHash = HashBytes([]byte(view.TextContent))
 	view.LocatorJSON = modelWindowLocator(parent.Original.LocatorJSON, start, end)
+	view.ContentJSON = nil
 	return modelSourceChunk{View: view, Original: parent.Original, Start: start, End: end}
 }
 

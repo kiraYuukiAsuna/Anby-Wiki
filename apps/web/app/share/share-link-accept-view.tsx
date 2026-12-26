@@ -39,10 +39,10 @@ export function ShareLinkAcceptView() {
         });
         if (cancelled) return;
         persistSelectedWikiID(result.wikiId);
+        await mutate((key) => key !== AUTH_SESSION_KEY, undefined, { revalidate: false });
         await mutate(AUTH_SESSION_KEY);
         toast.success(result.changed ? "已获得页面权限" : "你已拥有页面权限");
         router.replace(`/pages/${result.pageId}`);
-        router.refresh();
       } catch (candidate) {
         if (cancelled) return;
         if (isUnauthorized(candidate)) {

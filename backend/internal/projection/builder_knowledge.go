@@ -5,6 +5,7 @@ package projection
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -127,6 +128,24 @@ func (b *KnowledgeUsageBuilder) collect(
 	var collectErr error
 	walkErr := ast.Walk(doc, func(node ast.WalkNode) bool {
 		if b.kind == usageClaim && node.Block != nil && node.Block.Type == ast.BlockComponent {
+			componentID, err := uuid.Parse(node.Block.ComponentID)
+			if err != nil {
+				collectErr = fmt.Errorf("projection: ComponentBlock component_id %q 非法: %w", node.Block.ComponentID, err)
+				return false
+			}
+			var rendererRef string
+			err = tx.QueryRow(ctx, `
+				SELECT renderer_ref FROM component_version
+				WHERE component_id = $1 AND version = $2`,
+				componentID, node.Block.ComponentVersion,
+			).Scan(&rendererRef)
+			if errors.Is(err, pgx.ErrNoRows) || rendererRef != component.RendererEntityClaimInfobox {
+				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					collectErr = fmt.Errorf("projection: 查询 ComponentBlock %s 渲染器失败: %w", node.Block.ID, err)
+					return false
+				}
+				return true
+			}
 			blockID, err := uuid.Parse(node.Block.ID)
 			if err != nil {
 				collectErr = fmt.Errorf("projection: ComponentBlock ID %q 非法: %w", node.Block.ID, err)

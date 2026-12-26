@@ -100,7 +100,7 @@ func TestAPIContractE2E(t *testing.T) {
 }
 
 func expectedE2EDependencyFailure(operationID string, status int) bool {
-	return operationID == "testAIConfig" &&
+	return operationID == "testAccountAIConfig" &&
 		(status == http.StatusBadGateway || status == http.StatusGatewayTimeout)
 }
 

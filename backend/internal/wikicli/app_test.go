@@ -44,7 +44,7 @@ func TestAuthExchangeChecksConfigPathBeforeRemoteCall(t *testing.T) {
 		Action:     "auth.exchange",
 		BaseURL:    server.URL,
 		ConfigPath: filepath.Join(t.TempDir(), "cli.json"),
-		Code:       "anby_code_test",
+		Code:       "anby_ac_test",
 	})
 	if exitCode != 1 || result.OK || result.Error == nil ||
 		result.Error.Code != "config_write_failed" {
@@ -316,13 +316,7 @@ func TestAuthExchangePersistsTokenWithoutReturningSecret(t *testing.T) {
 	if config.ActorType != "human" || config.WikiID != "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a02" {
 		t.Fatal("exchange did not persist credential identity")
 	}
-	info, err := os.Stat(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("config mode=%o want=600", info.Mode().Perm())
-	}
+	assertPrivateConfig(t, configPath)
 
 	status, statusExit := app.Execute(context.Background(), Input{
 		Action: "auth.status", ConfigPath: configPath,
@@ -354,6 +348,44 @@ func TestAuthExchangePersistsTokenWithoutReturningSecret(t *testing.T) {
 	}
 	if config.Token != "" || config.RefreshToken != "" || config.TokenPrefix != "" {
 		t.Fatal("auth.logout did not remove local credentials")
+	}
+}
+
+func TestRuntimeConfigIsolatesCredentials(t *testing.T) {
+	app := testApp(t)
+	path := filepath.Join(t.TempDir(), "cli.json")
+	saved := Config{BaseURL: "https://wiki.example", Token: "saved", RefreshToken: "refresh", ActorID: "user"}
+	if err := saveConfig(path, saved); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		url, envURL, envToken, wantToken, wantRefresh, wantActor string
+	}{
+		{"https://wiki.example/", "", "", "saved", "refresh", "user"},
+		{"https://other.example", "", "", "", "", ""},
+		{"", "https://wiki.example/another", "", "", "", ""},
+		{"", "", "temporary", "temporary", "", ""},
+	} {
+		app.getenv = func(name string) string {
+			return map[string]string{"ANBY_WIKI_BASE_URL": tc.envURL, "ANBY_WIKI_TOKEN": tc.envToken}[name]
+		}
+		_, got, err := app.runtimeConfig(Input{BaseURL: tc.url, ConfigPath: path})
+		if err != nil || got.Token != tc.wantToken || got.RefreshToken != tc.wantRefresh || got.ActorID != tc.wantActor {
+			t.Fatalf("unexpected credentials for %q/%q: %v", tc.url, tc.envURL, err)
+		}
+	}
+}
+
+func TestRefreshChecksWritableConfigBeforeRotation(t *testing.T) {
+	app := testApp(t)
+	app.ensureConfigWritable = func(string) error { return os.ErrPermission }
+	path := filepath.Join(t.TempDir(), "cli.json")
+	if err := saveConfig(path, Config{BaseURL: "https://wiki.invalid", RefreshToken: "refresh"}); err != nil {
+		t.Fatal(err)
+	}
+	res, code := app.Execute(context.Background(), Input{Action: "auth.status", ConfigPath: path})
+	if code != 1 || res.Error == nil || res.Error.Code != "config_write_failed" {
+		t.Fatalf("expected config_write_failed, got %d: %#v", code, res)
 	}
 }
 
@@ -490,4 +522,23 @@ func testApp(t *testing.T) *App {
 	}
 	app.getenv = func(string) string { return "" }
 	return app
+}
+
+func TestPresenceCursorContract(t *testing.T) {
+	position := map[string]any{"block_id": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01", "offset": 0}
+	for _, tc := range []struct {
+		cursor map[string]any
+		valid  bool
+	}{
+		{map[string]any{}, true},
+		{map[string]any{"version": 1, "anchor": position, "head": position}, true},
+		{nil, false},
+		{position, false},
+		{map[string]any{"version": 1, "anchor": position}, false},
+	} {
+		err := validateCollaborationMessage(CollaborationMessage{Type: "presence", Cursor: tc.cursor})
+		if (err == nil) != tc.valid {
+			t.Errorf("cursor %v: %v", tc.cursor, err)
+		}
+	}
 }

@@ -42,7 +42,7 @@ export interface ReplanImportJobRequest {
      * @type {string}
      * @memberof ReplanImportJobRequest
      */
-    pageId?: string;
+    pageId?: string | null;
 }
 
 
@@ -80,7 +80,7 @@ export function ReplanImportJobRequestFromJSONTyped(json: any, ignoreDiscriminat
         'title': json['title'],
         'instructions': json['instructions'],
         'routeMode': json['route_mode'],
-        'pageId': json['page_id'] == null ? undefined : json['page_id'],
+        'pageId': json['page_id'] === undefined ? undefined : json['page_id'] === null ? null : json['page_id'],
     };
 }
 

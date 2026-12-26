@@ -8,15 +8,56 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anby/wiki/backend/internal/dataset"
+	"github.com/anby/wiki/backend/internal/governance"
 	"github.com/anby/wiki/backend/internal/platform/httpx"
 )
 
 type DatasetAPI struct {
 	service *dataset.Service
+	auth    *governance.AuthorizationService
 }
 
 func NewDatasetAPI(service *dataset.Service) *DatasetAPI {
 	return &DatasetAPI{service: service}
+}
+
+func (a *DatasetAPI) WithAuthorization(auth *governance.AuthorizationService) *DatasetAPI {
+	a.auth = auth
+	return a
+}
+
+func (a *DatasetAPI) requireWikiAccess(w http.ResponseWriter, r *http.Request) bool {
+	if a.auth == nil {
+		return true
+	}
+	actorID, ok := actorIDFrom(w, r)
+	if !ok {
+		return false
+	}
+	allowed, err := a.auth.HasWikiAccess(r.Context(), actorID, wikiIDFromRequest(r))
+	if err != nil {
+		governanceError(w, r, err)
+		return false
+	}
+	if !allowed {
+		governanceError(w, r, governance.ErrPermissionDenied)
+		return false
+	}
+	return true
+}
+
+func (a *DatasetAPI) requireWikiEdit(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	actorID, ok := actorIDFrom(w, r)
+	if !ok {
+		return uuid.Nil, false
+	}
+	if a.auth != nil {
+		if err := a.auth.Check(r.Context(), actorID, wikiIDFromRequest(r), governance.ActionEdit, nil); err != nil {
+			governanceError(w, r, err)
+			return uuid.Nil, false
+		}
+	}
+	return actorID, true
 }
 
 type createDatasetRequest struct {
@@ -25,6 +66,9 @@ type createDatasetRequest struct {
 }
 
 func (a *DatasetAPI) list(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	limit, ok := pageSizeFrom(w, r)
 	if !ok {
 		return
@@ -40,7 +84,7 @@ func (a *DatasetAPI) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *DatasetAPI) create(w http.ResponseWriter, r *http.Request) {
-	actorID, ok := actorIDFrom(w, r)
+	actorID, ok := a.requireWikiEdit(w, r)
 	if !ok {
 		return
 	}
@@ -59,6 +103,9 @@ func (a *DatasetAPI) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *DatasetAPI) get(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -77,6 +124,9 @@ type recordRequest struct {
 }
 
 func (a *DatasetAPI) listRecords(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	datasetID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -96,7 +146,7 @@ func (a *DatasetAPI) listRecords(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *DatasetAPI) createRecord(w http.ResponseWriter, r *http.Request) {
-	actorID, ok := actorIDFrom(w, r)
+	actorID, ok := a.requireWikiEdit(w, r)
 	if !ok {
 		return
 	}
@@ -120,7 +170,7 @@ func (a *DatasetAPI) createRecord(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *DatasetAPI) updateRecord(w http.ResponseWriter, r *http.Request) {
-	actorID, ok := actorIDFrom(w, r)
+	actorID, ok := a.requireWikiEdit(w, r)
 	if !ok {
 		return
 	}
@@ -149,6 +199,9 @@ type createViewRequest struct {
 }
 
 func (a *DatasetAPI) listViews(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	datasetID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -162,7 +215,7 @@ func (a *DatasetAPI) listViews(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *DatasetAPI) createView(w http.ResponseWriter, r *http.Request) {
-	actorID, ok := actorIDFrom(w, r)
+	actorID, ok := a.requireWikiEdit(w, r)
 	if !ok {
 		return
 	}
@@ -186,6 +239,9 @@ func (a *DatasetAPI) createView(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *DatasetAPI) getView(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	viewID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -199,6 +255,9 @@ func (a *DatasetAPI) getView(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *DatasetAPI) queryView(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	viewID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -222,6 +281,9 @@ type queryViewRequest struct {
 }
 
 func (a *DatasetAPI) queryViewWithFilter(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	viewID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -246,6 +308,9 @@ func (a *DatasetAPI) queryViewWithFilter(w http.ResponseWriter, r *http.Request)
 }
 
 func (a *DatasetAPI) getPublicForm(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	viewID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -263,6 +328,9 @@ type publicFormSubmissionRequest struct {
 }
 
 func (a *DatasetAPI) submitPublicForm(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	viewID, ok := pageIDFrom(w, r)
 	if !ok {
 		return

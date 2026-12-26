@@ -17,10 +17,6 @@ import (
 )
 
 const (
-	// DefaultModelMaxInputTokens is used only when a legacy caller has not
-	// supplied the administrator-managed model input limit.
-	DefaultModelMaxInputTokens = 128000
-
 	// A model may accept a large input while still having a much smaller output
 	// allowance. Keeping extraction batches bounded prevents a valid but large
 	// structured response from exhausting that independent output limit.
@@ -52,9 +48,10 @@ func (s *ExtractionService) generateCandidates(ctx context.Context, params Extra
 	batchCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type batchOutcome struct {
-		parts    []extractionBatchResult
-		rejected int
-		err      error
+		parts          []extractionBatchResult
+		rejected       int
+		recoverableErr error
+		err            error
 	}
 	outcomes := make([]batchOutcome, len(batches))
 	limit := make(chan struct{}, extractionBatchConcurrency)
@@ -72,7 +69,7 @@ func (s *ExtractionService) generateCandidates(ctx context.Context, params Extra
 				outcomes[index].err = batchCtx.Err()
 				return
 			}
-			outcomes[index].parts, outcomes[index].rejected, outcomes[index].err =
+			outcomes[index].parts, outcomes[index].rejected, outcomes[index].recoverableErr, outcomes[index].err =
 				s.generateBatch(batchCtx, params, batches[index])
 			if outcomes[index].err != nil && !errors.Is(outcomes[index].err, context.Canceled) &&
 				!errors.Is(outcomes[index].err, context.DeadlineExceeded) {
@@ -90,6 +87,7 @@ func (s *ExtractionService) generateCandidates(ctx context.Context, params Extra
 	parts := make([]extractionBatchResult, 0, len(batches))
 	rejectedBatches := 0
 	var firstError error
+	var firstRecoverableError error
 	for index := range outcomes {
 		outcome := outcomes[index]
 		if outcome.err != nil {
@@ -99,6 +97,9 @@ func (s *ExtractionService) generateCandidates(ctx context.Context, params Extra
 			continue
 		}
 		rejectedBatches += outcome.rejected
+		if firstRecoverableError == nil && outcome.recoverableErr != nil {
+			firstRecoverableError = outcome.recoverableErr
+		}
 		parts = append(parts, outcome.parts...)
 	}
 	if firstPermanentError != nil {
@@ -108,6 +109,9 @@ func (s *ExtractionService) generateCandidates(ctx context.Context, params Extra
 		return nil, firstError
 	}
 	if len(parts) == 0 {
+		if firstRecoverableError != nil {
+			return nil, firstRecoverableError
+		}
 		if rejectedBatches > 0 {
 			return nil, ErrEvidenceRequired
 		}
@@ -126,6 +130,9 @@ func (s *ExtractionService) generateCandidates(ctx context.Context, params Extra
 		return nil, err
 	}
 	if len(merged.Entities)+len(merged.Claims) == 0 && rejectedBatches > 0 {
+		if firstRecoverableError != nil {
+			return nil, firstRecoverableError
+		}
 		return nil, ErrEvidenceRequired
 	}
 	if rejectedBatches > 0 {
@@ -141,13 +148,13 @@ func (s *ExtractionService) generateCandidates(ctx context.Context, params Extra
 // large or too complex for the model. Transport, authentication, quota and
 // timeout errors retain their original semantics.
 func (s *ExtractionService) generateBatch(ctx context.Context, params ExtractParams,
-	chunks []modelSourceChunk) ([]extractionBatchResult, int, error) {
+	chunks []modelSourceChunk) ([]extractionBatchResult, int, error, error) {
 	result, err := s.generateBatchOnce(ctx, params, chunks)
 	if err != nil {
 		if isAdaptiveBatchError(err) {
-			return s.splitBatch(ctx, params, chunks)
+			return s.splitBatch(ctx, params, chunks, err)
 		}
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 
 	candidates, _, err := parseAndGroundCandidates(result.JSON, params.SourceVersionID, modelSourceChunkViews(chunks))
@@ -155,32 +162,36 @@ func (s *ExtractionService) generateBatch(ctx context.Context, params ExtractPar
 		remapCandidatesEvidence(candidates, chunks)
 	}
 	if errors.Is(err, ErrEvidenceRequired) {
-		return s.splitBatch(ctx, params, chunks)
+		return s.splitBatch(ctx, params, chunks, err)
 	}
 	if err != nil {
 		if errors.Is(err, ai.ErrInvalidOutput) {
-			return s.splitBatch(ctx, params, chunks)
+			return s.splitBatch(ctx, params, chunks, err)
 		}
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
-	return []extractionBatchResult{{Candidates: candidates, Result: result}}, 0, nil
+	return []extractionBatchResult{{Candidates: candidates, Result: result}}, 0, nil, nil
 }
 
 func (s *ExtractionService) splitBatch(ctx context.Context, params ExtractParams,
-	chunks []modelSourceChunk) ([]extractionBatchResult, int, error) {
+	chunks []modelSourceChunk, cause error) ([]extractionBatchResult, int, error, error) {
 	leftChunks, rightChunks, ok := splitModelSourceChunks(chunks)
 	if !ok {
-		return nil, 1, nil
+		return nil, 1, cause, nil
 	}
-	left, leftRejected, err := s.generateBatch(ctx, params, leftChunks)
+	left, leftRejected, leftRecErr, err := s.generateBatch(ctx, params, leftChunks)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
-	right, rightRejected, err := s.generateBatch(ctx, params, rightChunks)
+	right, rightRejected, rightRecErr, err := s.generateBatch(ctx, params, rightChunks)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
-	return append(left, right...), leftRejected + rightRejected, nil
+	recErr := leftRecErr
+	if recErr == nil {
+		recErr = rightRecErr
+	}
+	return append(left, right...), leftRejected + rightRejected, recErr, nil
 }
 
 func (s *ExtractionService) generateBatchOnce(ctx context.Context, params ExtractParams,

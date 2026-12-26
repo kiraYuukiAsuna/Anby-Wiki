@@ -13,13 +13,6 @@
  */
 
 import { mapValues } from '../runtime';
-import type { OperationTarget } from './OperationTarget';
-import {
-    OperationTargetFromJSON,
-    OperationTargetFromJSONTyped,
-    OperationTargetToJSON,
-    OperationTargetToJSONTyped,
-} from './OperationTarget';
 import type { OperationBase } from './OperationBase';
 import {
     OperationBaseFromJSON,
@@ -34,6 +27,13 @@ import {
     OperationEvidenceToJSON,
     OperationEvidenceToJSONTyped,
 } from './OperationEvidence';
+import type { OperationRetargetExternalLinkAllOfTarget } from './OperationRetargetExternalLinkAllOfTarget';
+import {
+    OperationRetargetExternalLinkAllOfTargetFromJSON,
+    OperationRetargetExternalLinkAllOfTargetFromJSONTyped,
+    OperationRetargetExternalLinkAllOfTargetToJSON,
+    OperationRetargetExternalLinkAllOfTargetToJSONTyped,
+} from './OperationRetargetExternalLinkAllOfTarget';
 import type { OperationRisk } from './OperationRisk';
 import {
     OperationRiskFromJSON,
@@ -68,10 +68,10 @@ export interface OperationRetargetExternalLink {
     base: OperationBase;
     /**
      *
-     * @type {OperationTarget}
+     * @type {OperationRetargetExternalLinkAllOfTarget}
      * @memberof OperationRetargetExternalLink
      */
-    target: OperationTarget;
+    target: OperationRetargetExternalLinkAllOfTarget;
     /**
      *
      * @type {string}
@@ -148,7 +148,7 @@ export function OperationRetargetExternalLinkFromJSONTyped(json: any, ignoreDisc
         'schemaVersion': json['schema_version'],
         'operationType': json['operation_type'],
         'base': OperationBaseFromJSON(json['base']),
-        'target': OperationTargetFromJSON(json['target']),
+        'target': OperationRetargetExternalLinkAllOfTargetFromJSON(json['target']),
         'expectedHash': json['expected_hash'],
         'evidence': ((json['evidence'] as Array<any>).map(OperationEvidenceFromJSON)),
         'risk': OperationRiskFromJSON(json['risk']),
@@ -170,7 +170,7 @@ export function OperationRetargetExternalLinkToJSONTyped(value?: OperationRetarg
         'schema_version': value['schemaVersion'],
         'operation_type': value['operationType'],
         'base': OperationBaseToJSON(value['base']),
-        'target': OperationTargetToJSON(value['target']),
+        'target': OperationRetargetExternalLinkAllOfTargetToJSON(value['target']),
         'expected_hash': value['expectedHash'],
         'evidence': ((value['evidence'] as Array<any>).map(OperationEvidenceToJSON)),
         'risk': OperationRiskToJSON(value['risk']),

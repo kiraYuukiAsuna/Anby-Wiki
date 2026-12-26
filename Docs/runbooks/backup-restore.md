@@ -9,7 +9,7 @@
 - 对象存储目标桶必须是不存在、与源桶不同且名称包含 `-restore-` 的新桶。
 - 确认令牌与目标资源名强绑定，防止误复用旧命令导致操作错库或错桶。
 - 凭据一律经由 `PGPASSWORD`/`.pgpass`、`AWS_*` 或 `S3_*` 环境变量注入。严禁开启 `set -x`，严禁将含敏感信息的命令或环境变量贴入工单。
-- PostgreSQL 备份包含 `auth`/`session` 等敏感数据，备份目录须采用加密存储、最小权限与定期清理策略；脚本内的 `umask 077` 不能替代静态加密。
+- PostgreSQL 备份包含 `local_account`、`oauth_grant`、`oauth_signing_key`、`system_mail_config` 等敏感数据，备份目录须采用加密存储、最小权限与定期清理策略；脚本内的 `umask 077` 不能替代静态加密。
 
 ## PostgreSQL 备份
 
@@ -33,11 +33,11 @@ export BACKUP_WRITE_QUIESCED=YES
 |---|---|
 | `database.dump` | `pg_dump` custom-format 备份文件 |
 | `database.dump.sha256` | `database.dump` 的 SHA-256 校验值 |
-| `authority.tsv` | 31 张权威表的行数及确定性全行 SHA-256 |
+| `authority.tsv` | 74 张权威表（含 `oauth_grant` 等持久授权与配置表）的行数及确定性全行 SHA-256 |
 | `authority.tsv.sha256` | 权威快照文件的 SHA-256 校验值 |
 | `metadata.env` | 备份格式、Schema 与 PostgreSQL 版本、时间戳及实测 RPO（不含连接串或机密） |
 
-脚本在单个 `REPEATABLE READ` 只读事务内流式导出权威行，并在本地按表计算 SHA-256，不依赖 `pgcrypto` 扩展。投影表、Outbox、认证临时态与审计日志不计入权威快照。
+脚本在单个 `REPEATABLE READ` 只读事务内流式导出权威行，并在本地按表计算 SHA-256，不依赖 `pgcrypto` 扩展。投影表、Outbox、AI 用量遥测与短期认证令牌/授权码/票据不计入权威快照。
 
 ## PostgreSQL 恢复演练
 

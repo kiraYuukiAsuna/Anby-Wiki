@@ -1,6 +1,7 @@
 package wikicli
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -57,7 +58,10 @@ func (a *App) runCollaboration(
 	if err != nil {
 		return failure(input.Action, "config_invalid", err.Error(), nil), 2
 	}
-	config, _ = a.ensureFreshConfig(ctx, configPath, config, input.TimeoutSeconds)
+	config, _, err = a.ensureFreshConfig(ctx, configPath, config, input.TimeoutSeconds)
+	if err != nil {
+		return invocationFailure(input.Action, err, nil)
+	}
 	if config.Token == "" {
 		return failure(input.Action, "not_authenticated", "no CLI token is configured", nil), 2
 	}
@@ -163,8 +167,9 @@ func validateCollaborationMessage(message CollaborationMessage) error {
 			return errors.New("data_base64 must contain a non-empty update")
 		}
 	case "presence":
-		if len(message.Cursor) == 0 {
-			return errors.New("cursor must be a non-empty object")
+		cursor, err := json.Marshal(message.Cursor)
+		if err != nil || !collaboration.ValidPresenceCursor(cursor) {
+			return errors.New("cursor must be an empty heartbeat or a v1 selection with anchor and head")
 		}
 		raw, err := json.Marshal(map[string]any{
 			"type": "presence", "cursor": message.Cursor,
@@ -202,7 +207,7 @@ func collaborationURL(
 	socket := url.URL{
 		Scheme: scheme,
 		Host:   base.Host,
-		Path:   fmt.Sprintf("/api/v1/pages/%s/collaboration", pageID),
+		Path:   strings.TrimRight(base.Path, "/") + fmt.Sprintf("/api/v1/pages/%s/collaboration", pageID),
 	}
 	query := socket.Query()
 	query.Set("client_id", clientID.String())
@@ -240,11 +245,22 @@ func readCollaborationRecovery(
 			Type           string    `json:"type"`
 			DocumentID     uuid.UUID `json:"document_id"`
 			LatestSequence int64     `json:"latest_sequence"`
+			Code           string    `json:"code"`
+			Message        string    `json:"message"`
 		}
 		if err := json.Unmarshal(payload, &envelope); err != nil {
 			return result, err
 		}
 		switch envelope.Type {
+		case "error":
+			msg := strings.TrimSpace(envelope.Message)
+			if msg == "" {
+				msg = strings.TrimSpace(envelope.Code)
+			}
+			if msg == "" {
+				msg = "collaboration server error"
+			}
+			return result, errors.New(msg)
 		case "hello":
 			result.DocumentID = envelope.DocumentID
 			result.LatestSequence = envelope.LatestSequence
@@ -282,15 +298,38 @@ func sendCollaborationMessage(
 			if err != nil {
 				return nil, 0, err
 			}
+			if messageType == websocket.MessageText {
+				var errEnv struct {
+					Type    string `json:"type"`
+					Code    string `json:"code"`
+					Message string `json:"message"`
+				}
+				if json.Unmarshal(payload, &errEnv) == nil && errEnv.Type == "error" {
+					msg := strings.TrimSpace(errEnv.Message)
+					if msg == "" {
+						msg = strings.TrimSpace(errEnv.Code)
+					}
+					if msg == "" {
+						msg = "collaboration server error"
+					}
+					return nil, 0, errors.New(msg)
+				}
+				continue
+			}
 			if messageType != websocket.MessageBinary {
 				continue
 			}
-			serverFrame, err := decodeCollaborationFrame(payload)
+			kind, sequence, framePayload, err := collaboration.DecodeServerFrame(payload)
 			if err != nil {
 				return nil, 0, err
 			}
-			if serverFrame.Kind == "update" &&
-				serverFrame.DataBase64 == message.DataBase64 {
+			if kind == collaboration.FrameUpdate && bytes.Equal(framePayload, value) {
+				serverFrame := collaborationFrame{
+					Kind:       "update",
+					Sequence:   sequence,
+					DataBase64: base64.StdEncoding.EncodeToString(framePayload),
+					SizeBytes:  len(framePayload),
+				}
 				return serverFrame, serverFrame.Sequence, nil
 			}
 		}
@@ -313,13 +352,26 @@ func sendCollaborationMessage(
 			var envelope struct {
 				Type         string `json:"type"`
 				UpToSequence int64  `json:"up_to_sequence"`
+				Code         string `json:"code"`
+				Message      string `json:"message"`
 			}
-			if json.Unmarshal(payload, &envelope) == nil &&
-				envelope.Type == "snapshot_saved" {
-				return map[string]any{
-					"type":           "snapshot_saved",
-					"up_to_sequence": envelope.UpToSequence,
-				}, envelope.UpToSequence, nil
+			if json.Unmarshal(payload, &envelope) == nil {
+				if envelope.Type == "error" {
+					msg := strings.TrimSpace(envelope.Message)
+					if msg == "" {
+						msg = strings.TrimSpace(envelope.Code)
+					}
+					if msg == "" {
+						msg = "collaboration server error"
+					}
+					return nil, 0, errors.New(msg)
+				}
+				if envelope.Type == "snapshot_saved" {
+					return map[string]any{
+						"type":           "snapshot_saved",
+						"up_to_sequence": envelope.UpToSequence,
+					}, envelope.UpToSequence, nil
+				}
 			}
 		}
 	default:

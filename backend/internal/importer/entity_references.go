@@ -412,11 +412,6 @@ func primaryEntityLabelScore(wanted, rawLabel string) int {
 	return 0
 }
 
-func inlineNodesWithEntityReferences(text string, targets []entityReferenceTarget) ([]*ast.InlineNode, error) {
-	ctx := newInlineCompileContext(uuid.Nil, nil, targets, nil, nil)
-	return inlineNodesWithCompileContext(text, ctx)
-}
-
 func inlineNodesWithCompileContext(text string, ctx *inlineCompileContext) ([]*ast.InlineNode, error) {
 	if text == "" {
 		return []*ast.InlineNode{}, nil
@@ -571,10 +566,6 @@ func entityReferenceBoundary(text []rune, start, end int) bool {
 func isWordRune(value rune) bool {
 	return (unicode.IsLetter(value) || unicode.IsDigit(value) || value == '_') &&
 		!unicode.In(value, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
-}
-
-func appendTextNode(nodes []*ast.InlineNode, value string) []*ast.InlineNode {
-	return appendMarkedTextNode(nodes, value, nil)
 }
 
 func appendMarkedTextNode(nodes []*ast.InlineNode, value string, marks []ast.Mark) []*ast.InlineNode {

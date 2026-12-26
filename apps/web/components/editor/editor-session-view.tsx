@@ -233,7 +233,7 @@ function EditorSessionContent({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session.dirty, collaborationStatus]);
+  }, [session.dirty, session.conflict, collaborationStatus]);
 
   const publish = async () => {
     session.setPublishing(true);
@@ -305,7 +305,10 @@ function EditorSessionContent({
           // 已有冲突时幂等保留首次 Base/Current，不重复请求。
           if (!useEditorSession.getState().conflict) {
             try {
-              const latest = await readingApi().getPageByID({ id: pageId });
+              const latest = await readingApi().getPageByID({
+                id: pageId,
+                contentMode: "full",
+              });
               const serverAst = latest.content
                 ? parseDocument(latest.content.astJson)
                 : parseDocument({
@@ -406,7 +409,15 @@ function EditorSessionContent({
 
       <ConflictBanner
         pageId={pageId}
-        onReset={() => setEditorEpoch((epoch) => epoch + 1)}
+        onReset={() => {
+          setRemoteAst(undefined);
+          setRemoteCursor(undefined);
+          const resetAst = useEditorSession.getState().ast;
+          if (resetAst) {
+            collaborationRef.current?.syncAst(resetAst);
+          }
+          setEditorEpoch((epoch) => epoch + 1);
+        }}
       />
 
       <div className="rounded-lg border border-border p-4">

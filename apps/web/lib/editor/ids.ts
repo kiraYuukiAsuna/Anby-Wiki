@@ -30,9 +30,9 @@ export function createAdapterState(): AdapterState {
   return { generatedIds: new Map() };
 }
 
-/** Resolve an editor node ID to an AST Block ID. */
+/** Resolve an editor node ID to an AST Block ID, preserving valid existing UUIDs. */
 export function resolveBlockId(editorNodeId: string, state: AdapterState): string {
-  if (isUuidV7(editorNodeId)) return editorNodeId;
+  if (uuidValidate(editorNodeId)) return editorNodeId;
   let id = state.generatedIds.get(editorNodeId);
   if (!id) {
     id = newBlockId();

@@ -38,7 +38,7 @@ export interface ProposalListPage {
      * @type {string}
      * @memberof ProposalListPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
 }
 
 /**

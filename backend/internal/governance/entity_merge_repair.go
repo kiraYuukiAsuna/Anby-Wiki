@@ -101,7 +101,7 @@ func (s *Service) createEntityMergePageRepair(
 		return nil, 0, false, err
 	}
 	candidate := &Proposal{
-		ID: proposalID, TargetType: TargetPage, TargetID: &pageID,
+		ID: proposalID, WikiID: references[0].WikiID, TargetType: TargetPage, TargetID: &pageID,
 		BaseRevisionID: &revisionID, Status: ProposalDraft, RiskLevel: RiskHigh,
 		CreatedBy: entityMergeRepairSystemActorID, IdempotencyKey: key,
 	}

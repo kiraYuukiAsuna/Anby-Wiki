@@ -168,11 +168,9 @@ func TestCollaborationE2E(t *testing.T) {
 	writeE2EJSON(t, firstConn, map[string]any{
 		"type": "presence",
 		"cursor": map[string]any{
-			"block_id":  "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01",
-			"selection": "text",
-			"version":   1,
-			"anchor":    map[string]any{"block_id": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01", "offset": 2},
-			"head":      map[string]any{"block_id": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01", "offset": 5},
+			"version": 1,
+			"anchor":  map[string]any{"block_id": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01", "offset": 2},
+			"head":    map[string]any{"block_id": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01", "offset": 5},
 		},
 	})
 	presence := readE2EPresence(t, secondConn)
@@ -183,7 +181,7 @@ func TestCollaborationE2E(t *testing.T) {
 		presence.ActorDisplayName != firstUsername || presence.ActorEmail != firstUsername+"@example.invalid" {
 		t.Fatal("presence did not resolve the authenticated actor and client")
 	}
-	if presence.Cursor["selection"] != "text" {
+	if presence.Cursor["version"] != float64(1) {
 		t.Fatalf("unexpected presence: %#v", presence)
 	}
 

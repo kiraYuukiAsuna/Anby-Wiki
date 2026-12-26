@@ -26,6 +26,7 @@ import { PageGraphButton } from "@/components/page-graph-button";
 import { PageButtonRuntime } from "@/components/page-button-runtime";
 import { PageLanguageSwitcher } from "@/components/page-language-switcher";
 import { PageShareLinkDialog } from "@/components/page-share-link-dialog";
+import { safeHttpUrl } from "@/lib/http-url";
 import { RenamePageButton } from "@/components/rename-page-button";
 import { RedirectPageButton } from "@/components/redirect-page-button";
 import { RedirectSectionFocus } from "@/components/redirect-section-focus";
@@ -321,16 +322,20 @@ export function PageView({
                     ? "即将离开本站，请确认下方地址后继续。"
                     : "目标页面尚未创建。创建后，这个链接会自动指向该页面。"}
                 </p>
-                {redirect.target.externalUrl ? (
+                {redirect.target.externalUrl && safeHttpUrl(redirect.target.externalUrl) ? (
                   <a
-                    href={redirect.target.externalUrl}
+                    href={safeHttpUrl(redirect.target.externalUrl)!}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-violet-800 hover:underline"
                   >
                     前往外部 Wiki
                     <ArrowUpRight className="size-4" aria-hidden />
                   </a>
+                ) : redirect.target.externalUrl ? (
+                  <span className="mt-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+                    外部地址不安全，已阻止打开
+                  </span>
                 ) : (
                   <Button asChild variant="outline" size="sm" className="mt-4">
                     <Link

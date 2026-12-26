@@ -36,7 +36,7 @@ export interface MergeConflict {
      * @type {string}
      * @memberof MergeConflict
      */
-    pageId?: string;
+    pageId?: string | null;
     /**
      *
      * @type {MergeConflictConflictTypeEnum}
@@ -48,43 +48,43 @@ export interface MergeConflict {
      * @type {string}
      * @memberof MergeConflict
      */
-    targetBlockId?: string;
+    targetBlockId?: string | null;
     /**
      *
      * @type {string}
      * @memberof MergeConflict
      */
-    targetClaimId?: string;
+    targetClaimId?: string | null;
     /**
      *
      * @type {string}
      * @memberof MergeConflict
      */
-    baseRevisionId?: string;
+    baseRevisionId?: string | null;
     /**
      *
      * @type {string}
      * @memberof MergeConflict
      */
-    currentRevisionId?: string;
+    currentRevisionId?: string | null;
     /**
      *
      * @type {{ [key: string]: any; }}
      * @memberof MergeConflict
      */
-    baseValue?: { [key: string]: any; };
+    baseValue?: { [key: string]: any; } | null;
     /**
      *
      * @type {{ [key: string]: any; }}
      * @memberof MergeConflict
      */
-    currentValue?: { [key: string]: any; };
+    currentValue?: { [key: string]: any; } | null;
     /**
      *
      * @type {{ [key: string]: any; }}
      * @memberof MergeConflict
      */
-    proposedValue?: { [key: string]: any; };
+    proposedValue?: { [key: string]: any; } | null;
     /**
      *
      * @type {MergeConflictStatusEnum}
@@ -96,19 +96,19 @@ export interface MergeConflict {
      * @type {string}
      * @memberof MergeConflict
      */
-    resolvedBy?: string;
+    resolvedBy?: string | null;
     /**
      *
      * @type {{ [key: string]: any; }}
      * @memberof MergeConflict
      */
-    resolution?: { [key: string]: any; };
+    resolution?: { [key: string]: any; } | null;
     /**
      *
      * @type {Date}
      * @memberof MergeConflict
      */
-    resolvedAt?: Date;
+    resolvedAt?: Date | null;
     /**
      *
      * @type {Date}
@@ -164,19 +164,19 @@ export function MergeConflictFromJSONTyped(json: any, ignoreDiscriminator: boole
 
         'id': json['id'],
         'proposalId': json['proposal_id'],
-        'pageId': json['page_id'] == null ? undefined : json['page_id'],
+        'pageId': json['page_id'] === undefined ? undefined : json['page_id'] === null ? null : json['page_id'],
         'conflictType': json['conflict_type'],
-        'targetBlockId': json['target_block_id'] == null ? undefined : json['target_block_id'],
-        'targetClaimId': json['target_claim_id'] == null ? undefined : json['target_claim_id'],
-        'baseRevisionId': json['base_revision_id'] == null ? undefined : json['base_revision_id'],
-        'currentRevisionId': json['current_revision_id'] == null ? undefined : json['current_revision_id'],
-        'baseValue': json['base_value'] == null ? undefined : json['base_value'],
-        'currentValue': json['current_value'] == null ? undefined : json['current_value'],
-        'proposedValue': json['proposed_value'] == null ? undefined : json['proposed_value'],
+        'targetBlockId': json['target_block_id'] === undefined ? undefined : json['target_block_id'] === null ? null : json['target_block_id'],
+        'targetClaimId': json['target_claim_id'] === undefined ? undefined : json['target_claim_id'] === null ? null : json['target_claim_id'],
+        'baseRevisionId': json['base_revision_id'] === undefined ? undefined : json['base_revision_id'] === null ? null : json['base_revision_id'],
+        'currentRevisionId': json['current_revision_id'] === undefined ? undefined : json['current_revision_id'] === null ? null : json['current_revision_id'],
+        'baseValue': json['base_value'] === undefined ? undefined : json['base_value'] === null ? null : json['base_value'],
+        'currentValue': json['current_value'] === undefined ? undefined : json['current_value'] === null ? null : json['current_value'],
+        'proposedValue': json['proposed_value'] === undefined ? undefined : json['proposed_value'] === null ? null : json['proposed_value'],
         'status': json['status'],
-        'resolvedBy': json['resolved_by'] == null ? undefined : json['resolved_by'],
-        'resolution': json['resolution'] == null ? undefined : json['resolution'],
-        'resolvedAt': json['resolved_at'] == null ? undefined : (new Date(json['resolved_at'])),
+        'resolvedBy': json['resolved_by'] === undefined ? undefined : json['resolved_by'] === null ? null : json['resolved_by'],
+        'resolution': json['resolution'] === undefined ? undefined : json['resolution'] === null ? null : json['resolution'],
+        'resolvedAt': json['resolved_at'] === undefined ? undefined : json['resolved_at'] === null ? null : (new Date(json['resolved_at'])),
         'createdAt': (new Date(json['created_at'])),
     };
 }

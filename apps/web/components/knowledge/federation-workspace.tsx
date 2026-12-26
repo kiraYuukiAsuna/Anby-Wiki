@@ -29,6 +29,7 @@ import {
 } from "../../../../contracts/generated/typescript";
 
 import { Button } from "@/components/ui/button";
+import { safeHttpUrl } from "@/lib/http-url";
 import {
   Dialog,
   DialogContent,
@@ -398,15 +399,21 @@ function LinkCard({ item }: { item: EntityFederationLink }) {
             <span className="text-muted-foreground" aria-hidden>
               ↔
             </span>
-            <a
-              href={item.remoteEntityUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex min-w-0 items-center gap-1 truncate font-semibold text-indigo-700 hover:underline"
-            >
-              {item.remoteLabel || item.remoteCanonicalKey || item.remoteEntityId}
-              <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
-            </a>
+            {safeHttpUrl(item.remoteEntityUrl) ? (
+              <a
+                href={safeHttpUrl(item.remoteEntityUrl)!}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-w-0 items-center gap-1 truncate font-semibold text-indigo-700 hover:underline"
+              >
+                {item.remoteLabel || item.remoteCanonicalKey || item.remoteEntityId}
+                <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
+              </a>
+            ) : (
+              <span className="truncate font-semibold text-muted-foreground">
+                {item.remoteLabel || item.remoteCanonicalKey || item.remoteEntityId}
+              </span>
+            )}
           </div>
           <p className="mt-2 truncate font-mono text-[10px] text-muted-foreground">
             {item.localCanonicalKey} · {item.remoteWikiKey}:

@@ -338,6 +338,18 @@ func (s *AuditService) auditEventBelongsToWiki(
 		case "change_tag":
 			err = tx.QueryRow(ctx, `SELECT wiki_id FROM change_tag WHERE id=$1`, aggregateID).
 				Scan(&aggregateWikiID)
+		case "ai_trust":
+			err = tx.QueryRow(ctx, `SELECT wiki_id FROM actor WHERE id=$1`, aggregateID).
+				Scan(&aggregateWikiID)
+		case "wiki_site":
+			return aggregateID == wikiID, nil
+		case "federated_wiki":
+			err = tx.QueryRow(ctx, `SELECT wiki_id FROM federated_wiki WHERE id=$1`, aggregateID).
+				Scan(&aggregateWikiID)
+		case "entity_federation_link":
+			err = tx.QueryRow(ctx, `SELECT e.wiki_id FROM entity_federation_link efl
+				JOIN entity e ON e.id=efl.entity_id WHERE efl.id=$1`, aggregateID).
+				Scan(&aggregateWikiID)
 		default:
 			return false, nil
 		}
@@ -457,6 +469,20 @@ func (s *AuditService) List(
 			OR (ae.aggregate_type='change_tag' AND EXISTS (
 				SELECT 1 FROM change_tag ct
 				WHERE ct.id=ae.aggregate_id AND ct.wiki_id=$7
+			))
+			OR (ae.aggregate_type='ai_trust' AND EXISTS (
+				SELECT 1 FROM actor target
+				WHERE target.id=ae.aggregate_id AND target.wiki_id=$7
+			))
+			OR (ae.aggregate_type='wiki_site' AND ae.aggregate_id=$7)
+			OR (ae.aggregate_type='federated_wiki' AND EXISTS (
+				SELECT 1 FROM federated_wiki fw
+				WHERE fw.id=ae.aggregate_id AND fw.wiki_id=$7
+			))
+			OR (ae.aggregate_type='entity_federation_link' AND EXISTS (
+				SELECT 1 FROM entity_federation_link efl
+				JOIN entity e ON e.id=efl.entity_id
+				WHERE efl.id=ae.aggregate_id AND e.wiki_id=$7
 			))
 			OR (ae.aggregate_type='audit_event' AND EXISTS (
 				SELECT 1 FROM change_tag_assignment cta

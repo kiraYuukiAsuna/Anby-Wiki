@@ -50,7 +50,10 @@ export function RegisterForm() {
   const [submitting, setSubmitting] = useState(false);
 
   const rawNext = searchParams.get("next") ?? "/";
-  const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/";
+  const next =
+    rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.startsWith("/\\")
+      ? rawNext
+      : "/";
   const loginHref = `/login?next=${encodeURIComponent(next)}`;
 
   const submit = async (event: React.FormEvent) => {
@@ -85,6 +88,7 @@ export function RegisterForm() {
         scope: result.scope,
       });
       persistSelectedWikiID(result.wikiId);
+      await mutate((key) => key !== AUTH_SESSION_KEY, undefined, { revalidate: false });
       await mutate(AUTH_SESSION_KEY);
       toast.success(`账号创建成功，已登录为 ${result.displayName}`);
       router.replace(next);

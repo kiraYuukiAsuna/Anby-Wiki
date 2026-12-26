@@ -3,6 +3,7 @@ package importer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -100,6 +101,34 @@ func TestImportFailureLifecycleE2E(t *testing.T) {
 		}
 		return failure
 	}
+	t.Run("AI claims are scoped to configured Wikis and ingestion mode", func(t *testing.T) {
+		source, err := jobs.Create(ctx, actorID, wikiID, "source_import", uuid.NewString(), json.RawMessage(`{"source":{"kind":"url","url":"https://example.invalid/page.txt"},"ingestion_mode":"source_only"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		aiJob, err := jobs.Create(ctx, actorID, wikiID, "source_import", uuid.NewString(), json.RawMessage(`{"source":{"kind":"url","url":"https://example.invalid/ai.txt"}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		wikis, err := jobs.QueuedAIWikiIDs(ctx)
+		if err != nil || len(wikis) != 1 || wikis[0] != wikiID {
+			t.Fatalf("queued wikis: %v, %v", wikis, err)
+		}
+		claimed, _, err := jobs.ClaimNextForWiki(ctx, wikiID)
+		if err != nil || claimed.ID != aiJob.ID {
+			t.Fatalf("unexpected AI claim: %v", err)
+		}
+		if err := jobs.Cancel(ctx, aiJob.ID); err != nil {
+			t.Fatal(err)
+		}
+		claimed, _, err = jobs.ClaimNextSourceOnly(ctx)
+		if err != nil || claimed.ID != source.ID {
+			t.Fatalf("unexpected archive claim: %v", err)
+		}
+		if err := jobs.Cancel(ctx, source.ID); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("prompt injection manual review lifecycle", func(t *testing.T) {
 		testSafetyReviewLifecycle(t, ctx, pool, repo, jobs, wikiID, actorID)
 	})
@@ -129,6 +158,17 @@ func TestImportFailureLifecycleE2E(t *testing.T) {
 		detail, err = jobs.Detail(ctx, job.ID)
 		if err != nil || detail.Job.Status != JobRunning {
 			t.Fatal("old run overwrote the active retry")
+		}
+		if err := jobs.Succeed(ctx, job.ID, run.ID, uuid.New(), nil); !errors.Is(err, ErrInvalidTransition) {
+			t.Fatalf("stale completion after retry: %v", err)
+		}
+		other := newJob()
+		unrelated, _ := begin(other.ID, nil)
+		if err := jobs.Succeed(ctx, job.ID, unrelated.ID, uuid.New(), nil); !errors.Is(err, ErrInvalidTransition) {
+			t.Fatalf("unrelated run completed job: %v", err)
+		}
+		if err := jobs.Cancel(ctx, other.ID); err != nil {
+			t.Fatal(err)
 		}
 		if err := jobs.Cancel(ctx, job.ID); err != nil {
 			t.Fatal(err)

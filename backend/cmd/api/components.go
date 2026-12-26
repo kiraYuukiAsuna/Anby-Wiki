@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/anby/wiki/backend/internal/component"
+	"github.com/anby/wiki/backend/internal/governance"
 	"github.com/anby/wiki/backend/internal/platform/httpx"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -15,10 +16,50 @@ import (
 
 type ComponentAPI struct {
 	service *component.Service
+	auth    *governance.AuthorizationService
 }
 
 func NewComponentAPI(service *component.Service) *ComponentAPI {
 	return &ComponentAPI{service: service}
+}
+
+func (a *ComponentAPI) WithAuthorization(auth *governance.AuthorizationService) *ComponentAPI {
+	a.auth = auth
+	return a
+}
+
+func (a *ComponentAPI) requireWikiAccess(w http.ResponseWriter, r *http.Request) bool {
+	if a.auth == nil {
+		return true
+	}
+	actorID, ok := actorIDFrom(w, r)
+	if !ok {
+		return false
+	}
+	allowed, err := a.auth.HasWikiAccess(r.Context(), actorID, wikiIDFromRequest(r))
+	if err != nil {
+		governanceError(w, r, err)
+		return false
+	}
+	if !allowed {
+		governanceError(w, r, governance.ErrPermissionDenied)
+		return false
+	}
+	return true
+}
+
+func (a *ComponentAPI) requireWikiEdit(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	actorID, ok := actorIDFrom(w, r)
+	if !ok {
+		return uuid.Nil, false
+	}
+	if a.auth != nil {
+		if err := a.auth.Check(r.Context(), actorID, wikiIDFromRequest(r), governance.ActionEdit, nil); err != nil {
+			governanceError(w, r, err)
+			return uuid.Nil, false
+		}
+	}
+	return actorID, true
 }
 
 type componentResponse struct {
@@ -58,6 +99,9 @@ func toComponentVersionResponse(value component.Version) componentVersionRespons
 }
 
 func (a *ComponentAPI) list(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	limit, ok := pageSizeFrom(w, r)
 	if !ok {
 		return
@@ -84,7 +128,7 @@ type createComponentRequest struct {
 }
 
 func (a *ComponentAPI) create(w http.ResponseWriter, r *http.Request) {
-	actorID, ok := actorIDFrom(w, r)
+	actorID, ok := a.requireWikiEdit(w, r)
 	if !ok {
 		return
 	}
@@ -104,6 +148,9 @@ func (a *ComponentAPI) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *ComponentAPI) get(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -122,6 +169,9 @@ type componentVersionRequest struct {
 }
 
 func (a *ComponentAPI) listVersions(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -141,7 +191,7 @@ func (a *ComponentAPI) listVersions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *ComponentAPI) createVersion(w http.ResponseWriter, r *http.Request) {
-	actorID, ok := actorIDFrom(w, r)
+	actorID, ok := a.requireWikiEdit(w, r)
 	if !ok {
 		return
 	}
@@ -166,7 +216,7 @@ func (a *ComponentAPI) createVersion(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *ComponentAPI) updateVersion(w http.ResponseWriter, r *http.Request) {
-	actorID, ok := actorIDFrom(w, r)
+	actorID, ok := a.requireWikiEdit(w, r)
 	if !ok {
 		return
 	}
@@ -204,7 +254,7 @@ func (a *ComponentAPI) deprecateVersion(w http.ResponseWriter, r *http.Request) 
 func (a *ComponentAPI) transitionVersion(
 	w http.ResponseWriter, r *http.Request, publish bool,
 ) {
-	actorID, ok := actorIDFrom(w, r)
+	actorID, ok := a.requireWikiEdit(w, r)
 	if !ok {
 		return
 	}
@@ -242,6 +292,9 @@ type componentPreviewRequest struct {
 }
 
 func (a *ComponentAPI) preview(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return

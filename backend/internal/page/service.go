@@ -338,10 +338,24 @@ func (s *Service) RenamePageInTx(
 	if err := s.ensureTitleAvailable(ctx, tx, p.WikiID, p.NamespaceID, normalized, pageID); err != nil {
 		return nil, err
 	}
+	if _, err := tx.Exec(ctx,
+		`SELECT pg_advisory_xact_lock(hashtextextended('anby:page_redirect_graph', 0))`,
+	); err != nil {
+		return nil, err
+	}
 	oldNormalized := p.NormalizedTitle
 	oldDisplay := p.DisplayTitle
 	if err := s.repo.UpdatePageTitle(ctx, tx, pageID, normalized, display); err != nil {
 		return nil, err
+	}
+	// If this page already redirects, verify that any unresolved redirect now
+	// landing on its new title cannot close a cycle through this page.
+	if ownRedirect, err := s.repo.GetRedirectOptional(ctx, tx, pageID); err != nil {
+		return nil, err
+	} else if ownRedirect != nil {
+		if err := s.validateRedirectChain(ctx, tx, p, ownRedirect.Target); err != nil {
+			return nil, err
+		}
 	}
 	aliasID, err := s.ids.New()
 	if err != nil {
@@ -405,6 +419,11 @@ func (s *Service) CreateRedirectInTx(
 	}
 	if source.DeletedAt != nil {
 		return nil, fmt.Errorf("%w: source=%s", ErrRedirectTargetDeleted, sourcePageID)
+	}
+	if _, err := tx.Exec(ctx,
+		`SELECT pg_advisory_xact_lock(hashtextextended('anby:page_redirect_graph', 0))`,
+	); err != nil {
+		return nil, err
 	}
 	normalized, err := s.normalizeRedirectTarget(ctx, tx, source, target)
 	if err != nil {
@@ -505,6 +524,14 @@ func (s *Service) DeleteRedirect(
 		}
 		source, err := s.repo.GetPageByIDForUpdate(ctx, tx, sourcePageID)
 		if err != nil {
+			return err
+		}
+		if source.DeletedAt != nil {
+			return ErrPageNotFound
+		}
+		if _, err := tx.Exec(ctx,
+			`SELECT pg_advisory_xact_lock(hashtextextended('anby:page_redirect_graph', 0))`,
+		); err != nil {
 			return err
 		}
 		current, err := s.repo.GetRedirect(ctx, tx, sourcePageID)

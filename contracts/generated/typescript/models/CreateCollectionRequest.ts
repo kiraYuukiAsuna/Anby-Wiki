@@ -44,13 +44,13 @@ export interface CreateCollectionRequest {
      * @type {string}
      * @memberof CreateCollectionRequest
      */
-    descriptionPageId?: string;
+    descriptionPageId?: string | null;
     /**
      *
      * @type {CollectionQuery}
      * @memberof CreateCollectionRequest
      */
-    query?: CollectionQuery;
+    query?: CollectionQuery | null;
 }
 
 
@@ -86,8 +86,8 @@ export function CreateCollectionRequestFromJSONTyped(json: any, ignoreDiscrimina
 
         'collectionType': json['collection_type'],
         'title': json['title'],
-        'descriptionPageId': json['description_page_id'] == null ? undefined : json['description_page_id'],
-        'query': json['query'] == null ? undefined : CollectionQueryFromJSON(json['query']),
+        'descriptionPageId': json['description_page_id'] === undefined ? undefined : json['description_page_id'] === null ? null : json['description_page_id'],
+        'query': json['query'] === undefined ? undefined : json['query'] === null ? null : CollectionQueryFromJSON(json['query']),
     };
 }
 

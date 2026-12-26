@@ -13,6 +13,7 @@ import {
   hasStoredSession,
   OAUTH_TOKENS_CHANGED_EVENT,
   OAUTH_TOKENS_STORAGE_KEY,
+  readStoredTokens,
 } from "@/lib/oauth-tokens";
 
 export const AUTH_SESSION_KEY = "auth:session";
@@ -72,15 +73,20 @@ export function useSession(): {
 
   const { data, error, isLoading, mutate } = useSWR(
     hydrated && hasTokens ? AUTH_SESSION_KEY : null,
-    () =>
-      authApi()
+    () => {
+      const tokenAtStart = readStoredTokens()?.accessToken;
+      return authApi()
         .getSession()
         .catch((err: unknown) => {
-          if (isUnauthorized(err)) {
+          if (
+            isUnauthorized(err) &&
+            (!tokenAtStart || readStoredTokens()?.accessToken === tokenAtStart)
+          ) {
             clearStoredTokens();
           }
           throw err;
-        }),
+        });
+    },
     {
       shouldRetryOnError: (candidate) => !isUnauthorized(candidate),
       onErrorRetry: sessionErrorRetry,

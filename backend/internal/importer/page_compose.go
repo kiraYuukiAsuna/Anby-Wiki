@@ -1235,19 +1235,6 @@ func plannedBlockEvidence(block PlannedBlock) []CandidateEvidence {
 	return result
 }
 
-func (c *ProposalComposer) textBlock(
-	blockID string,
-	blockType ast.BlockType,
-	text string,
-	citationIDs []uuid.UUID,
-	entityReferences []entityReferenceTarget,
-) (*ast.Block, error) {
-	return c.textBlockWithContext(
-		blockID, blockType, text, citationIDs,
-		newInlineCompileContext(uuid.Nil, nil, entityReferences, nil, nil),
-	)
-}
-
 func (c *ProposalComposer) textBlockWithContext(
 	blockID string,
 	blockType ast.BlockType,

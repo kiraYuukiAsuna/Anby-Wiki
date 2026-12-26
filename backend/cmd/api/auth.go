@@ -19,6 +19,7 @@ import (
 type AuthAPI struct {
 	service             *authdomain.Service
 	registrationEnabled bool
+	trustedProxies      map[string]struct{}
 }
 
 func NewAuthAPI(service *authdomain.Service, registrationEnabled bool) *AuthAPI {
@@ -26,6 +27,11 @@ func NewAuthAPI(service *authdomain.Service, registrationEnabled bool) *AuthAPI 
 		service:             service,
 		registrationEnabled: registrationEnabled,
 	}
+}
+
+func (a *AuthAPI) WithTrustedProxies(proxies map[string]struct{}) *AuthAPI {
+	a.trustedProxies = proxies
+	return a
 }
 
 type registerRequest struct {

@@ -1,8 +1,8 @@
 "use client";
 
 import { WorkspaceLink } from "@/components/workspace-link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useSWRConfig } from "swr";
 import {
   ArrowRight,
   CheckCircle2,
@@ -43,7 +43,7 @@ const rollbackConfirmation = z.literal("ROLLBACK");
 type PendingAction = "submit" | "apply" | "rollback" | null;
 
 export function ProposalActions({ proposal }: { proposal: Proposal }) {
-  const router = useRouter();
+  const { mutate } = useSWRConfig();
   const { session } = useSession();
   const canApply = !workspaceAccessNotice("/governance/apply", session);
   const [pending, setPending] = useState<PendingAction>(null);
@@ -62,7 +62,7 @@ export function ProposalActions({ proposal }: { proposal: Proposal }) {
       toast.success(
         result.reviewTask ? "修改建议已进入待审核列表" : "修改建议已通过策略审核",
       );
-      router.refresh();
+      await mutate(["proposal-workspace", proposal.id]);
     } catch (error) {
       await showGovernanceError(error, "提交修改建议失败");
     } finally {
@@ -77,7 +77,7 @@ export function ProposalActions({ proposal }: { proposal: Proposal }) {
       toast.success(result.idempotent ? "该修改建议已经生效" : "修改建议已生效", {
         description: result.revisionIds.length ? `已发布 ${result.revisionIds.length} 个页面版本。` : undefined,
       });
-      router.refresh();
+      await mutate(["proposal-workspace", proposal.id]);
     } catch (error) {
       await showGovernanceError(error, "修改未能生效");
     } finally {
@@ -101,7 +101,7 @@ export function ProposalActions({ proposal }: { proposal: Proposal }) {
       });
       setRollbackOpen(false);
       setConfirmation("");
-      router.refresh();
+      await mutate(["proposal-workspace", proposal.id]);
     } catch (error) {
       await showGovernanceError(error, "整批撤销失败");
     } finally {

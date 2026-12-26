@@ -13,13 +13,13 @@
  */
 
 import { mapValues } from '../runtime';
-import type { OperationTarget } from './OperationTarget';
+import type { OperationDeleteBlockAllOfTarget } from './OperationDeleteBlockAllOfTarget';
 import {
-    OperationTargetFromJSON,
-    OperationTargetFromJSONTyped,
-    OperationTargetToJSON,
-    OperationTargetToJSONTyped,
-} from './OperationTarget';
+    OperationDeleteBlockAllOfTargetFromJSON,
+    OperationDeleteBlockAllOfTargetFromJSONTyped,
+    OperationDeleteBlockAllOfTargetToJSON,
+    OperationDeleteBlockAllOfTargetToJSONTyped,
+} from './OperationDeleteBlockAllOfTarget';
 import type { OperationBase } from './OperationBase';
 import {
     OperationBaseFromJSON,
@@ -68,10 +68,10 @@ export interface OperationDeleteBlock {
     base: OperationBase;
     /**
      *
-     * @type {OperationTarget}
+     * @type {OperationDeleteBlockAllOfTarget}
      * @memberof OperationDeleteBlock
      */
-    target: OperationTarget;
+    target: OperationDeleteBlockAllOfTarget;
     /**
      *
      * @type {string}
@@ -148,7 +148,7 @@ export function OperationDeleteBlockFromJSONTyped(json: any, ignoreDiscriminator
         'schemaVersion': json['schema_version'],
         'operationType': json['operation_type'],
         'base': OperationBaseFromJSON(json['base']),
-        'target': OperationTargetFromJSON(json['target']),
+        'target': OperationDeleteBlockAllOfTargetFromJSON(json['target']),
         'expectedHash': json['expected_hash'],
         'evidence': ((json['evidence'] as Array<any>).map(OperationEvidenceFromJSON)),
         'risk': OperationRiskFromJSON(json['risk']),
@@ -170,7 +170,7 @@ export function OperationDeleteBlockToJSONTyped(value?: OperationDeleteBlock | n
         'schema_version': value['schemaVersion'],
         'operation_type': value['operationType'],
         'base': OperationBaseToJSON(value['base']),
-        'target': OperationTargetToJSON(value['target']),
+        'target': OperationDeleteBlockAllOfTargetToJSON(value['target']),
         'expected_hash': value['expectedHash'],
         'evidence': ((value['evidence'] as Array<any>).map(OperationEvidenceToJSON)),
         'risk': OperationRiskToJSON(value['risk']),

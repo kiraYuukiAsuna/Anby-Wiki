@@ -279,9 +279,28 @@ func (r *Repository) CheckWriteActorInWiki(
 	if err != nil {
 		return err
 	}
-	if actor.ActorType != ActorTypeSystem &&
-		(actor.WikiID == nil || *actor.WikiID != wikiID) {
-		return fmt.Errorf("%w: actor 不属于目标 Wiki", ErrActorNotAllowed)
+	if actor.ActorType == ActorTypeSystem {
+		return nil
+	}
+	if actor.WikiID != nil && *actor.WikiID == wikiID {
+		return nil
+	}
+	var allowed bool
+	err = r.q(tx).QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1
+			FROM actor_role ar
+			JOIN role r ON r.id = ar.role_id
+			WHERE ar.actor_id = $1
+			  AND ar.wiki_id = $2
+			  AND r.role_key IN ('editor', 'admin')
+		)`, actorID, wikiID,
+	).Scan(&allowed)
+	if err != nil {
+		return fmt.Errorf("page: 校验 Wiki 写权限失败: %w", err)
+	}
+	if !allowed {
+		return fmt.Errorf("%w: actor 无权写入目标 Wiki", ErrActorNotAllowed)
 	}
 	return nil
 }
@@ -441,21 +460,6 @@ func (r *Repository) NamespaceBelongsToWiki(
 	return exists, nil
 }
 
-// GetWikiIDBySiteKey 按稳定 site_key 查 Wiki ID，未命中返回 ErrWikiNotFound。
-func (r *Repository) GetWikiIDBySiteKey(ctx context.Context, tx pgx.Tx, siteKey string) (uuid.UUID, error) {
-	var id uuid.UUID
-	err := r.q(tx).QueryRow(ctx, `
-		SELECT id FROM wiki_site WHERE site_key = $1`, siteKey,
-	).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, fmt.Errorf("%w: site_key=%q", ErrWikiNotFound, siteKey)
-	}
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("page: 查询站点失败: %w", err)
-	}
-	return id, nil
-}
-
 // GetCurrentRevisionWithSnapshot 读取页面当前 Revision 及其 ContentSnapshot（M1-T06 阅读路径）。
 // 页面已创建但未发布过（current_revision_id 为 NULL）返回 (nil, nil, nil)；
 // 页面是否存在由调用方先查 Page 判定。
@@ -566,12 +570,18 @@ func scanRevisionSnapshot(rev *Revision, snap *ContentSnapshot, snapAST any) []a
 	}
 }
 
+// revisionListColumns 历史列表查询列，省略 s.ast_json 避免传输大块 AST 正文。
+const revisionListColumns = `r.id, r.page_id, r.parent_revision_id, r.content_snapshot_id, r.actor_id,
+	COALESCE(la.username,''), COALESCE(la.email,''), COALESCE(a.display_name,''),
+	r.change_batch_id, r.summary, r.is_minor, r.visibility, r.created_at,
+	s.schema_version, s.content_hash, s.storage_tier, s.archived_at`
+
 // ListRevisions 按 (created_at DESC, id DESC) 游标分页列出页面 Revision（M1-T07 历史）。
 // afterCreatedAt/afterID 同时为 nil 时取首页；否则取严格早于该位置的后续条目。
 // 每行的 ContentHash/SchemaVersion 冗余自关联 snapshot（AST 字节不取出）。
 func (r *Repository) ListRevisions(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, afterCreatedAt *time.Time, afterID *uuid.UUID, limit int) ([]Revision, error) {
 	rows, err := r.q(tx).Query(ctx, `
-		SELECT `+revisionSnapshotColumns+`
+		SELECT `+revisionListColumns+`
 		FROM revision r
 		JOIN content_snapshot s ON s.id = r.content_snapshot_id
 		LEFT JOIN actor a ON a.id = r.actor_id
@@ -590,14 +600,14 @@ func (r *Repository) ListRevisions(ctx context.Context, tx pgx.Tx, pageID uuid.U
 	revs := []Revision{}
 	for rows.Next() {
 		var rev Revision
-		var snap ContentSnapshot
-		if err := rows.Scan(scanRevisionSnapshot(&rev, &snap, new([]byte))...); err != nil {
+		if err := rows.Scan(
+			&rev.ID, &rev.PageID, &rev.ParentRevisionID, &rev.ContentSnapshotID, &rev.ActorID,
+			&rev.ActorUsername, &rev.ActorEmail, &rev.ActorDisplayName, &rev.ChangeBatchID,
+			&rev.Summary, &rev.IsMinor, &rev.Visibility, &rev.CreatedAt,
+			&rev.SchemaVersion, &rev.ContentHash, &rev.StorageTier, &rev.ArchivedAt,
+		); err != nil {
 			return nil, fmt.Errorf("page: 扫描 Revision 历史失败: %w", err)
 		}
-		rev.ContentHash = snap.ContentHash
-		rev.SchemaVersion = snap.SchemaVersion
-		rev.StorageTier = snap.StorageTier
-		rev.ArchivedAt = snap.ArchivedAt
 		revs = append(revs, rev)
 	}
 	if err := rows.Err(); err != nil {

@@ -322,7 +322,7 @@ func TestGeneratePlanKeepsSmallSourceInOneGlobalWindow(t *testing.T) {
 	jobID, runID := uuid.New(), uuid.New()
 	generated, err := planner.generatePlan(context.Background(), PlanParams{
 		SourceVersionID: sourceVersionID, RouteMode: RouteModeAuto, Chunks: chunks,
-		Provider: "test", Model: "test", MaxInputTokens: DefaultModelMaxInputTokens,
+		Provider: "test", Model: "test", MaxInputTokens: 128000,
 		ImportJobID: &jobID, ImportRunID: &runID,
 	}, nil)
 	if err != nil {
@@ -1425,5 +1425,16 @@ func TestPlanningInputForceUpdateRequiresTargetPage(t *testing.T) {
 		RouteMode: RouteModeForceUpdate,
 	}); !errors.Is(err, ErrInvalidJob) {
 		t.Fatalf("error=%v, want ErrInvalidJob", err)
+	}
+}
+
+func TestReusedPlanChecksPersistedSafetyFlag(t *testing.T) {
+	record := &ImportPlanRecord{PlanJSON: json.RawMessage(`{"prompt_injection_detected":true}`)}
+	if result, err := reuseImportPlan(record, false); result != nil || !errors.Is(err, ErrQualityGate) {
+		t.Fatalf("unreviewed plan: result=%v err=%v", result, err)
+	}
+	result, err := reuseImportPlan(record, true)
+	if err != nil || !result.Reused || result.Record != record || !result.Plan.PromptInjectionDetected {
+		t.Fatalf("reviewed plan: result=%v err=%v", result, err)
 	}
 }

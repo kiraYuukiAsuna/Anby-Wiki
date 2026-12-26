@@ -29,7 +29,7 @@ import {
 } from './ImportFailureDetails';
 
 /**
- * 导入失败诊断 v1。旧记录允许仅含 stage/code；人工实体确认仍携带 match_review。仅返回安全诊断，不返回原文、Prompt、密钥或供应商原始响应。
+ * 导入失败诊断 v1。人工实体确认仍携带 match_review。仅返回安全诊断，不返回原文、Prompt、密钥或供应商原始响应。
  * @export
  * @interface ImportFailure
  */
@@ -39,7 +39,7 @@ export interface ImportFailure {
      * @type {ImportFailureSchemaVersionEnum}
      * @memberof ImportFailure
      */
-    schemaVersion?: ImportFailureSchemaVersionEnum;
+    schemaVersion: ImportFailureSchemaVersionEnum;
     /**
      *
      * @type {string}
@@ -57,19 +57,19 @@ export interface ImportFailure {
      * @type {string}
      * @memberof ImportFailure
      */
-    message?: string;
+    message: string;
     /**
      *
      * @type {string}
      * @memberof ImportFailure
      */
-    suggestion?: string;
+    suggestion: string;
     /**
      * 直接重试是否可能恢复；false 时先按建议修复。疑似提示注入需要真人复核或修改来源，重试不会产生复核授权。
      * @type {boolean}
      * @memberof ImportFailure
      */
-    retryable?: boolean;
+    retryable: boolean;
     /**
      *
      * @type {ImportFailureDetails}
@@ -98,8 +98,14 @@ export type ImportFailureSchemaVersionEnum = typeof ImportFailureSchemaVersionEn
  * Check if a given object implements the ImportFailure interface.
  */
 export function instanceOfImportFailure(value: object): value is ImportFailure {
+    if ((!('schemaVersion' in (value as Record<string, any>)) && !('schema_version' in (value as Record<string, any>))) || ((value as Record<string, any>)['schemaVersion'] === undefined && (value as Record<string, any>)['schema_version'] === undefined)) return false;
+
+    if ((value as Record<string, any>)['schemaVersion'] !== 1 && (value as Record<string, any>)['schema_version'] !== 1) return false;
     if (!('stage' in value) || value['stage'] === undefined) return false;
     if (!('code' in value) || value['code'] === undefined) return false;
+    if (!('message' in value) || value['message'] === undefined) return false;
+    if (!('suggestion' in value) || value['suggestion'] === undefined) return false;
+    if (!('retryable' in value) || value['retryable'] === undefined) return false;
     return true;
 }
 
@@ -113,12 +119,12 @@ export function ImportFailureFromJSONTyped(json: any, ignoreDiscriminator: boole
     }
     return {
 
-        'schemaVersion': json['schema_version'] == null ? undefined : json['schema_version'],
+        'schemaVersion': json['schema_version'],
         'stage': json['stage'],
         'code': json['code'],
-        'message': json['message'] == null ? undefined : json['message'],
-        'suggestion': json['suggestion'] == null ? undefined : json['suggestion'],
-        'retryable': json['retryable'] == null ? undefined : json['retryable'],
+        'message': json['message'],
+        'suggestion': json['suggestion'],
+        'retryable': json['retryable'],
         'details': json['details'] == null ? undefined : ImportFailureDetailsFromJSON(json['details']),
         'matchReview': json['match_review'] == null ? undefined : ImportMatchReviewFromJSON(json['match_review']),
     };

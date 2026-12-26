@@ -24,7 +24,7 @@ export interface CreateProposalRequest {
      * @type {string}
      * @memberof CreateProposalRequest
      */
-    importJobId?: string;
+    importJobId?: string | null;
     /**
      *
      * @type {CreateProposalRequestTargetTypeEnum}
@@ -36,19 +36,19 @@ export interface CreateProposalRequest {
      * @type {string}
      * @memberof CreateProposalRequest
      */
-    targetId?: string;
+    targetId?: string | null;
     /**
      *
      * @type {string}
      * @memberof CreateProposalRequest
      */
-    baseRevisionId?: string;
+    baseRevisionId?: string | null;
     /**
      *
      * @type {number}
      * @memberof CreateProposalRequest
      */
-    baseStateVersion?: number;
+    baseStateVersion?: number | null;
     /**
      *
      * @type {CreateProposalRequestRiskLevelEnum}
@@ -101,11 +101,11 @@ export function CreateProposalRequestFromJSONTyped(json: any, ignoreDiscriminato
     }
     return {
 
-        'importJobId': json['import_job_id'] == null ? undefined : json['import_job_id'],
+        'importJobId': json['import_job_id'] === undefined ? undefined : json['import_job_id'] === null ? null : json['import_job_id'],
         'targetType': json['target_type'],
-        'targetId': json['target_id'] == null ? undefined : json['target_id'],
-        'baseRevisionId': json['base_revision_id'] == null ? undefined : json['base_revision_id'],
-        'baseStateVersion': json['base_state_version'] == null ? undefined : json['base_state_version'],
+        'targetId': json['target_id'] === undefined ? undefined : json['target_id'] === null ? null : json['target_id'],
+        'baseRevisionId': json['base_revision_id'] === undefined ? undefined : json['base_revision_id'] === null ? null : json['base_revision_id'],
+        'baseStateVersion': json['base_state_version'] === undefined ? undefined : json['base_state_version'] === null ? null : json['base_state_version'],
         'riskLevel': json['risk_level'] == null ? undefined : json['risk_level'],
     };
 }

@@ -36,25 +36,25 @@ export interface CitationRecord {
      * @type {string}
      * @memberof CitationRecord
      */
-    sourceChunkId?: string;
+    sourceChunkId?: string | null;
     /**
      *
      * @type {{ [key: string]: any; }}
      * @memberof CitationRecord
      */
-    locator?: { [key: string]: any; };
+    locator?: { [key: string]: any; } | null;
     /**
      *
      * @type {string}
      * @memberof CitationRecord
      */
-    quotation?: string;
+    quotation?: string | null;
     /**
      *
      * @type {string}
      * @memberof CitationRecord
      */
-    quotationHash?: string;
+    quotationHash?: string | null;
     /**
      *
      * @type {string}
@@ -92,10 +92,10 @@ export function CitationRecordFromJSONTyped(json: any, ignoreDiscriminator: bool
 
         'id': json['id'],
         'sourceVersionId': json['source_version_id'],
-        'sourceChunkId': json['source_chunk_id'] == null ? undefined : json['source_chunk_id'],
-        'locator': json['locator'] == null ? undefined : json['locator'],
-        'quotation': json['quotation'] == null ? undefined : json['quotation'],
-        'quotationHash': json['quotation_hash'] == null ? undefined : json['quotation_hash'],
+        'sourceChunkId': json['source_chunk_id'] === undefined ? undefined : json['source_chunk_id'] === null ? null : json['source_chunk_id'],
+        'locator': json['locator'] === undefined ? undefined : json['locator'] === null ? null : json['locator'],
+        'quotation': json['quotation'] === undefined ? undefined : json['quotation'] === null ? null : json['quotation'],
+        'quotationHash': json['quotation_hash'] === undefined ? undefined : json['quotation_hash'] === null ? null : json['quotation_hash'],
         'createdBy': json['created_by'],
         'createdAt': (new Date(json['created_at'])),
     };

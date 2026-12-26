@@ -38,7 +38,7 @@ export interface WikiComponentListPage {
      * @type {string}
      * @memberof WikiComponentListPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
 }
 
 /**

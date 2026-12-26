@@ -38,7 +38,7 @@ export interface ReferenceUsageListPage {
      * @type {string}
      * @memberof ReferenceUsageListPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
     /**
      * 当前 Revision 中的引用位置总数（不受分页影响）
      * @type {number}

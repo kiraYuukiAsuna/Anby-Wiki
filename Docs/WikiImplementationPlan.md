@@ -375,7 +375,7 @@ M5 的 Contract/State Machine 可在 M4 后半段开始，但 Apply 不得在 M1
           → 联调/容量评估/故障演练
 ```
 
-契约变更必须向后兼容一个部署窗口：先让消费者兼容新旧格式，再发布生产者，最后清理旧格式。
+跨端契约由同版 API、Worker、Web 与 CLI 共同执行。涉及格式收缩时，先记录 ADR、准备数据迁移和升级检查，再在维护窗口同步切换各端。当前要求见 [ADR-0028](adr/0028-current-contracts-and-outbox-leases.md)。
 
 ## 9. 质量检查与人工验收
 

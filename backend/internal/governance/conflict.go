@@ -213,27 +213,51 @@ func (s *ConflictService) detectPage(ctx context.Context, p *Proposal, records [
 	if err != nil {
 		return nil, err
 	}
-	resolved := make(map[string]bool)
+	resolvedBlocks := make(map[string]bool)
+	resolvedRevisionLevel := false
 	existing, err := s.repo.ListMergeConflicts(ctx, p.ID)
 	if err != nil {
 		return nil, err
 	}
 	for _, conflict := range existing {
-		if conflict.TargetBlockID != nil && conflict.Status != ConflictOpen &&
-			conflict.CurrentRevisionID != nil && *conflict.CurrentRevisionID == currentRev.ID {
-			resolved[*conflict.TargetBlockID] = true
+		if conflict.Status == ConflictOpen ||
+			conflict.CurrentRevisionID == nil || *conflict.CurrentRevisionID != currentRev.ID {
+			continue
+		}
+		if conflict.PageID != nil && p.TargetID != nil && *conflict.PageID != *p.TargetID {
+			continue
+		}
+		if conflict.TargetBlockID != nil {
+			resolvedBlocks[*conflict.TargetBlockID] = true
+		} else if conflict.ConflictType == ConflictRevision {
+			resolvedRevisionLevel = true
 		}
 	}
+	verifiedBlocks := make(map[string]bool)
 	var conflicts []MergeConflict
 	for i := range contentRecords {
 		op, err := OperationFromRecord(&contentRecords[i])
 		if err != nil {
 			return nil, err
 		}
-		if op.Target.BlockID != nil && resolved[*op.Target.BlockID] {
+		if op.Target.BlockID != nil && resolvedBlocks[*op.Target.BlockID] {
 			continue
 		}
-		if op.ExpectedHash == nil || op.Target.BlockID == nil {
+		if op.Target.BlockID == nil && resolvedRevisionLevel {
+			continue
+		}
+		if op.Target.BlockID == nil {
+			conflicts = append(conflicts, MergeConflict{
+				ProposalID: p.ID, PageID: p.TargetID, ConflictType: ConflictRevision,
+				TargetBlockID: op.Target.BlockID, BaseRevisionID: p.BaseRevisionID,
+				CurrentRevisionID: &currentRev.ID, ProposedValue: op.Payload, Status: ConflictOpen,
+			})
+			continue
+		}
+		if op.ExpectedHash == nil {
+			if verifiedBlocks[*op.Target.BlockID] {
+				continue
+			}
 			conflicts = append(conflicts, MergeConflict{
 				ProposalID: p.ID, PageID: p.TargetID, ConflictType: ConflictRevision,
 				TargetBlockID: op.Target.BlockID, BaseRevisionID: p.BaseRevisionID,
@@ -246,6 +270,7 @@ func (s *ConflictService) detectPage(ctx context.Context, p *Proposal, records [
 		if currentOK {
 			currentHash, _ := BlockHash(currentLoc.Block)
 			if currentHash == *op.ExpectedHash {
+				verifiedBlocks[*op.Target.BlockID] = true
 				continue // 其他 Block 的并发修改可三方合并。
 			}
 		}
@@ -270,6 +295,15 @@ func (s *ConflictService) detectClaims(ctx context.Context, p *Proposal, records
 	if s.knowledge == nil {
 		return nil, nil
 	}
+	resolvedClaims := make(map[uuid.UUID]bool)
+	if existing, err := s.repo.ListMergeConflicts(ctx, p.ID); err == nil {
+		for _, conflict := range existing {
+			if conflict.TargetClaimID != nil && conflict.Status != ConflictOpen &&
+				conflict.ConflictType == ConflictClaimState {
+				resolvedClaims[*conflict.TargetClaimID] = true
+			}
+		}
+	}
 	var conflicts []MergeConflict
 	for i := range records {
 		op, err := OperationFromRecord(&records[i])
@@ -282,12 +316,16 @@ func (s *ConflictService) detectClaims(ctx context.Context, p *Proposal, records
 		if op.Target.ClaimID == nil {
 			continue
 		}
+		if resolvedClaims[*op.Target.ClaimID] {
+			continue
+		}
 		claim, err := s.knowledge.GetClaim(ctx, *op.Target.ClaimID)
 		if err != nil {
 			return nil, err
 		}
 		hash, _ := ClaimHash(claim)
-		if op.ExpectedHash != nil && hash == *op.ExpectedHash && claim.Status == knowledge.ClaimStatusPublished {
+		if claim.Status == knowledge.ClaimStatusPublished &&
+			(op.ExpectedHash == nil || hash == *op.ExpectedHash) {
 			continue
 		}
 		current, _ := json.Marshal(claim)

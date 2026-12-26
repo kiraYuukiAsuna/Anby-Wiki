@@ -44,8 +44,8 @@ func (a *GovernanceAPI) revisionStorageStats(
 		governanceError(w, r, governance.ErrPermissionDenied)
 		return
 	}
-	wikiID, err := a.auth.CheckAccountManage(r.Context(), actorID)
-	if err != nil {
+	wikiID := wikiIDFromRequest(r)
+	if err := a.auth.Check(r.Context(), actorID, wikiID, governance.ActionManage, nil); err != nil {
 		governanceError(w, r, err)
 		return
 	}
@@ -69,8 +69,8 @@ func (a *GovernanceAPI) archiveRevisionSnapshots(
 		governanceError(w, r, governance.ErrPermissionDenied)
 		return
 	}
-	wikiID, err := a.auth.CheckAccountManage(r.Context(), actorID)
-	if err != nil {
+	wikiID := wikiIDFromRequest(r)
+	if err := a.auth.Check(r.Context(), actorID, wikiID, governance.ActionManage, nil); err != nil {
 		governanceError(w, r, err)
 		return
 	}

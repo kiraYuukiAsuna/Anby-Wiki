@@ -899,7 +899,10 @@ func selectCandidatesForPlan(candidates *Candidates, plan *ImportPlan) *Candidat
 	for pass := 0; pass < 2; pass++ {
 		added := false
 		for _, candidate := range candidates.Claims {
-			if candidate.Subject.CandidateID == nil || !selected[*candidate.Subject.CandidateID] {
+			if candidate.Subject.CandidateID != nil && !selected[*candidate.Subject.CandidateID] {
+				continue
+			}
+			if candidate.Subject.CandidateID == nil && candidate.Subject.EntityID == nil {
 				continue
 			}
 			if valueID, referencesCandidate, valid := claimValueCandidateReference(candidate.Value); !valid {
@@ -919,7 +922,10 @@ func selectCandidatesForPlan(candidates *Candidates, plan *ImportPlan) *Candidat
 		}
 	}
 	for _, candidate := range candidates.Claims {
-		if candidate.Subject.CandidateID == nil || !selected[*candidate.Subject.CandidateID] {
+		if candidate.Subject.CandidateID != nil && !selected[*candidate.Subject.CandidateID] {
+			continue
+		}
+		if candidate.Subject.CandidateID == nil && candidate.Subject.EntityID == nil {
 			continue
 		}
 		if valueID, referencesCandidate, valid := claimValueCandidateReference(candidate.Value); !valid {

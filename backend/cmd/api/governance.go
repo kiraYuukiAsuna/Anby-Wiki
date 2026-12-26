@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -382,7 +381,10 @@ func (a *GovernanceAPI) pendingReviews(w http.ResponseWriter, r *http.Request) {
 		governanceError(w, r, err)
 		return
 	}
-	limit, _ := strconv.Atoi(r.URL.Query().Get("page_size"))
+	limit, ok := pageSizeFrom(w, r)
+	if !ok {
+		return
+	}
 	tasks, err := a.reviews.Pending(
 		r.Context(), wikiIDFromRequest(r), limit,
 	)
@@ -959,7 +961,7 @@ func toProposalResponse(p *governance.Proposal, operations []operationRecordResp
 func governanceError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, governance.ErrProposalNotFound), errors.Is(err, governance.ErrBulkReviewNotFound),
-		errors.Is(err, governance.ErrProtectionNotFound), isAuditNotFound(err), isAdminUserNotFound(err),
+		errors.Is(err, governance.ErrProtectionNotFound), isAuditNotFound(err),
 		isWikiMemberNotFound(err), isPageShareNotFound(err):
 		httpx.WriteError(w, r, http.StatusNotFound, httpx.CodeNotFound, err.Error())
 	case errors.Is(err, governance.ErrInvalidActor), errors.Is(err, governance.ErrActorNotAllowed), errors.Is(err, governance.ErrPermissionDenied):
@@ -988,7 +990,7 @@ func governanceError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusUnprocessableEntity, httpx.CodeValidationFailed, err.Error())
 	case errors.Is(err, governance.ErrInvalidAITrustProfile):
 		httpx.WriteError(w, r, http.StatusUnprocessableEntity, httpx.CodeValidationFailed, err.Error())
-	case errors.Is(err, governance.ErrInvalidAdminUserFilter), errors.Is(err, governance.ErrInvalidWikiMember),
+	case errors.Is(err, governance.ErrInvalidWikiMember),
 		errors.Is(err, governance.ErrInvalidPageShare),
 		errors.Is(err, governance.ErrInvalidPageShareLink):
 		httpx.WriteError(w, r, http.StatusUnprocessableEntity, httpx.CodeValidationFailed, err.Error())
@@ -1001,8 +1003,6 @@ func governanceError(w http.ResponseWriter, r *http.Request, err error) {
 		errors.Is(err, governance.ErrBulkReviewIncomplete), errors.Is(err, governance.ErrBulkReviewPaused),
 		errors.Is(err, governance.ErrMergedASTMismatch),
 		errors.Is(err, governance.ErrLastAdminRole),
-		errors.Is(err, governance.ErrLastAdminUser),
-		errors.Is(err, governance.ErrSelfAdminUserDeletion),
 		errors.Is(err, governance.ErrLastWikiMemberRole),
 		errors.Is(err, governance.ErrSelfWikiMemberRemoval),
 		errors.Is(err, collaboration.ErrSequenceMismatch),

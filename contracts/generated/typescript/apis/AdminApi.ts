@@ -14,31 +14,6 @@
 
 import * as runtime from '../runtime';
 import {
-    type AIConfig,
-    AIConfigFromJSON,
-    AIConfigToJSON,
-} from '../models/AIConfig';
-import {
-    type AIConfigTestResult,
-    AIConfigTestResultFromJSON,
-    AIConfigTestResultToJSON,
-} from '../models/AIConfigTestResult';
-import {
-    type AdminRoleMutationResult,
-    AdminRoleMutationResultFromJSON,
-    AdminRoleMutationResultToJSON,
-} from '../models/AdminRoleMutationResult';
-import {
-    type AdminUserDeletionResult,
-    AdminUserDeletionResultFromJSON,
-    AdminUserDeletionResultToJSON,
-} from '../models/AdminUserDeletionResult';
-import {
-    type AdminUserList,
-    AdminUserListFromJSON,
-    AdminUserListToJSON,
-} from '../models/AdminUserList';
-import {
     type CreateOAuthClientRequest,
     CreateOAuthClientRequestFromJSON,
     CreateOAuthClientRequestToJSON,
@@ -89,11 +64,6 @@ import {
     TestSystemMailRequestToJSON,
 } from '../models/TestSystemMailRequest';
 import {
-    type UpdateAIConfigRequest,
-    UpdateAIConfigRequestFromJSON,
-    UpdateAIConfigRequestToJSON,
-} from '../models/UpdateAIConfigRequest';
-import {
     type UpdateOAuthClientRequest,
     UpdateOAuthClientRequestFromJSON,
     UpdateOAuthClientRequestToJSON,
@@ -113,10 +83,6 @@ export interface CreateOAuthClientOperationRequest {
     createOAuthClientRequest: CreateOAuthClientRequest;
 }
 
-export interface DeleteAdminUserRequest {
-    actorId: string;
-}
-
 export interface DeleteOAuthClientRequest {
     clientId: string;
     oAuthClientReauthRequest: OAuthClientReauthRequest;
@@ -127,21 +93,6 @@ export interface GetSystemAccountsRequest {
     accountsPage?: number;
     eventsPage?: number;
     pageSize?: number;
-}
-
-export interface GrantAdminUserRoleRequest {
-    actorId: string;
-    roleKey: GrantAdminUserRoleRoleKeyEnum;
-}
-
-export interface ListAdminUsersRequest {
-    search?: string;
-    includeDisabled?: boolean;
-}
-
-export interface RevokeAdminUserRoleRequest {
-    actorId: string;
-    roleKey: RevokeAdminUserRoleRoleKeyEnum;
 }
 
 export interface RotateOAuthClientSecretRequest {
@@ -155,10 +106,6 @@ export interface SetSystemAdministratorOperationRequest {
 
 export interface TestSystemMailOperationRequest {
     testSystemMailRequest: TestSystemMailRequest;
-}
-
-export interface UpdateAIConfigOperationRequest {
-    updateAIConfigRequest: UpdateAIConfigRequest;
 }
 
 export interface UpdateOAuthClientOperationRequest {
@@ -235,61 +182,6 @@ export class AdminApi extends runtime.BaseAPI {
     }
 
     /**
-     * Creates request options for deleteAdminUser without sending the request
-     */
-    async deleteAdminUserRequestOpts(requestParameters: DeleteAdminUserRequest): Promise<runtime.RequestOpts> {
-        if (requestParameters['actorId'] == null) {
-            throw new runtime.RequiredError(
-                'actorId',
-                'Required parameter "actorId" was null or undefined when calling deleteAdminUser().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("oauth2Bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/api/v1/admin/users/{actor_id}`;
-        urlPath = urlPath.replace('{actor_id}', encodeURIComponent(String(requestParameters['actorId'])));
-
-        return {
-            path: urlPath,
-            method: 'DELETE',
-            headers: headerParameters,
-            query: queryParameters,
-        };
-    }
-
-    /**
-     * 删除本地登录账号并使其 Session 与 CLI Token 失效；历史内容保留 disabled actor 作为审计主体。不能删除当前账号或最后一个 active admin。
-     * 管理员删除本地注册用户
-     */
-    async deleteAdminUserRaw(requestParameters: DeleteAdminUserRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AdminUserDeletionResult>> {
-        const requestOptions = await this.deleteAdminUserRequestOpts(requestParameters);
-        const response = await this.request(requestOptions, initOverrides);
-
-        return new runtime.JSONApiResponse(response, (jsonValue) => AdminUserDeletionResultFromJSON(jsonValue));
-    }
-
-    /**
-     * 删除本地登录账号并使其 Session 与 CLI Token 失效；历史内容保留 disabled actor 作为审计主体。不能删除当前账号或最后一个 active admin。
-     * 管理员删除本地注册用户
-     */
-    async deleteAdminUser(requestParameters: DeleteAdminUserRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AdminUserDeletionResult> {
-        const response = await this.deleteAdminUserRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
      * Creates request options for deleteOAuthClient without sending the request
      */
     async deleteOAuthClientRequestOpts(requestParameters: DeleteOAuthClientRequest): Promise<runtime.RequestOpts> {
@@ -349,53 +241,6 @@ export class AdminApi extends runtime.BaseAPI {
      */
     async deleteOAuthClient(requestParameters: DeleteOAuthClientRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.deleteOAuthClientRaw(requestParameters, initOverrides);
-    }
-
-    /**
-     * Creates request options for getAIConfig without sending the request
-     */
-    async getAIConfigRequestOpts(): Promise<runtime.RequestOpts> {
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("oauth2Bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/api/v1/admin/ai-config`;
-
-        return {
-            path: urlPath,
-            method: 'GET',
-            headers: headerParameters,
-            query: queryParameters,
-        };
-    }
-
-    /**
-     * 仅管理员可见；API Key 永不返回，只暴露是否已配置。
-     * 读取站点 AI 运行时配置
-     */
-    async getAIConfigRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AIConfig>> {
-        const requestOptions = await this.getAIConfigRequestOpts();
-        const response = await this.request(requestOptions, initOverrides);
-
-        return new runtime.JSONApiResponse(response, (jsonValue) => AIConfigFromJSON(jsonValue));
-    }
-
-    /**
-     * 仅管理员可见；API Key 永不返回，只暴露是否已配置。
-     * 读取站点 AI 运行时配置
-     */
-    async getAIConfig(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AIConfig> {
-        const response = await this.getAIConfigRaw(initOverrides);
-        return await response.value();
     }
 
     /**
@@ -552,124 +397,6 @@ export class AdminApi extends runtime.BaseAPI {
     }
 
     /**
-     * Creates request options for grantAdminUserRole without sending the request
-     */
-    async grantAdminUserRoleRequestOpts(requestParameters: GrantAdminUserRoleRequest): Promise<runtime.RequestOpts> {
-        if (requestParameters['actorId'] == null) {
-            throw new runtime.RequiredError(
-                'actorId',
-                'Required parameter "actorId" was null or undefined when calling grantAdminUserRole().'
-            );
-        }
-
-        if (requestParameters['roleKey'] == null) {
-            throw new runtime.RequiredError(
-                'roleKey',
-                'Required parameter "roleKey" was null or undefined when calling grantAdminUserRole().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("oauth2Bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/api/v1/admin/users/{actor_id}/roles/{role_key}`;
-        urlPath = urlPath.replace('{actor_id}', encodeURIComponent(String(requestParameters['actorId'])));
-        urlPath = urlPath.replace('{role_key}', encodeURIComponent(String(requestParameters['roleKey'])));
-
-        return {
-            path: urlPath,
-            method: 'PUT',
-            headers: headerParameters,
-            query: queryParameters,
-        };
-    }
-
-    /**
-     * 幂等操作；角色已存在时返回 changed=false。
-     * 管理员授予用户角色
-     */
-    async grantAdminUserRoleRaw(requestParameters: GrantAdminUserRoleRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AdminRoleMutationResult>> {
-        const requestOptions = await this.grantAdminUserRoleRequestOpts(requestParameters);
-        const response = await this.request(requestOptions, initOverrides);
-
-        return new runtime.JSONApiResponse(response, (jsonValue) => AdminRoleMutationResultFromJSON(jsonValue));
-    }
-
-    /**
-     * 幂等操作；角色已存在时返回 changed=false。
-     * 管理员授予用户角色
-     */
-    async grantAdminUserRole(requestParameters: GrantAdminUserRoleRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AdminRoleMutationResult> {
-        const response = await this.grantAdminUserRoleRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * Creates request options for listAdminUsers without sending the request
-     */
-    async listAdminUsersRequestOpts(requestParameters: ListAdminUsersRequest): Promise<runtime.RequestOpts> {
-        const queryParameters: any = {};
-
-        if (requestParameters['search'] != null) {
-            queryParameters['search'] = requestParameters['search'];
-        }
-
-        if (requestParameters['includeDisabled'] != null) {
-            queryParameters['include_disabled'] = requestParameters['includeDisabled'];
-        }
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("oauth2Bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/api/v1/admin/users`;
-
-        return {
-            path: urlPath,
-            method: 'GET',
-            headers: headerParameters,
-            query: queryParameters,
-        };
-    }
-
-    /**
-     * 仅 admin 可用；角色变更不会写入 session，下一次授权检查即时生效。
-     * 管理员列出本地用户与角色
-     */
-    async listAdminUsersRaw(requestParameters: ListAdminUsersRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AdminUserList>> {
-        const requestOptions = await this.listAdminUsersRequestOpts(requestParameters);
-        const response = await this.request(requestOptions, initOverrides);
-
-        return new runtime.JSONApiResponse(response, (jsonValue) => AdminUserListFromJSON(jsonValue));
-    }
-
-    /**
-     * 仅 admin 可用；角色变更不会写入 session，下一次授权检查即时生效。
-     * 管理员列出本地用户与角色
-     */
-    async listAdminUsers(requestParameters: ListAdminUsersRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AdminUserList> {
-        const response = await this.listAdminUsersRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
      * Creates request options for listOAuthClients without sending the request
      */
     async listOAuthClientsRequestOpts(): Promise<runtime.RequestOpts> {
@@ -711,69 +438,6 @@ export class AdminApi extends runtime.BaseAPI {
      */
     async listOAuthClients(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<OAuthClientList> {
         const response = await this.listOAuthClientsRaw(initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * Creates request options for revokeAdminUserRole without sending the request
-     */
-    async revokeAdminUserRoleRequestOpts(requestParameters: RevokeAdminUserRoleRequest): Promise<runtime.RequestOpts> {
-        if (requestParameters['actorId'] == null) {
-            throw new runtime.RequiredError(
-                'actorId',
-                'Required parameter "actorId" was null or undefined when calling revokeAdminUserRole().'
-            );
-        }
-
-        if (requestParameters['roleKey'] == null) {
-            throw new runtime.RequiredError(
-                'roleKey',
-                'Required parameter "roleKey" was null or undefined when calling revokeAdminUserRole().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("oauth2Bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/api/v1/admin/users/{actor_id}/roles/{role_key}`;
-        urlPath = urlPath.replace('{actor_id}', encodeURIComponent(String(requestParameters['actorId'])));
-        urlPath = urlPath.replace('{role_key}', encodeURIComponent(String(requestParameters['roleKey'])));
-
-        return {
-            path: urlPath,
-            method: 'DELETE',
-            headers: headerParameters,
-            query: queryParameters,
-        };
-    }
-
-    /**
-     * 幂等操作；角色不存在时返回 changed=false。最后一个 active human admin 不能被撤销。
-     * 管理员撤销用户角色
-     */
-    async revokeAdminUserRoleRaw(requestParameters: RevokeAdminUserRoleRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AdminRoleMutationResult>> {
-        const requestOptions = await this.revokeAdminUserRoleRequestOpts(requestParameters);
-        const response = await this.request(requestOptions, initOverrides);
-
-        return new runtime.JSONApiResponse(response, (jsonValue) => AdminRoleMutationResultFromJSON(jsonValue));
-    }
-
-    /**
-     * 幂等操作；角色不存在时返回 changed=false。最后一个 active human admin 不能被撤销。
-     * 管理员撤销用户角色
-     */
-    async revokeAdminUserRole(requestParameters: RevokeAdminUserRoleRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AdminRoleMutationResult> {
-        const response = await this.revokeAdminUserRoleRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -897,53 +561,6 @@ export class AdminApi extends runtime.BaseAPI {
     }
 
     /**
-     * Creates request options for testAIConfig without sending the request
-     */
-    async testAIConfigRequestOpts(): Promise<runtime.RequestOpts> {
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("oauth2Bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/api/v1/admin/ai-config/test`;
-
-        return {
-            path: urlPath,
-            method: 'POST',
-            headers: headerParameters,
-            query: queryParameters,
-        };
-    }
-
-    /**
-     * 不接受临时密钥或 Prompt；仅返回供应商、模型与端到端耗时。
-     * 使用已保存配置执行最小结构化模型请求
-     */
-    async testAIConfigRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AIConfigTestResult>> {
-        const requestOptions = await this.testAIConfigRequestOpts();
-        const response = await this.request(requestOptions, initOverrides);
-
-        return new runtime.JSONApiResponse(response, (jsonValue) => AIConfigTestResultFromJSON(jsonValue));
-    }
-
-    /**
-     * 不接受临时密钥或 Prompt；仅返回供应商、模型与端到端耗时。
-     * 使用已保存配置执行最小结构化模型请求
-     */
-    async testAIConfig(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AIConfigTestResult> {
-        const response = await this.testAIConfigRaw(initOverrides);
-        return await response.value();
-    }
-
-    /**
      * Creates request options for testSystemMail without sending the request
      */
     async testSystemMailRequestOpts(requestParameters: TestSystemMailOperationRequest): Promise<runtime.RequestOpts> {
@@ -997,63 +614,6 @@ export class AdminApi extends runtime.BaseAPI {
      */
     async testSystemMail(requestParameters: TestSystemMailOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.testSystemMailRaw(requestParameters, initOverrides);
-    }
-
-    /**
-     * Creates request options for updateAIConfig without sending the request
-     */
-    async updateAIConfigRequestOpts(requestParameters: UpdateAIConfigOperationRequest): Promise<runtime.RequestOpts> {
-        if (requestParameters['updateAIConfigRequest'] == null) {
-            throw new runtime.RequiredError(
-                'updateAIConfigRequest',
-                'Required parameter "updateAIConfigRequest" was null or undefined when calling updateAIConfig().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        headerParameters['Content-Type'] = 'application/json';
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("oauth2Bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/api/v1/admin/ai-config`;
-
-        return {
-            path: urlPath,
-            method: 'PUT',
-            headers: headerParameters,
-            query: queryParameters,
-            body: UpdateAIConfigRequestToJSON(requestParameters['updateAIConfigRequest']),
-        };
-    }
-
-    /**
-     * 配置与审计事件原子写入。首次保存必须提供 api_key；后续省略或传空字符串 表示保留现有密钥。密钥使用部署主密钥加密后持久化。
-     * 保存站点 AI 运行时配置
-     */
-    async updateAIConfigRaw(requestParameters: UpdateAIConfigOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AIConfig>> {
-        const requestOptions = await this.updateAIConfigRequestOpts(requestParameters);
-        const response = await this.request(requestOptions, initOverrides);
-
-        return new runtime.JSONApiResponse(response, (jsonValue) => AIConfigFromJSON(jsonValue));
-    }
-
-    /**
-     * 配置与审计事件原子写入。首次保存必须提供 api_key；后续省略或传空字符串 表示保留现有密钥。密钥使用部署主密钥加密后持久化。
-     * 保存站点 AI 运行时配置
-     */
-    async updateAIConfig(requestParameters: UpdateAIConfigOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AIConfig> {
-        const response = await this.updateAIConfigRaw(requestParameters, initOverrides);
-        return await response.value();
     }
 
     /**
@@ -1232,24 +792,3 @@ export class AdminApi extends runtime.BaseAPI {
     }
 
 }
-
-/**
- * @export
- */
-export const GrantAdminUserRoleRoleKeyEnum = {
-    Editor: 'editor',
-    Reviewer: 'reviewer',
-    Applier: 'applier',
-    Admin: 'admin'
-} as const;
-export type GrantAdminUserRoleRoleKeyEnum = typeof GrantAdminUserRoleRoleKeyEnum[keyof typeof GrantAdminUserRoleRoleKeyEnum];
-/**
- * @export
- */
-export const RevokeAdminUserRoleRoleKeyEnum = {
-    Editor: 'editor',
-    Reviewer: 'reviewer',
-    Applier: 'applier',
-    Admin: 'admin'
-} as const;
-export type RevokeAdminUserRoleRoleKeyEnum = typeof RevokeAdminUserRoleRoleKeyEnum[keyof typeof RevokeAdminUserRoleRoleKeyEnum];

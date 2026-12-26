@@ -52,7 +52,7 @@ export interface SubmitProposalResult {
      * @type {ReviewTask}
      * @memberof SubmitProposalResult
      */
-    reviewTask?: ReviewTask;
+    reviewTask?: ReviewTask | null;
     /**
      *
      * @type {RiskDecision}
@@ -81,7 +81,7 @@ export function SubmitProposalResultFromJSONTyped(json: any, ignoreDiscriminator
     return {
 
         'proposal': ProposalFromJSON(json['proposal']),
-        'reviewTask': json['review_task'] == null ? undefined : ReviewTaskFromJSON(json['review_task']),
+        'reviewTask': json['review_task'] === undefined ? undefined : json['review_task'] === null ? null : ReviewTaskFromJSON(json['review_task']),
         'decision': RiskDecisionFromJSON(json['decision']),
     };
 }

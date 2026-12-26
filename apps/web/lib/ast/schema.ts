@@ -298,12 +298,6 @@ export type ButtonAction =
       blocks: Block[];
     }
   | {
-      type: "update_dataset_record";
-      record_id: string;
-      entity_id?: string | null;
-      values: Record<string, unknown>;
-    }
-  | {
       type: "notification";
       message: string;
       tone?: "default" | "success" | "info" | "warning" | "error";
@@ -615,13 +609,6 @@ const buttonInsertBlocksActionSchema = z.strictObject({
   blocks: z.array(z.lazy(() => blockSchema)).min(1).max(20),
 });
 
-const buttonUpdateRecordActionSchema = z.strictObject({
-  type: z.literal("update_dataset_record"),
-  record_id: idSchema,
-  entity_id: idSchema.nullable().optional(),
-  values: z.record(z.string(), z.unknown()),
-});
-
 const buttonNotificationActionSchema = z.strictObject({
   type: z.literal("notification"),
   message: z.string().min(1).max(500),
@@ -638,7 +625,6 @@ const buttonWebhookActionSchema = z.strictObject({
 
 export const buttonActionSchema: z.ZodType<ButtonAction> = z.union([
   buttonInsertBlocksActionSchema,
-  buttonUpdateRecordActionSchema,
   buttonNotificationActionSchema,
   buttonWebhookActionSchema,
 ]);

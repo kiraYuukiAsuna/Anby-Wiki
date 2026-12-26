@@ -110,7 +110,7 @@ func (p *Pipeline) materializeParsedImages(
 		if strings.TrimSpace(meta.ImageSrc) == "" {
 			continue
 		}
-		revisionID, err := p.resolveExternalChunkImage(
+		revisionID, fromCache, err := p.resolveExternalChunkImage(
 			ctx, request, baseURL, stem, chunk.Ordinal+1, meta.ImageSrc, fetchedByURL,
 		)
 		if err != nil || revisionID == uuid.Nil {
@@ -119,7 +119,9 @@ func (p *Pipeline) materializeParsedImages(
 		}
 		alt, caption := deriveExternalImageLabels(meta)
 		chunk.Content = mergeChunkImageContent(chunk.Content, revisionID, alt, caption, false)
-		storedCount++
+		if !fromCache {
+			storedCount++
+		}
 	}
 }
 
@@ -176,12 +178,12 @@ func (p *Pipeline) resolveExternalChunkImage(
 	index int,
 	rawSrc string,
 	cache map[string]uuid.UUID,
-) (uuid.UUID, error) {
+) (uuid.UUID, bool, error) {
 	rawSrc = strings.TrimSpace(rawSrc)
 	if strings.HasPrefix(strings.ToLower(rawSrc), "data:") {
 		data, mimeType, err := decodeDataURIImage(rawSrc)
 		if err != nil {
-			return uuid.Nil, err
+			return uuid.Nil, false, err
 		}
 		name := fmt.Sprintf("%s-img%d%s", stem, index, imageExtForMIME(mimeType))
 		stored, err := p.evidence.StoreAsset(ctx, evidence.StoreAssetParams{
@@ -192,31 +194,31 @@ func (p *Pipeline) resolveExternalChunkImage(
 			ActorID:  request.ActorID,
 		})
 		if err != nil || stored == nil || stored.Revision == nil {
-			return uuid.Nil, fmt.Errorf("store data image: %w", err)
+			return uuid.Nil, false, fmt.Errorf("store data image: %w", err)
 		}
-		return stored.Revision.ID, nil
+		return stored.Revision.ID, false, nil
 	}
 
 	if p.fetcher == nil {
-		return uuid.Nil, ErrFetchFailed
+		return uuid.Nil, false, ErrFetchFailed
 	}
 	parsedURL, err := url.Parse(rawSrc)
 	if err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, false, err
 	}
 	if !parsedURL.IsAbs() {
 		if baseURL == nil {
-			return uuid.Nil, ErrUnsafeURL
+			return uuid.Nil, false, ErrUnsafeURL
 		}
 		parsedURL = baseURL.ResolveReference(parsedURL)
 	}
 	resolved := parsedURL.String()
 	if cached, ok := cache[resolved]; ok {
-		return cached, nil
+		return cached, true, nil
 	}
 	data, mimeType, filename, err := p.fetcher.fetchEmbeddedImage(ctx, parsedURL, index)
 	if err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, false, err
 	}
 	if filename == "" {
 		filename = fmt.Sprintf("%s-img%d%s", stem, index, imageExtForMIME(mimeType))
@@ -229,10 +231,10 @@ func (p *Pipeline) resolveExternalChunkImage(
 		ActorID:  request.ActorID,
 	})
 	if err != nil || stored == nil || stored.Revision == nil {
-		return uuid.Nil, fmt.Errorf("store fetched image: %w", err)
+		return uuid.Nil, false, fmt.Errorf("store fetched image: %w", err)
 	}
 	cache[resolved] = stored.Revision.ID
-	return stored.Revision.ID, nil
+	return stored.Revision.ID, false, nil
 }
 
 func (f *Fetcher) fetchEmbeddedImage(
@@ -295,7 +297,13 @@ func decodeDataURIImage(raw string) ([]byte, string, error) {
 		}
 		return r
 	}, raw[comma+1:])
-	if int64(len(encoded))*3/4 > maxImportedImageBytes {
+	padding := 0
+	if strings.HasSuffix(encoded, "==") {
+		padding = 2
+	} else if strings.HasSuffix(encoded, "=") {
+		padding = 1
+	}
+	if int64(base64.StdEncoding.DecodedLen(len(encoded))-padding) > maxImportedImageBytes {
 		return nil, "", ErrSourceTooLarge
 	}
 	data, err := base64.StdEncoding.DecodeString(encoded)

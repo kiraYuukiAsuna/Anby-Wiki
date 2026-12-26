@@ -157,10 +157,7 @@ type createCollectionRequest struct {
 }
 
 func (a *CollectionAPI) create(w http.ResponseWriter, r *http.Request) {
-	if !a.requireWikiAccess(w, r) {
-		return
-	}
-	actorID, ok := actorIDFrom(w, r)
+	actorID, ok := a.requireWikiEdit(w, r)
 	if !ok {
 		return
 	}
@@ -242,10 +239,7 @@ type replaceManualMembersRequest struct {
 }
 
 func (a *CollectionAPI) replaceMembers(w http.ResponseWriter, r *http.Request) {
-	if !a.requireWikiAccess(w, r) {
-		return
-	}
-	actorID, ok := actorIDFrom(w, r)
+	actorID, ok := a.requireWikiEdit(w, r)
 	if !ok {
 		return
 	}
@@ -278,10 +272,7 @@ type rebuildCollectionRequest struct {
 }
 
 func (a *CollectionAPI) rebuild(w http.ResponseWriter, r *http.Request) {
-	if !a.requireWikiAccess(w, r) {
-		return
-	}
-	actorID, ok := actorIDFrom(w, r)
+	actorID, ok := a.requireWikiEdit(w, r)
 	if !ok {
 		return
 	}
@@ -301,6 +292,20 @@ func (a *CollectionAPI) rebuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]int{"member_count": count})
+}
+
+func (a *CollectionAPI) requireWikiEdit(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	actorID, ok := actorIDFrom(w, r)
+	if !ok {
+		return uuid.Nil, false
+	}
+	if a.auth != nil {
+		if err := a.auth.Check(r.Context(), actorID, wikiIDFromRequest(r), governance.ActionEdit, nil); err != nil {
+			governanceError(w, r, err)
+			return uuid.Nil, false
+		}
+	}
+	return actorID, true
 }
 
 func (a *CollectionAPI) requireWikiAccess(w http.ResponseWriter, r *http.Request) bool {

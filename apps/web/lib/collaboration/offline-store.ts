@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { z } from "zod";
 
-import { clientUUID } from "@/lib/client-uuid";
+import { v4 as uuidv4 } from "uuid";
 
 const DATABASE = "anbywiki.collaboration";
 const STORE = "documents";
@@ -75,13 +75,18 @@ export class OfflineStore {
       request.onsuccess = () => {
         try {
           const previous = request.result ? recordSchema.parse(request.result) : null;
-          if (previous?.documentId && previous.documentId !== record.documentId) {
+          if (
+            previous?.documentId &&
+            record.documentId &&
+            previous.documentId !== record.documentId
+          ) {
             throw new Error("offline working document changed");
           }
           const pending = previous?.pending ?? [];
           if (added && !pending.some((item) => sameId(item.id, added.id))) pending.push(added);
           store.put({
             ...record,
+            documentId: record.documentId ?? previous?.documentId ?? null,
             clientId: previous?.clientId ?? record.clientId,
             sequence: Math.max(previous?.sequence ?? 0, record.sequence),
             state: previous ? Y.mergeUpdates([previous.state, record.state]) : record.state,
@@ -100,6 +105,17 @@ export class OfflineStore {
     });
   }
 
+  async clear(): Promise<void> {
+    const database = await this.database;
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(STORE, "readwrite", { durability: "strict" });
+      transaction.objectStore(STORE).delete(this.key);
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
   close(): void {
     void this.database.then((database) => database.close(), () => {});
   }
@@ -110,7 +126,7 @@ export function newOfflineRecord(): OfflineRecord {
   const state = Y.encodeStateAsUpdate(document);
   document.destroy();
   return {
-    clientId: clientUUID(),
+    clientId: uuidv4(),
     documentId: null,
     sequence: 0,
     state,

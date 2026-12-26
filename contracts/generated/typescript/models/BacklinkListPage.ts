@@ -38,7 +38,7 @@ export interface BacklinkListPage {
      * @type {string}
      * @memberof BacklinkListPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
 }
 
 /**

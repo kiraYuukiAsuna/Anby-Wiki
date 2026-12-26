@@ -129,6 +129,7 @@ type infoboxClaim struct {
 	propertyName       string
 	value              string
 	targetEntityID     *uuid.UUID
+	rank               string
 	verificationStatus string
 }
 
@@ -222,7 +223,7 @@ func resolveInfoboxClaims(
 			LIMIT 1
 		)
 		SELECT c.id, p.property_key, p.name, c.value_type, c.value_json, target.id,
-		       c.verification_status,
+		       c.rank, c.verification_status,
 		       target.canonical_key,
 		       (SELECT el.label FROM entity_label el
 		          WHERE el.entity_id = target.id AND el.is_primary
@@ -281,7 +282,7 @@ func resolveInfoboxClaims(
 		)
 		if err := rows.Scan(
 			&row.claimID, &row.propertyKey, &row.propertyName, &valueType, &valueJSON, &targetID,
-			&row.verificationStatus, &targetKey, &targetLabel,
+			&row.rank, &row.verificationStatus, &targetKey, &targetLabel,
 		); err != nil {
 			return nil, fmt.Errorf("component: scan infobox claim: %w", err)
 		}
@@ -384,6 +385,11 @@ func groupInfoboxClaims(
 	})
 	for index := range groups {
 		sort.SliceStable(groups[index].rows, func(i, j int) bool {
+			leftPreferred := groups[index].rows[i].rank == "preferred"
+			rightPreferred := groups[index].rows[j].rank == "preferred"
+			if leftPreferred != rightPreferred {
+				return leftPreferred
+			}
 			return strings.ToLower(groups[index].rows[i].value) < strings.ToLower(groups[index].rows[j].value)
 		})
 	}

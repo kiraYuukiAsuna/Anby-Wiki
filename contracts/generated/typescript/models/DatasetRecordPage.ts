@@ -45,7 +45,7 @@ export interface DatasetRecordPage {
      * @type {string}
      * @memberof DatasetRecordPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
     /**
      *
      * @type {Array<DatasetGroupCount>}

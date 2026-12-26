@@ -22,6 +22,21 @@ type assignChangeTagRequest struct {
 }
 
 func (a *GovernanceAPI) listChangeTags(w http.ResponseWriter, r *http.Request) {
+	if a.auth != nil {
+		actorID, ok := actorIDFrom(w, r)
+		if !ok {
+			return
+		}
+		allowed, err := a.auth.HasWikiAccess(r.Context(), actorID, wikiIDFromRequest(r))
+		if err != nil {
+			governanceError(w, r, err)
+			return
+		}
+		if !allowed {
+			governanceError(w, r, governance.ErrPermissionDenied)
+			return
+		}
+	}
 	tags, err := a.audit.ListTags(r.Context(), wikiIDFromRequest(r))
 	if err != nil {
 		governanceError(w, r, err)

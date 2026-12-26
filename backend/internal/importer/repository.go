@@ -65,34 +65,31 @@ func (r *Repository) GetJobForUpdate(ctx context.Context, tx pgx.Tx, id uuid.UUI
 func (r *Repository) NextQueuedJobForUpdate(
 	ctx context.Context,
 	tx pgx.Tx,
-	sourceOnly bool,
+	mode string,
 	wikiID *uuid.UUID,
 ) (*Job, error) {
 	job, err := scanJob(r.q(tx).QueryRow(ctx, `SELECT `+jobColumns+` FROM import_job
 		WHERE status='queued' AND job_type='source_import'
-		  AND (NOT $1 OR config_json->>'ingestion_mode'=$2)
-		  AND ($3::uuid IS NULL OR wiki_id=$3)
+		  AND COALESCE(config_json->>'ingestion_mode',$3)=$1
+		  AND ($2::uuid IS NULL OR wiki_id=$2)
 		ORDER BY created_at,id FOR UPDATE SKIP LOCKED LIMIT 1`,
-		sourceOnly, IngestionModeSourceOnly, wikiID))
+		mode, wikiID, IngestionModeWiki))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNoQueuedJob
 	}
 	return job, err
 }
 
-func (r *Repository) QueuedAIWikiIDs(ctx context.Context, limit int) ([]uuid.UUID, error) {
-	if limit <= 0 {
-		limit = 16
-	}
+func (r *Repository) QueuedAIWikiIDs(ctx context.Context) ([]uuid.UUID, error) {
 	rows, err := r.pool.Query(ctx, `SELECT wiki_id FROM (
 			SELECT DISTINCT ON (wiki_id) wiki_id, created_at AS first_created_at, id AS first_id
 			FROM import_job
 			WHERE status='queued' AND job_type='source_import'
-			  AND COALESCE(config_json->>'ingestion_mode',$1)<>$2
+			  AND COALESCE(config_json->>'ingestion_mode',$1)=$1
 			ORDER BY wiki_id, created_at, id
 		) queued
-		ORDER BY first_created_at,first_id LIMIT $3`,
-		IngestionModeWiki, IngestionModeSourceOnly, limit)
+		ORDER BY first_created_at,first_id`,
+		IngestionModeWiki)
 	if err != nil {
 		return nil, err
 	}
@@ -316,8 +313,14 @@ func (r *Repository) CompleteStage(ctx context.Context, tx pgx.Tx, stageID uuid.
 }
 
 func (r *Repository) AdvanceJob(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, stage string, progress int) error {
-	_, err := r.q(tx).Exec(ctx, `UPDATE import_job SET current_stage=$2,progress=$3,updated_at=now() WHERE id=$1`, jobID, stage, progress)
-	return err
+	command, err := r.q(tx).Exec(ctx, `UPDATE import_job SET current_stage=$2,progress=$3,updated_at=now() WHERE id=$1 AND status='running'`, jobID, stage, progress)
+	if err != nil {
+		return err
+	}
+	if command.RowsAffected() != 1 {
+		return ErrInvalidTransition
+	}
+	return nil
 }
 
 func (r *Repository) AdvanceParsedJob(
@@ -339,10 +342,16 @@ func (r *Repository) AdvanceParsedJob(
 	return nil
 }
 
-func (r *Repository) FinishRun(ctx context.Context, tx pgx.Tx, runID uuid.UUID, status string, errorJSON []byte) error {
-	_, err := r.q(tx).Exec(ctx, `UPDATE import_run SET status=$2,error_json=$3::jsonb,finished_at=now()
-		WHERE id=$1 AND status='running'`, runID, status, errorJSON)
-	return err
+func (r *Repository) FinishRun(ctx context.Context, tx pgx.Tx, jobID, runID uuid.UUID, status string, errorJSON []byte) error {
+	command, err := r.q(tx).Exec(ctx, `UPDATE import_run SET status=$3,error_json=$4::jsonb,finished_at=now()
+        WHERE import_job_id=$1 AND id=$2 AND status='running'`, jobID, runID, status, errorJSON)
+	if err != nil {
+		return err
+	}
+	if command.RowsAffected() != 1 {
+		return ErrInvalidTransition
+	}
+	return nil
 }
 
 func (r *Repository) CancelRunningStages(ctx context.Context, tx pgx.Tx, runID uuid.UUID, errorJSON []byte) error {

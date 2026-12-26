@@ -38,7 +38,7 @@ export interface RelatedPageList {
      * @type {string}
      * @memberof RelatedPageList
      */
-    revisionId: string;
+    revisionId: string | null;
     /**
      *
      * @type {Array<RelatedPage>}

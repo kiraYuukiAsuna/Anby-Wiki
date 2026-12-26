@@ -42,13 +42,13 @@ export interface ReviewTask {
      * @type {string}
      * @memberof ReviewTask
      */
-    reviewerId?: string;
+    reviewerId?: string | null;
     /**
      *
      * @type {string}
      * @memberof ReviewTask
      */
-    decisionReason?: string;
+    decisionReason?: string | null;
     /**
      *
      * @type {Date}
@@ -60,7 +60,7 @@ export interface ReviewTask {
      * @type {Date}
      * @memberof ReviewTask
      */
-    reviewedAt?: Date;
+    reviewedAt?: Date | null;
 }
 
 
@@ -100,10 +100,10 @@ export function ReviewTaskFromJSONTyped(json: any, ignoreDiscriminator: boolean)
         'id': json['id'],
         'proposalId': json['proposal_id'],
         'status': json['status'],
-        'reviewerId': json['reviewer_id'] == null ? undefined : json['reviewer_id'],
-        'decisionReason': json['decision_reason'] == null ? undefined : json['decision_reason'],
+        'reviewerId': json['reviewer_id'] === undefined ? undefined : json['reviewer_id'] === null ? null : json['reviewer_id'],
+        'decisionReason': json['decision_reason'] === undefined ? undefined : json['decision_reason'] === null ? null : json['decision_reason'],
         'createdAt': (new Date(json['created_at'])),
-        'reviewedAt': json['reviewed_at'] == null ? undefined : (new Date(json['reviewed_at'])),
+        'reviewedAt': json['reviewed_at'] === undefined ? undefined : json['reviewed_at'] === null ? null : (new Date(json['reviewed_at'])),
     };
 }
 

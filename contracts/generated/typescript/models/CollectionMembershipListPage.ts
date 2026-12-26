@@ -38,7 +38,7 @@ export interface CollectionMembershipListPage {
      * @type {string}
      * @memberof CollectionMembershipListPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
 }
 
 /**

@@ -68,7 +68,7 @@ export interface AuditEvent {
      * @type {string}
      * @memberof AuditEvent
      */
-    changeBatchId?: string;
+    changeBatchId?: string | null;
     /**
      *
      * @type {{ [key: string]: any; }}
@@ -121,7 +121,7 @@ export function AuditEventFromJSONTyped(json: any, ignoreDiscriminator: boolean)
         'eventType': json['event_type'],
         'aggregateType': json['aggregate_type'],
         'aggregateId': json['aggregate_id'],
-        'changeBatchId': json['change_batch_id'] == null ? undefined : json['change_batch_id'],
+        'changeBatchId': json['change_batch_id'] === undefined ? undefined : json['change_batch_id'] === null ? null : json['change_batch_id'],
         'payload': json['payload'],
         'tags': ((json['tags'] as Array<any>).map(ChangeTagFromJSON)),
         'createdAt': (new Date(json['created_at'])),

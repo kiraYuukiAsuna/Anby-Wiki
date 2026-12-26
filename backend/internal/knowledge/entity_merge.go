@@ -511,6 +511,9 @@ func (s *Service) RollbackEntityMergeInTx(
 	); err != nil {
 		return nil, err
 	}
+	if _, err := s.repo.GetEntityByIDForUpdate(ctx, tx, merge.TargetEntityID); err != nil {
+		return nil, err
+	}
 	claimMaps, err := s.repo.listMergeClaimsForUpdate(ctx, tx, mergeID)
 	if err != nil {
 		return nil, err
@@ -556,6 +559,15 @@ func (s *Service) RollbackEntityMergeInTx(
 			mapping.Language, mapping.TargetLabel)
 		if err != nil || label.IsPrimary != mapping.TargetIsPrimary {
 			return nil, ErrEntityMergeStale
+		}
+		if label.IsPrimary {
+			count, err := s.repo.CountPrimaryLabels(ctx, tx, merge.TargetEntityID)
+			if err != nil {
+				return nil, err
+			}
+			if count <= 1 {
+				return nil, ErrEntityMergeStale
+			}
 		}
 		if err := s.repo.DeleteLabel(ctx, tx, merge.TargetEntityID,
 			mapping.Language, mapping.TargetLabel); err != nil {

@@ -38,7 +38,7 @@ export interface ComponentUsageListPage {
      * @type {string}
      * @memberof ComponentUsageListPage
      */
-    nextCursor?: string;
+    nextCursor?: string | null;
 }
 
 /**
@@ -60,7 +60,7 @@ export function ComponentUsageListPageFromJSONTyped(json: any, ignoreDiscriminat
     return {
 
         'items': ((json['items'] as Array<any>).map(ComponentUsageFromJSON)),
-        'nextCursor': json['next_cursor'] == null ? undefined : json['next_cursor'],
+        'nextCursor': json['next_cursor'] === undefined ? undefined : json['next_cursor'] === null ? null : json['next_cursor'],
     };
 }
 

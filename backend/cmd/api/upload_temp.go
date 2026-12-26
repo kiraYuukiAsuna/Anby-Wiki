@@ -1,11 +1,11 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
+
+	"github.com/gofrs/flock"
 )
 
 const (
@@ -18,15 +18,11 @@ const (
 // upload volume can therefore reclaim crashed processes without age guesses
 // or deleting another API's active multipart files.
 func prepareUploadTemp(parent string) (string, func(), error) {
-	initLock, err := os.OpenFile(filepath.Join(parent, uploadInitLockName), os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
+	initLock := flock.New(filepath.Join(parent, uploadInitLockName), flock.SetPermissions(0600))
+	if err := initLock.Lock(); err != nil {
 		return "", nil, err
 	}
 	defer initLock.Close()
-	if err := syscall.Flock(int(initLock.Fd()), syscall.LOCK_EX); err != nil {
-		return "", nil, err
-	}
-	defer syscall.Flock(int(initLock.Fd()), syscall.LOCK_UN)
 	entries, err := os.ReadDir(parent)
 	if err != nil {
 		return "", nil, err
@@ -36,43 +32,40 @@ func prepareUploadTemp(parent string) (string, func(), error) {
 			continue
 		}
 		path := filepath.Join(parent, entry.Name())
-		owner, err := os.OpenFile(filepath.Join(path, uploadTempLockName), os.O_CREATE|os.O_RDWR, 0600)
+		owner := flock.New(filepath.Join(path, uploadTempLockName), flock.SetPermissions(0600))
+		locked, err := owner.TryLock()
 		if err != nil {
 			return "", nil, err
 		}
-		lockErr := syscall.Flock(int(owner.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if errors.Is(lockErr, syscall.EWOULDBLOCK) {
-			owner.Close()
+		if !locked {
 			continue
 		}
-		if lockErr != nil {
-			owner.Close()
-			return "", nil, lockErr
+		// The init lock serializes creation and deletion. Close the file before
+		// removing its parent, as required by filesystems with open-handle checks.
+		if err := owner.Close(); err != nil {
+			return "", nil, err
 		}
-		removeErr := os.RemoveAll(path)
-		owner.Close()
-		if removeErr != nil {
-			return "", nil, removeErr
+		if err := os.RemoveAll(path); err != nil {
+			return "", nil, err
 		}
 	}
 	path, err := os.MkdirTemp(parent, uploadTempPrefix)
 	if err != nil {
 		return "", nil, err
 	}
-	owner, err := os.OpenFile(filepath.Join(path, uploadTempLockName), os.O_CREATE|os.O_RDWR, 0600)
-	if err == nil {
-		err = syscall.Flock(int(owner.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	}
-	if err != nil {
-		if owner != nil {
-			owner.Close()
-		}
-		os.RemoveAll(path)
+	owner := flock.New(filepath.Join(path, uploadTempLockName), flock.SetPermissions(0600))
+	if err := owner.Lock(); err != nil {
+		_ = os.RemoveAll(path)
 		return "", nil, err
 	}
 	cleanup := func() {
-		_ = os.RemoveAll(path)
+		if err := initLock.Lock(); err != nil {
+			_ = owner.Close()
+			return
+		}
+		defer initLock.Close()
 		_ = owner.Close()
+		_ = os.RemoveAll(path)
 	}
 	return path, cleanup, nil
 }

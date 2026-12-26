@@ -46,8 +46,8 @@ func TestParseViewConfigAdvancedQuery(t *testing.T) {
 	if len(config.Sorts) != 2 || len(config.Groups) != 2 {
 		t.Fatalf("unexpected normalized config: %+v", config)
 	}
-	if config.ViewMode != ViewBoard || databaseViewType(config.ViewMode) != ViewTable {
-		t.Fatalf("view mode compatibility encoding missing: %+v", config)
+	if strings.Contains(string(canonical), "view_mode") {
+		t.Fatalf("unexpected type discriminator: %s", canonical)
 	}
 	if config.Groups[1].Display != "expanded" ||
 		config.Groups[1].SortDirection != "asc" {
@@ -87,7 +87,15 @@ func TestParseViewConfigRejectsInvalidSpecializedViews(t *testing.T) {
 				"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01"]}`,
 		},
 		{
-			name: "native type with compatibility mode", viewType: ViewTable,
+			name: "single sort", viewType: ViewTable,
+			raw: `{"sort":{"field":"title","direction":"asc"}}`,
+		},
+		{
+			name: "single group", viewType: ViewTable,
+			raw: `{"group_by":"title"}`,
+		},
+		{
+			name: "redundant type discriminator", viewType: ViewTable,
 			raw: `{"columns":["title"],"view_mode":"board"}`,
 		},
 	}

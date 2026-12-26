@@ -495,14 +495,47 @@ func (a *ProjectionAPI) resolveAnchor(w http.ResponseWriter, r *http.Request) {
 		serviceError(w, r, err)
 		return
 	}
+	if target.PageID != pageID && a.auth != nil {
+		actorID, ok := actorIDFrom(w, r)
+		if !ok {
+			return
+		}
+		if err := a.auth.CheckReadPage(r.Context(), actorID, wikiIDFromRequest(r), target.PageID); err != nil {
+			governanceError(w, r, err)
+			return
+		}
+	}
 	httpx.WriteJSON(w, http.StatusOK, anchorTargetResponse{
 		PageID: target.PageID, BlockID: target.BlockID, CurrentSlug: target.Slug,
 		ViaAlias: target.ViaAlias, ViaRedirect: target.ViaRedirect,
 	})
 }
 
+func (a *ProjectionAPI) requireWikiAccess(w http.ResponseWriter, r *http.Request) bool {
+	if a.auth == nil {
+		return true
+	}
+	actorID, ok := actorIDFrom(w, r)
+	if !ok {
+		return false
+	}
+	allowed, err := a.auth.HasWikiAccess(r.Context(), actorID, wikiIDFromRequest(r))
+	if err != nil {
+		governanceError(w, r, err)
+		return false
+	}
+	if !allowed {
+		governanceError(w, r, governance.ErrPermissionDenied)
+		return false
+	}
+	return true
+}
+
 // listEntityMentions GET /api/v1/entities/{id}/mentions。
 func (a *ProjectionAPI) listEntityMentions(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -516,6 +549,9 @@ func (a *ProjectionAPI) listEntityMentions(w http.ResponseWriter, r *http.Reques
 
 // listClaimUsages GET /api/v1/claims/{id}/usages。
 func (a *ProjectionAPI) listClaimUsages(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -529,6 +565,9 @@ func (a *ProjectionAPI) listClaimUsages(w http.ResponseWriter, r *http.Request) 
 
 // listCitationUsages GET /api/v1/citations/{id}/usages。
 func (a *ProjectionAPI) listCitationUsages(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -545,6 +584,9 @@ func (a *ProjectionAPI) listSourceUsages(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -583,6 +625,9 @@ func (a *ProjectionAPI) listSourceUsages(
 
 // listSourceUsageLocations GET /api/v1/sources/{id}/usages/{page_id}.
 func (a *ProjectionAPI) listSourceUsageLocations(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	sourceID, ok := pageIDFrom(w, r)
 	if !ok {
 		return
@@ -624,6 +669,9 @@ func (a *ProjectionAPI) listComponentUsages(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	id, ok := pageIDFrom(w, r)
 	if !ok {
 		return

@@ -131,10 +131,22 @@ func (c *Checker) checkCurrentRevisions(ctx context.Context, issues *[]Issue) er
 
 func (c *Checker) checkImmutableTriggers(ctx context.Context, issues *[]Issue) error {
 	expected := map[string]string{
-		"revision": "revision_immutable", "content_snapshot": "content_snapshot_immutable",
-		"audit_event": "audit_event_immutable", "asset_revision": "asset_revision_immutable",
-		"source_version": "source_version_immutable", "source_chunk": "source_chunk_immutable",
-		"citation": "citation_immutable", "import_extraction": "import_extraction_immutable",
+		"revision":               "revision_immutable",
+		"content_snapshot":       "content_snapshot_immutable",
+		"audit_event":            "audit_event_immutable",
+		"entity":                 "entity_no_delete",
+		"claim":                  "claim_no_delete",
+		"asset_revision":         "asset_revision_immutable",
+		"source_version":         "source_version_immutable",
+		"source_chunk":           "source_chunk_immutable",
+		"citation":               "citation_immutable",
+		"proposal_operation":     "proposal_operation_after_submit_immutable",
+		"import_extraction":      "import_extraction_immutable",
+		"import_plan":            "import_plan_immutable",
+		"component_version":      "component_version_freeze",
+		"bulk_review_batch_item": "bulk_review_item_assignment_immutable",
+		"change_tag":             "change_tag_immutable",
+		"change_tag_assignment":  "change_tag_assignment_immutable",
 	}
 	for table, trigger := range expected {
 		var exists bool
@@ -385,12 +397,28 @@ func (c *Checker) checkCurrentASTReferences(ctx context.Context, issues *[]Issue
 	return rows.Err()
 }
 
-var projectionTypes = []string{
-	"page_links", "document_outline", "rendered_page", "external_links",
-	"entity_mentions", "component_dependency", "claim_usage", "citation_usage", "search",
+var projectionChecks = []struct {
+	name, sql, code string
+}{
+	{"page_links", `SELECT DISTINCT source_page_id,source_revision_id FROM page_link_projection pl JOIN page p ON p.id=pl.source_page_id WHERE pl.source_revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
+	{"document_outline", `SELECT DISTINCT op.page_id,op.revision_id FROM document_outline_projection op JOIN page p ON p.id=op.page_id WHERE op.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
+	{"rendered_page", `SELECT rp.page_id,rp.revision_id FROM rendered_page rp JOIN page p ON p.id=rp.page_id WHERE rp.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
+	{"related_pages", `SELECT DISTINCT rp.source_page_id,rp.source_revision_id FROM page_related_projection rp JOIN page p ON p.id=rp.source_page_id WHERE rp.source_revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
+	{"rendered_sections", `SELECT rs.page_id,rs.revision_id FROM rendered_section rs JOIN page p ON p.id=rs.page_id WHERE rs.revision_id IS DISTINCT FROM p.current_revision_id
+			UNION SELECT rb.page_id,rb.revision_id FROM rendered_section_block rb JOIN page p ON p.id=rb.page_id WHERE rb.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
+	{"external_links", `SELECT DISTINCT eu.page_id,eu.revision_id FROM external_link_usage eu JOIN page p ON p.id=eu.page_id WHERE eu.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
+	{"entity_mentions", `SELECT DISTINCT ep.page_id,ep.revision_id FROM entity_mention_projection ep JOIN page p ON p.id=ep.page_id WHERE ep.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
+	{"component_dependency", `SELECT DISTINCT cd.page_id,cd.revision_id FROM component_dependency cd JOIN page p ON p.id=cd.page_id WHERE cd.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
+	{"claim_usage", `SELECT DISTINCT cu.page_id,cu.revision_id FROM claim_usage cu JOIN page p ON p.id=cu.page_id WHERE cu.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
+	{"citation_usage", `SELECT DISTINCT cu.page_id,cu.revision_id FROM citation_usage cu JOIN page p ON p.id=cu.page_id WHERE cu.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
+	{"search", `SELECT sd.page_id,sd.source_revision_id FROM search_document sd JOIN page p ON p.id=sd.page_id WHERE sd.source_revision_id IS DISTINCT FROM p.current_revision_id`, CodeSearchSourceStale},
 }
 
 func (c *Checker) checkProjectionStates(ctx context.Context, issues *[]Issue) error {
+	projectionTypes := make([]string, 0, len(projectionChecks))
+	for _, check := range projectionChecks {
+		projectionTypes = append(projectionTypes, check.name)
+	}
 	rows, err := c.pool.Query(ctx, `
 		SELECT p.id, p.current_revision_id, expected.projection_type,
 		       ps.status, ps.source_revision_id
@@ -432,20 +460,7 @@ func (c *Checker) checkProjectionStates(ctx context.Context, issues *[]Issue) er
 }
 
 func (c *Checker) checkProjectionRows(ctx context.Context, issues *[]Issue) error {
-	queries := []struct {
-		name, sql, code string
-	}{
-		{"page_links", `SELECT DISTINCT source_page_id,source_revision_id FROM page_link_projection pl JOIN page p ON p.id=pl.source_page_id WHERE pl.source_revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
-		{"document_outline", `SELECT DISTINCT op.page_id,op.revision_id FROM document_outline_projection op JOIN page p ON p.id=op.page_id WHERE op.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
-		{"rendered_page", `SELECT rp.page_id,rp.revision_id FROM rendered_page rp JOIN page p ON p.id=rp.page_id WHERE rp.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
-		{"external_links", `SELECT DISTINCT eu.page_id,eu.revision_id FROM external_link_usage eu JOIN page p ON p.id=eu.page_id WHERE eu.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
-		{"entity_mentions", `SELECT DISTINCT ep.page_id,ep.revision_id FROM entity_mention_projection ep JOIN page p ON p.id=ep.page_id WHERE ep.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
-		{"component_dependency", `SELECT DISTINCT cd.page_id,cd.revision_id FROM component_dependency cd JOIN page p ON p.id=cd.page_id WHERE cd.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
-		{"claim_usage", `SELECT DISTINCT cu.page_id,cu.revision_id FROM claim_usage cu JOIN page p ON p.id=cu.page_id WHERE cu.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
-		{"citation_usage", `SELECT DISTINCT cu.page_id,cu.revision_id FROM citation_usage cu JOIN page p ON p.id=cu.page_id WHERE cu.revision_id IS DISTINCT FROM p.current_revision_id`, CodeProjectionRowSourceStale},
-		{"search", `SELECT sd.page_id,sd.source_revision_id FROM search_document sd JOIN page p ON p.id=sd.page_id WHERE sd.source_revision_id IS DISTINCT FROM p.current_revision_id`, CodeSearchSourceStale},
-	}
-	for _, check := range queries {
+	for _, check := range projectionChecks {
 		rows, err := c.pool.Query(ctx, check.sql)
 		if err != nil {
 			return fmt.Errorf("doctor: 检查 %s 来源 Revision 失败: %w", check.name, err)
@@ -523,7 +538,7 @@ func (c *Checker) checkOutbox(ctx context.Context, issues *[]Issue) error {
 	rows, err := c.pool.Query(ctx, `
 		SELECT id,status,claimed_at FROM outbox_event
 		WHERE status='dead'
-		   OR (status='claimed' AND claimed_at < $1)
+		   OR (status='claimed' AND (claimed_at IS NULL OR claimed_at < $1))
 		ORDER BY id`, c.opts.Now.Add(-c.opts.ClaimedStuckAfter))
 	if err != nil {
 		return fmt.Errorf("doctor: 检查 Outbox 失败: %w", err)
@@ -540,9 +555,13 @@ func (c *Checker) checkOutbox(ctx context.Context, issues *[]Issue) error {
 			appendIssue(issues, CodeOutboxDead, SeverityError, "outbox", "Outbox 事件处于 dead 状态",
 				"outbox_event", id.String(), "排查 last_error 后使用既有 worker 重放流程；不得直接修改权威聚合", nil)
 		} else {
+			claimedAtStr := "missing"
+			if claimedAt != nil {
+				claimedAtStr = claimedAt.UTC().Format(time.RFC3339)
+			}
 			appendIssue(issues, CodeOutboxClaimStuck, SeverityError, "outbox", "Outbox claimed 超过卡死阈值",
 				"outbox_event", id.String(), "确认无存活消费者持有任务，再按 Outbox 运维流程恢复领取",
-				map[string]string{"claimed_at": claimedAt.UTC().Format(time.RFC3339), "threshold": c.opts.ClaimedStuckAfter.String()})
+				map[string]string{"claimed_at": claimedAtStr, "threshold": c.opts.ClaimedStuckAfter.String()})
 		}
 	}
 	return rows.Err()

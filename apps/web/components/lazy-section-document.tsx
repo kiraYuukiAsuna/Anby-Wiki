@@ -3,7 +3,7 @@
 import { LoaderCircle, RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
 
 import type {
   PageSectionSummary,
@@ -99,6 +99,10 @@ function LazySection({
   }, [shouldLoad]);
 
   useEffect(() => {
+    focusedRef.current = false;
+  }, [focusBlockId]);
+
+  useEffect(() => {
     if (!focusBlockId || !section.data || focusedRef.current) return;
     const frame = window.requestAnimationFrame(() => {
       const target = document.getElementById(focusBlockId);
@@ -183,6 +187,7 @@ export function LazySectionDocument({
   initialBlockId?: string;
 }) {
   const router = useRouter();
+  const { mutate: globalMutate } = useSWRConfig();
   const manifest = useSWR(["page:section-manifest", pageId, revisionId], () =>
     projectionApi().getPageSections({ id: pageId }),
   );
@@ -248,9 +253,9 @@ export function LazySectionDocument({
       manifest.data.revisionId &&
       manifest.data.revisionId !== revisionId
     ) {
-      router.refresh();
+      void globalMutate(["reading-id", pageId]);
     }
-  }, [manifest.data, revisionId, router]);
+  }, [globalMutate, manifest.data, pageId, revisionId]);
 
   if (manifest.isLoading) {
     return (

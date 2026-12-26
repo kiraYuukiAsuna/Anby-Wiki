@@ -64,10 +64,17 @@ func (r *Runner) RunOnce(ctx context.Context, batchSize int) (Report, error) {
 		return Report{}, err
 	}
 	report := Report{Claimed: len(resources)}
+	var firstErr error
 	for i := range resources {
 		proposals, status, err := r.process(ctx, resources[i])
 		if err != nil {
-			return report, err
+			if firstErr == nil {
+				firstErr = err
+			}
+			r.logger.Warn("外链健康检查单条处理失败",
+				slog.String("resource_id", resources[i].ID.String()),
+				slog.Any("error", err))
+			continue
 		}
 		report.Proposals += proposals
 		switch status {
@@ -81,7 +88,7 @@ func (r *Runner) RunOnce(ctx context.Context, batchSize int) (Report, error) {
 			report.Blocked++
 		}
 	}
-	return report, nil
+	return report, firstErr
 }
 
 // Run polls until cancellation. A short idle interval discovers resources
@@ -177,6 +184,7 @@ func (r *Runner) composeRetargetProposals(ctx context.Context, sourceID uuid.UUI
 		JOIN page ON page.id = usage.page_id
 			AND page.current_revision_id = usage.revision_id
 			AND page.status = 'active'
+			AND page.deleted_at IS NULL
 		JOIN revision ON revision.id = usage.revision_id
 		JOIN content_snapshot AS snapshot ON snapshot.id = revision.content_snapshot_id
 		WHERE usage.external_resource_id = $1

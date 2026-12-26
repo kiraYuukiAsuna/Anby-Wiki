@@ -64,9 +64,11 @@ func main() {
 		os.Exit(1)
 	}
 	defer cleanupUploadTemp()
-	if err := os.Setenv("TMPDIR", uploadTemp); err != nil {
-		logger.Error("设置上传临时目录失败", slog.Any("error", err))
-		os.Exit(1)
+	for _, envKey := range []string{"TMPDIR", "TMP", "TEMP"} {
+		if err := os.Setenv(envKey, uploadTemp); err != nil {
+			logger.Error("设置上传临时目录失败", slog.Any("error", err))
+			os.Exit(1)
+		}
 	}
 	metrics := observability.NewMetrics(serviceName)
 	shutdownTracing, err := observability.InitTracing(context.Background(), observability.TracingConfig{
@@ -85,6 +87,7 @@ func main() {
 		}
 	}()
 
+	trustedProxies := ratelimit.TrustedProxySet(cfg.TrustedProxyIPs)
 	allowDevActorHeader := cfg.AuthDevHeaderEnabled && cfg.Env != "production"
 	deps := Deps{
 		Service:             serviceName,
@@ -93,7 +96,7 @@ func main() {
 		AllowDevActorHeader: allowDevActorHeader,
 		Metrics:             metrics,
 		Checks: map[string]CheckFunc{
-			"postgres": postgresCheck(cfg.DatabaseURL),
+			"postgres": nil,
 			"redis":    redisCheck(cfg.RedisURL),
 		},
 	}
@@ -119,7 +122,7 @@ func main() {
 				GeneralPerMinute: cfg.RateLimitGeneralPerMinute,
 				AuthPerMinute:    cfg.RateLimitAuthPerMinute,
 				UploadPerMinute:  cfg.RateLimitUploadPerMinute,
-				TrustedProxies:   ratelimit.TrustedProxySet(cfg.TrustedProxyIPs),
+				TrustedProxies:   trustedProxies,
 			}
 		}
 	} else if cfg.Env == "production" && !cfg.RateLimitEnabled {
@@ -153,6 +156,9 @@ func main() {
 			os.Exit(1)
 		}
 		defer pool.Close()
+		deps.Checks["postgres"] = func(ctx context.Context) error {
+			return db.Ping(ctx, pool)
+		}
 		searchBackend, backendErr := configuredSearchBackend(context.Background(), pool, cfg)
 		if backendErr != nil {
 			logger.Error("装配搜索后端失败", slog.Any("error", backendErr))
@@ -180,8 +186,10 @@ func main() {
 			})
 		}
 		governanceAPI.WithRevisionStorage(writeAPI.pages)
+		authorization := governance.NewAuthorizationService(pool)
 		importRepo := importer.NewRepository(pool)
-		importAPI = NewImportAPI(importer.NewService(importRepo, db.NewTxManager(pool), id.NewGenerator()))
+		importAPI = NewImportAPI(importer.NewService(importRepo, db.NewTxManager(pool), id.NewGenerator())).
+			WithAuthorization(authorization)
 		authService := authdomain.NewService(pool, db.NewTxManager(pool), id.NewGenerator())
 		if err := authService.ConfigureSecurity(cfg.AIConfigMasterKey); err != nil {
 			logger.Error("初始化账号安全加密失败")
@@ -195,7 +203,7 @@ func main() {
 		)
 		authAPI = NewAuthAPI(
 			authService, cfg.AuthRegistrationEnabled,
-		)
+		).WithTrustedProxies(trustedProxies)
 		collaborationService := collaboration.NewService(
 			pool, db.NewTxManager(pool), id.NewGenerator(),
 		)
@@ -217,7 +225,7 @@ func main() {
 		defer collaborationHub.Close()
 		collaborationAPI = NewCollaborationAPI(
 			collaborationService,
-			governance.NewAuthorizationService(pool),
+			authorization,
 			collaborationHub,
 			cfg.CollaborationOriginPatterns,
 		).WithAuthService(authService)
@@ -226,24 +234,24 @@ func main() {
 				collection.NewRepository(pool), page.NewRepository(pool),
 				db.NewTxManager(pool), id.NewGenerator(),
 			),
-		).WithAuthorization(governance.NewAuthorizationService(pool))
+		).WithAuthorization(authorization)
 		datasetAPI = NewDatasetAPI(
 			dataset.NewService(
 				dataset.NewRepository(pool), page.NewRepository(pool),
 				db.NewTxManager(pool), id.NewGenerator(),
 			),
-		)
+		).WithAuthorization(authorization)
 		componentAPI = NewComponentAPI(
 			component.NewService(
 				component.NewRepository(pool), page.NewRepository(pool),
 				db.NewTxManager(pool), id.NewGenerator(),
 				component.NewKnowledgeRegistry(pool),
 			),
-		)
+		).WithAuthorization(authorization)
 		sourceAPI = NewSourceAPI(evidence.NewService(
 			evidence.NewRepository(pool), page.NewRepository(pool), nil, cfg.Env,
 			db.NewTxManager(pool), id.NewGenerator(),
-		)).WithLinkPreview(linkhealth.NewHTTPProber(nil, nil))
+		)).WithLinkPreview(linkhealth.NewHTTPProber(nil, nil)).WithAuthorization(authorization)
 		if strings.TrimSpace(cfg.AIConfigMasterKey) != "" && strings.TrimSpace(cfg.AIKernelInternalToken) != "" {
 			aiConfigService, aiConfigErr := aiconfig.NewService(
 				aiconfig.NewRepository(pool), db.NewTxManager(pool), id.NewGenerator(),
@@ -311,7 +319,7 @@ func main() {
 			evidenceService := evidence.NewService(evidence.NewRepository(pool), pageRepo, objectStore,
 				cfg.Env, db.NewTxManager(pool), id.NewGenerator())
 			importAPI.WithUploads(evidenceService, cfg.ImportUploadMaxConcurrency)
-			assetAPI = NewAssetAPI(evidenceService)
+			assetAPI = NewAssetAPI(evidenceService).WithAuthorization(authorization)
 		}
 	}
 
@@ -447,21 +455,6 @@ func configuredSearchBackend(ctx context.Context, pool *pgxpool.Pool, cfg config
 		}
 	}
 	return adapter, nil
-}
-
-// postgresCheck 构造 PostgreSQL 就绪检查；未配置时返回 nil（降级 not_configured）。
-// pgxpool.New 惰性建连，不会在启动时阻塞。
-func postgresCheck(databaseURL string) CheckFunc {
-	if databaseURL == "" {
-		return nil
-	}
-	pool, err := pgxpool.New(context.Background(), databaseURL)
-	if err != nil {
-		return nil
-	}
-	return func(ctx context.Context) error {
-		return db.Ping(ctx, pool)
-	}
 }
 
 // redisCheck 构造 Redis 就绪检查（TCP 拨号探测，P0 不引入 Redis 客户端）。

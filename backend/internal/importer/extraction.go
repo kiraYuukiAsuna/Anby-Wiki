@@ -125,11 +125,6 @@ func (s *ExtractionService) Extract(ctx context.Context, params ExtractParams) (
 		if err := json.Unmarshal(existing.CandidatesJSON, &candidates); err != nil {
 			return nil, err
 		}
-		// Prompt improvements cannot rewrite an immutable historical extraction.
-		// Re-run deterministic identity and relation guards on every read so a
-		// new ImportJob does not inherit duplicate or directionally invalid graph
-		// candidates from an older prompt version.
-		candidates = *normalizeCandidatesForUse(&candidates)
 		candidates.PromptInjectionDetected = candidates.PromptInjectionDetected || DetectPromptInjection(chunkTexts(params.Chunks))
 		return &ExtractResult{Extraction: existing, Candidates: &candidates, Reused: true}, nil
 	} else if !errors.Is(err, ErrExtractionNotFound) {
@@ -164,10 +159,10 @@ func (s *ExtractionService) Extract(ctx context.Context, params ExtractParams) (
 		if err != nil {
 			return nil, err
 		}
+		candidates = &Candidates{}
 		if err := json.Unmarshal(extraction.CandidatesJSON, candidates); err != nil {
 			return nil, err
 		}
-		candidates = normalizeCandidatesForUse(candidates)
 		candidates.PromptInjectionDetected = candidates.PromptInjectionDetected || DetectPromptInjection(texts)
 	}
 	return &ExtractResult{Extraction: extraction, Candidates: candidates, Reused: !inserted}, nil
@@ -336,7 +331,7 @@ func (c evidenceCatalog) normalize(items []CandidateEvidence) []CandidateEvidenc
 			end   int
 		}, 0, 2)
 		for _, chunk := range c.chunks {
-			start, end, ok := canonicalQuotationSpan(chunk.TextContent, item.Quotation, item.CharStart)
+			start, end, ok := canonicalQuotationSpan(chunk.TextContent, item.Quotation, -1)
 			if ok {
 				matches = append(matches, struct {
 					chunk *evidence.SourceChunk
@@ -388,6 +383,14 @@ func exactQuotationStart(text, quotation string, hintedStart int) (int, bool) {
 		if !equalRunesAt(runes, quoted, start) {
 			continue
 		}
+		if hintedStart < 0 {
+			if matchStart < 0 {
+				matchStart = start
+			} else {
+				tied = true
+			}
+			continue
+		}
 		distance := start - hintedStart
 		if distance < 0 {
 			distance = -distance
@@ -433,6 +436,14 @@ func whitespaceEquivalentQuotationSpan(text, quotation string, hintedStart int) 
 		}
 		rawStart := spans[start].start
 		rawEnd := spans[start+len(normalizedQuotation)-1].end
+		if hintedStart < 0 {
+			if matchStart < 0 {
+				matchStart, matchEnd = rawStart, rawEnd
+			} else {
+				tied = true
+			}
+			continue
+		}
 		distance := rawStart - hintedStart
 		if distance < 0 {
 			distance = -distance

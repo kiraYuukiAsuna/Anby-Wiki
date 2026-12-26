@@ -2,8 +2,8 @@
 
 ## 边界
 
-M7-T04 落实 ADR-0009 的 Metrics 与 Trace 基线。日志继续使用 `log/slog`。所有
-Prometheus 标签和 Span attributes 都必须来自固定枚举或受控配置，不允许加入
+系统遵循 ADR-0009 的 Metrics 与 Trace 基线，日志使用 `log/slog`。所有
+Prometheus 标签和 Span attributes 均来自固定枚举或受控配置，不包含
 URL 原始路径、页面标题、Prompt、来源内容、Token、Secret、用户信息或任何业务 ID。
 
 API 与 Worker 各自创建独立 Prometheus registry，不使用进程全局 registry：
@@ -61,8 +61,7 @@ OTEL_TRACE_SAMPLE_RATE=1
 
 ## 本地运行
 
-开发环境不再提供 Docker 观测 profile。先按 `Deploy.md` 配置外部依赖并启动
-API/Worker：
+先按 `Deploy.md` 配置外部依赖并启动 API/Worker：
 
 ```bash
 sh scripts/dev.sh api worker
@@ -77,25 +76,24 @@ sh scripts/dev.sh api worker
 
 ## 告警与检查
 
-仓库不再内置 Prometheus 告警文件。接入外部观测系统时至少覆盖 target down、
-API 5xx/p95、发布 p95、Outbox 老化/死信、Projection error 和 Importer failure。
-M7-T05/ADR-0012 的内部 Beta 初始阈值为 API 5xx `<1%`、API p95 `<=1s`、
+外部观测系统应至少覆盖 target down、API 5xx/p95、发布 p95、Outbox 老化/死信、
+Projection error 与 Importer failure。内部 Beta 初始阈值为 API 5xx `<1%`、API p95 `<=1s`、
 发布 p95 `<=2s`；容量基线及运行流量出现稳定偏差时通过后续 ADR 校准。
 
 应用内 metrics/tracing 配置随 `make build-go` 编译检查；运行时接入需在目标环境
 人工确认指标端点、OTLP 连接与告警规则。
 
-供应商监控还应覆盖 `rate_limited`、`quota_exhausted`、`timeout`、
-`:usage_unreported` 和 `ai.usage_record_failed=true`；未知用量或审计失败不能按零成本
+供应商监控应覆盖 `rate_limited`、`quota_exhausted`、`timeout`、
+`usage_unreported`（含附带具体错误码时的 `<code>:usage_unreported` 形态）和 `ai.usage_record_failed=true`；未知用量或审计失败不能按零成本
 放行预算。当前指标没有单独的未知用量标签，需由只读 Usage 查询和 Trace 补充；
-不能向 Prometheus 标签写入请求 ID。接收器、实际投递和响应责任仍由外部观测系统配置。
+不能向 Prometheus 标签写入请求 ID。接收器、实际投递和响应责任由外部观测系统配置。
 
 协议 2 下 Usage ID 可与供应商边界的 `X-Client-Request-Id` 核对。金额需要进一步核对
 供应商返回的缓存分项、执行时段价格、币种和最终账单；余额变化只能证明共享账号的净扣减。
-账号和管理员连接测试经 Gateway 持久审计文字/图片探针，使用独立版本化
+个人中心模型连接测试经 Gateway 持久审计文字/图片探针，使用独立版本化
 `ai-config-extraction-probe-v1`、`ai-config-vision-probe-v1`，每个 API 最多四个在途调用。
-固定部署上限仍为最多 2 API/2 Worker、
-2 个导入任务、8 个导入模型调用，其他模型入口另计；这个限制依赖运维控制副本数。
+固定部署上限为最多 2 API/2 Worker、
+2 个导入任务、8 个导入模型调用，其他模型入口另计；该限制依赖运维控制副本数。
 共享账号或自动扩容前必须落实全局租约、背压及经负责人确认的账号预算。
 
 当前固定拓扑接受受控 HTTP 故障、真实模型回归与持久用量对账作为供应商边界验收；

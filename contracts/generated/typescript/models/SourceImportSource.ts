@@ -55,6 +55,12 @@ export interface SourceImportSource {
      * @memberof SourceImportSource
      */
     contentHash?: string;
+    /**
+     *
+     * @type {string}
+     * @memberof SourceImportSource
+     */
+    assetId?: string;
 }
 
 
@@ -92,6 +98,7 @@ export function SourceImportSourceFromJSONTyped(json: any, ignoreDiscriminator: 
         'filename': json['filename'] == null ? undefined : json['filename'],
         'mimeType': json['mime_type'] == null ? undefined : json['mime_type'],
         'contentHash': json['content_hash'] == null ? undefined : json['content_hash'],
+        'assetId': json['asset_id'] == null ? undefined : json['asset_id'],
     };
 }
 
@@ -112,6 +119,7 @@ export function SourceImportSourceToJSONTyped(value?: SourceImportSource | null,
         'filename': value['filename'],
         'mime_type': value['mimeType'],
         'content_hash': value['contentHash'],
+        'asset_id': value['assetId'],
     };
 }
 

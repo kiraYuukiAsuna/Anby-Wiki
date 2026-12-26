@@ -38,7 +38,7 @@ export interface AssetListPage {
      * @type {string}
      * @memberof AssetListPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
 }
 
 /**

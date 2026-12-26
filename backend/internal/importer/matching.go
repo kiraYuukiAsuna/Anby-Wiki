@@ -44,15 +44,10 @@ func NewEntityMatcher(service *knowledge.Service) *EntityMatcher {
 	return &EntityMatcher{knowledge: service}
 }
 
-// Match uses type-filtered labels/aliases and an optional page binding signal.
+// MatchForPlan uses type-filtered labels/aliases and route-level page bindings
+// so multi-page updates and linked existing pages boost their bound Entities.
 // A close second candidate is always reported as ambiguous; this method never
 // creates or merges an Entity.
-func (m *EntityMatcher) Match(ctx context.Context, wikiID uuid.UUID, pageID *uuid.UUID, candidates []EntityCandidate) ([]EntityResolution, error) {
-	return m.MatchForPlan(ctx, wikiID, pageID, nil, candidates)
-}
-
-// MatchForPlan extends Match with route-level page bindings from an ImportPlan
-// so multi-page updates and linked existing pages boost their bound Entities.
 func (m *EntityMatcher) MatchForPlan(
 	ctx context.Context,
 	wikiID uuid.UUID,

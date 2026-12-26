@@ -153,7 +153,10 @@ retryLoop:
 			callErr, status, errorCode = ErrTimeout, UsageTimeout, "timeout"
 		}
 		var providerErr *ProviderError
-		retry := errors.As(callErr, &providerErr) && providerErr.Temporary
+		// Providers that return physical attempt receipts (e.g. Semantic Kernel)
+		// already exhausted their own attempt budget; never multiply retries here.
+		retry := errors.As(callErr, &providerErr) && providerErr.Temporary &&
+			(response == nil || response.Attempts == nil)
 		if !retry || attempts == g.config.MaxAttempts {
 			break
 		}
@@ -209,7 +212,11 @@ retryLoop:
 			}
 		}
 		if !a.UsageReported {
-			a.ErrorCode += UsageUnreportedSuffix
+			if a.ErrorCode == "" {
+				a.ErrorCode = "usage_unreported"
+			} else {
+				a.ErrorCode += UsageUnreportedSuffix
+			}
 		}
 		u := &Usage{ID: a.ID, ImportJobID: request.ImportJobID, ImportRunID: request.ImportRunID,
 			Provider: a.Provider, Model: a.Model, PromptKey: prompt.Key, PromptVersion: prompt.Version,

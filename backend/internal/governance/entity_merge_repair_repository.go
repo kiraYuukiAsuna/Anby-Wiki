@@ -10,6 +10,7 @@ import (
 )
 
 type entityMergeRepairReference struct {
+	WikiID     uuid.UUID
 	Kind       string
 	PageID     uuid.UUID
 	RevisionID uuid.UUID
@@ -42,21 +43,21 @@ func (r *Repository) listEntityMergeRepairReferences(
 	mergeID uuid.UUID,
 ) ([]entityMergeRepairReference, error) {
 	rows, err := r.q(tx).Query(ctx, `
-		SELECT kind,page_id,revision_id,block_id::text,node_id,old_id,new_id
+		SELECT wiki_id,kind,page_id,revision_id,block_id::text,node_id,old_id,new_id
 		FROM (
-			SELECT 'entity'::text AS kind,u.page_id,u.revision_id,u.block_id,u.node_id,
+			SELECT p.wiki_id,'entity'::text AS kind,u.page_id,u.revision_id,u.block_id,u.node_id,
 			       m.source_entity_id AS old_id,m.target_entity_id AS new_id
 			FROM entity_merge m
 			JOIN entity_mention_projection u ON u.entity_id=m.source_entity_id
-			JOIN page p ON p.id=u.page_id AND p.current_revision_id=u.revision_id
+			JOIN page p ON p.id=u.page_id AND p.current_revision_id=u.revision_id AND p.deleted_at IS NULL
 			WHERE m.id=$1 AND m.status='applied'
 			UNION ALL
-			SELECT 'claim'::text,u.page_id,u.revision_id,u.block_id,u.node_id,
+			SELECT p.wiki_id,'claim'::text,u.page_id,u.revision_id,u.block_id,u.node_id,
 			       m.old_claim_id,m.new_claim_id
 			FROM entity_merge_claim_map m
 			JOIN entity_merge em ON em.id=m.merge_id AND em.status='applied'
 			JOIN claim_usage u ON u.claim_id=m.old_claim_id
-			JOIN page p ON p.id=u.page_id AND p.current_revision_id=u.revision_id
+			JOIN page p ON p.id=u.page_id AND p.current_revision_id=u.revision_id AND p.deleted_at IS NULL
 			WHERE m.merge_id=$1 AND u.node_id NOT LIKE 'component:%'
 		) refs
 		ORDER BY page_id,block_id,node_id,kind`, mergeID)
@@ -67,7 +68,7 @@ func (r *Repository) listEntityMergeRepairReferences(
 	var result []entityMergeRepairReference
 	for rows.Next() {
 		var ref entityMergeRepairReference
-		if err := rows.Scan(&ref.Kind, &ref.PageID, &ref.RevisionID, &ref.BlockID,
+		if err := rows.Scan(&ref.WikiID, &ref.Kind, &ref.PageID, &ref.RevisionID, &ref.BlockID,
 			&ref.NodeID, &ref.OldID, &ref.NewID); err != nil {
 			return nil, err
 		}

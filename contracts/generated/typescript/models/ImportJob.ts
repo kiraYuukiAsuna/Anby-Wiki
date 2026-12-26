@@ -99,37 +99,37 @@ export interface ImportJob {
      * @type {string}
      * @memberof ImportJob
      */
-    sourceVersionId?: string;
+    sourceVersionId?: string | null;
     /**
      *
      * @type {string}
      * @memberof ImportJob
      */
-    proposalId?: string;
+    proposalId?: string | null;
     /**
      *
      * @type {ImportJobActionRequiredEnum}
      * @memberof ImportJob
      */
-    actionRequired?: ImportJobActionRequiredEnum;
+    actionRequired?: ImportJobActionRequiredEnum | null;
     /**
      *
      * @type {string}
      * @memberof ImportJob
      */
-    currentPlanId?: string;
+    currentPlanId?: string | null;
     /**
      *
      * @type {string}
      * @memberof ImportJob
      */
-    confirmedPlanId?: string;
+    confirmedPlanId?: string | null;
     /**
      *
      * @type {Date}
      * @memberof ImportJob
      */
-    planConfirmedAt?: Date;
+    planConfirmedAt?: Date | null;
     /**
      *
      * @type {ImportJobCurrentStageEnum}
@@ -147,7 +147,7 @@ export interface ImportJob {
      * @type {ImportFailure}
      * @memberof ImportJob
      */
-    error?: ImportFailure;
+    error?: ImportFailure | null;
     /**
      *
      * @type {Date}
@@ -159,13 +159,13 @@ export interface ImportJob {
      * @type {Date}
      * @memberof ImportJob
      */
-    startedAt?: Date;
+    startedAt?: Date | null;
     /**
      *
      * @type {Date}
      * @memberof ImportJob
      */
-    finishedAt?: Date;
+    finishedAt?: Date | null;
     /**
      *
      * @type {Date}
@@ -256,18 +256,18 @@ export function ImportJobFromJSONTyped(json: any, ignoreDiscriminator: boolean):
         'idempotencyKey': json['idempotency_key'],
         'config': json['config'],
         'planningInput': ImportPlanningInputFromJSON(json['planning_input']),
-        'sourceVersionId': json['source_version_id'] == null ? undefined : json['source_version_id'],
-        'proposalId': json['proposal_id'] == null ? undefined : json['proposal_id'],
-        'actionRequired': json['action_required'] == null ? undefined : json['action_required'],
-        'currentPlanId': json['current_plan_id'] == null ? undefined : json['current_plan_id'],
-        'confirmedPlanId': json['confirmed_plan_id'] == null ? undefined : json['confirmed_plan_id'],
-        'planConfirmedAt': json['plan_confirmed_at'] == null ? undefined : (new Date(json['plan_confirmed_at'])),
+        'sourceVersionId': json['source_version_id'] === undefined ? undefined : json['source_version_id'] === null ? null : json['source_version_id'],
+        'proposalId': json['proposal_id'] === undefined ? undefined : json['proposal_id'] === null ? null : json['proposal_id'],
+        'actionRequired': json['action_required'] === undefined ? undefined : json['action_required'] === null ? null : json['action_required'],
+        'currentPlanId': json['current_plan_id'] === undefined ? undefined : json['current_plan_id'] === null ? null : json['current_plan_id'],
+        'confirmedPlanId': json['confirmed_plan_id'] === undefined ? undefined : json['confirmed_plan_id'] === null ? null : json['confirmed_plan_id'],
+        'planConfirmedAt': json['plan_confirmed_at'] === undefined ? undefined : json['plan_confirmed_at'] === null ? null : (new Date(json['plan_confirmed_at'])),
         'currentStage': json['current_stage'],
         'progress': json['progress'],
-        'error': json['error'] == null ? undefined : ImportFailureFromJSON(json['error']),
+        'error': json['error'] === undefined ? undefined : json['error'] === null ? null : ImportFailureFromJSON(json['error']),
         'createdAt': (new Date(json['created_at'])),
-        'startedAt': json['started_at'] == null ? undefined : (new Date(json['started_at'])),
-        'finishedAt': json['finished_at'] == null ? undefined : (new Date(json['finished_at'])),
+        'startedAt': json['started_at'] === undefined ? undefined : json['started_at'] === null ? null : (new Date(json['started_at'])),
+        'finishedAt': json['finished_at'] === undefined ? undefined : json['finished_at'] === null ? null : (new Date(json['finished_at'])),
         'updatedAt': (new Date(json['updated_at'])),
     };
 }

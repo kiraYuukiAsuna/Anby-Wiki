@@ -143,11 +143,11 @@ func (s *Service) ListBlockRedirects(
 	}
 	rows, err := s.repo.pool.Query(ctx, `SELECT
 		br.source_page_id,br.source_block_id,br.target_page_id,
-		br.target_block_id,p.display_title,a.current_slug,
+		br.target_block_id,p.display_title,COALESCE(a.current_slug,''),
 		br.created_by,br.created_at
 		FROM block_redirect br
 		JOIN page p ON p.id=br.target_page_id AND p.deleted_at IS NULL
-		JOIN page_anchor a ON a.page_id=br.target_page_id
+		LEFT JOIN page_anchor a ON a.page_id=br.target_page_id
 			AND a.heading_block_id=br.target_block_id
 		WHERE br.source_page_id=$1
 		ORDER BY br.created_at DESC,br.source_block_id`, sourcePageID)
@@ -179,13 +179,22 @@ func (s *Service) DeleteBlockRedirect(
 		if err := s.repo.CheckWriteActor(ctx, tx, actorID); err != nil {
 			return err
 		}
-		if _, err := s.repo.GetPageByIDForUpdate(
+		sourcePage, err := s.repo.GetPageByIDForUpdate(
 			ctx, tx, sourcePageID,
+		)
+		if err != nil {
+			return err
+		}
+		if sourcePage.DeletedAt != nil {
+			return ErrPageNotFound
+		}
+		if _, err := tx.Exec(ctx,
+			`SELECT pg_advisory_xact_lock(hashtextextended('anby:block_redirect_graph', 0))`,
 		); err != nil {
 			return err
 		}
 		var redirect BlockRedirect
-		err := tx.QueryRow(ctx, `SELECT
+		err = tx.QueryRow(ctx, `SELECT
 			source_page_id,source_block_id,target_page_id,target_block_id,
 			created_by,created_at
 			FROM block_redirect

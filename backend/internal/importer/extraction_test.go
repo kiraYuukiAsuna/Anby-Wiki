@@ -385,7 +385,7 @@ func TestBatchModelSourceChunksBoundsOutputAndPreservesOrder(t *testing.T) {
 			TextContent: "small chunk", LocatorJSON: []byte(`{}`),
 		}
 	}
-	batches := batchModelSourceChunks(initialModelSourceChunks(chunks), DefaultModelMaxInputTokens)
+	batches := batchModelSourceChunks(initialModelSourceChunks(chunks), 128000)
 	wantBatches := (len(chunks) + extractionBatchMaxChunks - 1) / extractionBatchMaxChunks
 	if len(batches) != wantBatches {
 		t.Fatalf("batch count=%d, want %d", len(batches), wantBatches)
@@ -434,7 +434,7 @@ func TestGenerateCandidatesSplitsInvalidStructuredBatchesAndMergesResults(t *tes
 
 			result, err := service.generateCandidates(context.Background(), ExtractParams{
 				SourceVersionID: sourceVersionID, SourceLabel: "test", Chunks: chunks,
-				Provider: "test", Model: "test", MaxInputTokens: DefaultModelMaxInputTokens,
+				Provider: "test", Model: "test", MaxInputTokens: 128000,
 			})
 			if err != nil {
 				t.Fatal(err)

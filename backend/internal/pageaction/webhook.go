@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -98,7 +99,8 @@ func (s *Service) ExecuteWebhook(
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Idempotency-Key", executionID.String())
-	client := s.publicHTTPSClient()
+	client, transport := s.publicHTTPSClient()
+	defer transport.CloseIdleConnections()
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrWebhookRejected, err)
@@ -111,9 +113,10 @@ func (s *Service) ExecuteWebhook(
 	return &WebhookResult{ExecutionID: executionID, StatusCode: response.StatusCode}, nil
 }
 
-func (s *Service) publicHTTPSClient() *http.Client {
+func (s *Service) publicHTTPSClient() (*http.Client, *http.Transport) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
+	transport.DisableKeepAlives = true
 	transport.DialContext = s.dialPublicAddress
 	return &http.Client{
 		Transport: transport,
@@ -125,7 +128,7 @@ func (s *Service) publicHTTPSClient() *http.Client {
 			}
 			return nil
 		},
-	}
+	}, transport
 }
 
 func (s *Service) dialPublicAddress(
@@ -165,12 +168,39 @@ func (s *Service) lookupHost(ctx context.Context, host string) ([]net.IP, error)
 	return result, nil
 }
 
+var reservedWebhookPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),   // RFC 6598 CGNAT / Tailscale / cloud metadata
+	netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments
+	netip.MustParsePrefix("192.0.2.0/24"),    // TEST-NET-1
+	netip.MustParsePrefix("198.18.0.0/15"),   // Benchmark testing
+	netip.MustParsePrefix("198.51.100.0/24"), // TEST-NET-2
+	netip.MustParsePrefix("203.0.113.0/24"),  // TEST-NET-3
+	netip.MustParsePrefix("240.0.0.0/4"),     // Reserved / broadcast
+	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64 well-known prefix
+	netip.MustParsePrefix("64:ff9b:1::/48"),  // NAT64 local-use prefix
+	netip.MustParsePrefix("100::/64"),        // Discard-only prefix
+	netip.MustParsePrefix("2001:db8::/32"),   // Documentation
+}
+
 func isPublicIP(ip net.IP) bool {
-	return ip != nil &&
-		!ip.IsUnspecified() &&
-		!ip.IsLoopback() &&
-		!ip.IsPrivate() &&
-		!ip.IsLinkLocalUnicast() &&
-		!ip.IsLinkLocalMulticast() &&
-		!ip.IsMulticast()
+	if ip == nil {
+		return false
+	}
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return false
+	}
+	addr = addr.Unmap()
+	if addr.IsUnspecified() || addr.IsLoopback() || addr.IsPrivate() ||
+		addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
+		addr.IsMulticast() || addr.IsInterfaceLocalMulticast() {
+		return false
+	}
+	for _, prefix := range reservedWebhookPrefixes {
+		if prefix.Contains(addr) {
+			return false
+		}
+	}
+	return true
 }

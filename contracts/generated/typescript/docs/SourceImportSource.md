@@ -12,6 +12,7 @@ Name | Type
 `filename` | string
 `mimeType` | string
 `contentHash` | string
+`assetId` | string
 
 ## Example
 
@@ -26,6 +27,7 @@ const example = {
   "filename": null,
   "mimeType": null,
   "contentHash": null,
+  "assetId": null,
 } satisfies SourceImportSource
 
 console.log(example)

@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { searchApi } from "@/lib/api";
+import { useSession } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 20;
@@ -162,6 +163,7 @@ export function SearchExplorer({
   const [query, setQuery] = useState(initialQuery.trim());
   const [mode, setMode] = useState<SearchMode>(normalizedMode(initialMode));
   const [semanticRatio, setSemanticRatio] = useState(0.5);
+  const { session } = useSession();
   const [namespace, setNamespace] = useState(initialNamespace);
   const [language, setLanguage] = useState(initialLanguage);
   const [entityType, setEntityType] = useState(initialEntityType);
@@ -194,6 +196,7 @@ export function SearchExplorer({
     capabilities.data && query && modeAvailable
       ? [
           "search-explorer",
+          session?.wikiId ?? null,
           query,
           effectiveMode,
           semanticRatio,

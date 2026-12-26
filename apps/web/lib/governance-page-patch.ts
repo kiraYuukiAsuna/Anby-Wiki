@@ -63,10 +63,7 @@ function applyOperation(document: Document, operation: Record<string, unknown>):
       return;
     }
     case "insert_block": {
-      const container = findContainer(
-        document,
-        payloadField(payload, "parent_block_id", "parentBlockId"),
-      );
+      const container = findContainer(document, payload?.parent_block_id);
       const index = integerIndex(payload?.index, container.children.length, true);
       container.children.splice(index, 0, parseBlock(payload?.block));
       return;
@@ -74,10 +71,7 @@ function applyOperation(document: Document, operation: Record<string, unknown>):
     case "move_block": {
       const location = requireBlock(document, target?.blockId);
       const [block] = location.container.children.splice(location.index, 1);
-      const container = findContainer(
-        document,
-        payloadField(payload, "parent_block_id", "parentBlockId"),
-      );
+      const container = findContainer(document, payload?.parent_block_id);
       const index = integerIndex(payload?.index, container.children.length, true);
       container.children.splice(index, 0, block);
       return;
@@ -117,24 +111,14 @@ function buildReference(
   target: OperationTarget | undefined,
   payload: Record<string, unknown> | undefined,
 ): InlineNode {
-  const displayText = optionalString(
-    payloadField(payload, "display_text", "displayText"),
-    "display_text",
-  );
+  const displayText = optionalString(payload?.display_text, "display_text");
   switch (operationType) {
     case "insert_page_reference":
     case "retarget_page_reference": {
-      const targetPageId = optionalString(
-        payloadField(payload, "target_page_id", "targetPageId"),
-        "target_page_id",
-      );
+      const targetPageId = optionalString(payload?.target_page_id, "target_page_id");
       if (targetPageId) {
         const targetHeadingBlockId = optionalString(
-          payloadField(
-            payload,
-            "target_heading_block_id",
-            "targetHeadingBlockId",
-          ),
+          payload?.target_heading_block_id,
           "target_heading_block_id",
         );
         return {
@@ -150,19 +134,15 @@ function buildReference(
         throw new Error("retarget_page_reference 缺少 target_page_id");
       }
       const targetNamespace = requiredString(
-        payloadField(payload, "target_namespace", "targetNamespace"),
+        payload?.target_namespace,
         "target_namespace",
       );
       const normalizedTitle = requiredString(
-        payloadField(payload, "normalized_title", "normalizedTitle"),
+        payload?.normalized_title,
         "normalized_title",
       );
       const expectedEntityType = optionalString(
-        payloadField(
-          payload,
-          "expected_entity_type",
-          "expectedEntityType",
-        ),
+        payload?.expected_entity_type,
         "expected_entity_type",
       );
       return {
@@ -245,14 +225,6 @@ function nodeIndex(value: unknown, length: number): number {
   return integerIndex(Number(value), length, false);
 }
 
-function payloadField(
-  payload: Record<string, unknown> | undefined,
-  wireName: string,
-  clientName: string,
-): unknown {
-  return payload?.[wireName] ?? payload?.[clientName];
-}
-
 function requiredString(value: unknown, name: string): string {
   if (typeof value !== "string" || value.length === 0) {
     throw new Error(`修改操作缺少 ${name}`);
@@ -297,6 +269,14 @@ function findContainer(document: Document, parentId: unknown): BlockContainer {
   const found = findBlock(document, parentId);
   if (!found) throw new Error(`父 Block 不存在: ${parentId}`);
   const block = found.container.children[found.index];
+  if (
+    block.type === "todo" ||
+    block.type === "toggle" ||
+    (block.type === "heading" && block.is_toggleable === true)
+  ) {
+    block.children ??= [];
+    return block as BlockContainer;
+  }
   if (!("children" in block) || !Array.isArray(block.children)) {
     throw new Error(`父 Block 不能包含子块: ${parentId}`);
   }

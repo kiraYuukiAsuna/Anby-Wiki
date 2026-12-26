@@ -151,10 +151,10 @@ go test ./internal/wikicli \
 ### 方式一：浏览器 OAuth 2.0 PKCE 登录（推荐）
 
 ```sh
-bin/anby-wiki auth login --base-url https://anbywiki.example.com
+bin/anby-wiki auth login --base-url https://anbywiki.example.com [--client-id anby-cli] [--scope ...]
 ```
 
-CLI 启动本机回环回调端口（RFC 8252）并生成 PKCE S256 参数，打开 `/oauth/authorize` 授权确认页；在浏览器确认授权（可选绑定本人或机器 Actor）后自动通过 `POST /oauth/token` 兑换并保存 Access Token 与 Refresh Token。
+CLI 启动本机回环回调端口（RFC 8252）并生成 PKCE S256 参数，打开 `/oauth/authorize` 授权确认页；在浏览器确认授权（可选绑定本人或机器 Actor）后自动通过 `POST /oauth/token` 兑换并保存 Access Token 与 Refresh Token。支持 `--client-id` 与 `--scope` 覆盖默认客户端或权限范围。
 
 ### 方式二：手动一次性授权码兑换（无浏览器/远程环境）
 
@@ -174,12 +174,17 @@ CLI 启动本机回环回调端口（RFC 8252）并生成 PKCE S256 参数，打
 
 - macOS：`~/Library/Application Support/anby-wiki/cli.json`
 - Linux：`~/.config/anby-wiki/cli.json`
+- Windows：`%AppData%\anby-wiki\cli.json`
 
-目录权限为 `0700`，文件权限为 `0600`。可用环境变量覆盖：
+macOS 和 Linux 新建配置目录使用 `0700`，凭据文件使用 `0600`。Windows 在创建文件时设置仅允许当前用户访问的受保护 DACL。指定自定义路径时，请选择本人控制的目录，CLI 不修改已有目录的权限。
+
+可用环境变量覆盖：
 
 - `ANBY_WIKI_CONFIG`
 - `ANBY_WIKI_BASE_URL`
 - `ANBY_WIKI_TOKEN`
+
+保存的凭据仅用于对应的站点地址。覆盖地址后不会将原站点的访问令牌或刷新令牌发送到新站点。显式设置 `ANBY_WIKI_TOKEN` 时只使用该令牌，退出时保留磁盘中的其他凭据。轮换刷新令牌前会检查配置目录，写入失败返回 `config_write_failed`。
 
 授权码只能兑换一次；服务端仅保存授权码与 Refresh Token 的 SHA-256，并在每次 API 请求时实时校验 Access Token 签名、撤销状态、OAuth Scope 及所属 Actor 的实时 RBAC/PageProtection 权限。后台撤销、账号停用或角色撤销立即生效。
 
@@ -318,7 +323,7 @@ bin/anby-wiki collaboration run \
   --page-id 0198... \
   --client-id 0198... \
   --last-sequence 12 \
-  --message '{"type":"presence","cursor":{"block_id":"0198...","selection":"text"}}'
+  --message '{"type":"presence","cursor":{}}'
 ```
 
 复杂消息数组可以通过 `--messages @messages.json` 传入。
@@ -351,13 +356,16 @@ bin/anby-wiki collaboration run \
     {
       "type": "presence",
       "cursor": {
-        "block_id": "0198...",
-        "selection": "text"
+        "version": 1,
+        "anchor": { "block_id": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01", "offset": 2 },
+        "head": { "block_id": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01", "offset": 5 }
       }
     }
   ]
 }
 ```
+
+无选区时发送空对象 `{}`。选区使用 v1 字符光标，偏移量以 UTF-16 代码单元计，详见[协作协议](../contracts/schemas/collaboration/v1/README.md)。
 
 输出中的 snapshot/update 同样以 base64 表示，并包含 durable sequence。
 

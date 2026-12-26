@@ -38,6 +38,14 @@ export async function fetchPageByTitle(title: string): Promise<FetchPageResult> 
 }
 
 /** 按页面 ID 读取当前版本。 */
-export async function fetchPageById(id: string): Promise<FetchPageResult> {
-  return fetchPage(() => readingApi().getPageByID({ id }));
+export async function fetchPageById(
+  id: string,
+  contentMode?: "full" | "sections",
+): Promise<FetchPageResult> {
+  return fetchPage(() =>
+    readingApi().getPageByID({
+      id,
+      ...(contentMode ? { contentMode } : {}),
+    }),
+  );
 }

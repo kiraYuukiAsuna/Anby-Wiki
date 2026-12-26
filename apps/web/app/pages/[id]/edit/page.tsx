@@ -26,7 +26,7 @@ export default function PageEditPage() {
 
   const { data: result, error, isLoading, mutate } = useSWR(
     id ? ["edit-page", id] : null,
-    ([, pageId]) => fetchPageById(pageId),
+    ([, pageId]) => fetchPageById(pageId, "full"),
     {
       revalidateOnFocus: false,
       revalidateOnReconnect: false,

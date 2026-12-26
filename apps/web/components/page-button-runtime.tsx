@@ -15,24 +15,18 @@ import {
   type Block,
   type ButtonAction,
 } from "@/lib/ast/schema";
-import { clientUUID } from "@/lib/client-uuid";
+import { v4 as uuidv4 } from "uuid";
 import { newBlockId } from "@/lib/editor/ids";
 import type { ProposalOperationV1 } from "../../../contracts/generated/typescript";
 
 function decodeActions(button: HTMLButtonElement): ButtonAction[] {
-  const rawJSON = button.dataset.actionsJson;
-  let value: unknown;
-  if (rawJSON) {
-    value = JSON.parse(rawJSON);
-  } else {
-    const encoded = button.dataset.actions;
-    if (!encoded) throw new Error("这个按钮尚未设置操作");
-    const normalized = encoded.replace(/-/g, "+").replace(/_/g, "/");
-    const bytes = Uint8Array.from(atob(normalized), (character) =>
-      character.charCodeAt(0),
-    );
-    value = JSON.parse(new TextDecoder().decode(bytes));
-  }
+  const encoded = button.dataset.actions;
+  if (!encoded) throw new Error("这个按钮尚未设置操作");
+  const normalized = encoded.replace(/-/g, "+").replace(/_/g, "/");
+  const bytes = Uint8Array.from(atob(normalized), (character) =>
+    character.charCodeAt(0),
+  );
+  const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
   return buttonActionSchema.array().min(1).max(10).parse(value);
 }
 
@@ -66,7 +60,7 @@ async function insertBlocks(action: Extract<ButtonAction, { type: "insert_blocks
     : { type: "document" as const, schema_version: 1 as const, children: [] };
   const api = governanceApi();
   const proposal = await api.createProposal({
-    idempotencyKey: clientUUID(),
+    idempotencyKey: uuidv4(),
     createProposalRequest: {
       targetType: "page",
       targetId: action.target_page_id,
@@ -137,9 +131,6 @@ async function executeActions(
       case "insert_blocks":
         await insertBlocks(action);
         break;
-      case "update_dataset_record":
-        toast.warning("这个旧按钮操作已停用");
-        break;
       case "notification":
         showNotification(action);
         break;
@@ -149,7 +140,7 @@ async function executeActions(
           blockId,
           executePageButtonWebhookRequest: {
             actionIndex,
-            executionId: clientUUID(),
+            executionId: uuidv4(),
           },
         });
         toast.success("Webhook 已送达");
@@ -164,7 +155,7 @@ export function PageButtonRuntime({ pageId }: { pageId: string }) {
       const target = event.target;
       if (!(target instanceof Element)) return;
       const button = target.closest<HTMLButtonElement>("[data-page-button]");
-      if (!button || button.disabled) return;
+      if (!button || button.disabled || button.closest(".ast-editor-preview")) return;
       let actions: ButtonAction[];
       try {
         actions = decodeActions(button);

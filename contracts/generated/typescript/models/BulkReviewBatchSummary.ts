@@ -60,7 +60,7 @@ export interface BulkReviewBatchSummary {
      * @type {BulkReviewBatchSummaryForceFullReasonEnum}
      * @memberof BulkReviewBatchSummary
      */
-    forceFullReason?: BulkReviewBatchSummaryForceFullReasonEnum;
+    forceFullReason?: BulkReviewBatchSummaryForceFullReasonEnum | null;
     /**
      *
      * @type {number}
@@ -120,7 +120,7 @@ export interface BulkReviewBatchSummary {
      * @type {Date}
      * @memberof BulkReviewBatchSummary
      */
-    completedAt?: Date;
+    completedAt?: Date | null;
 }
 
 
@@ -193,7 +193,7 @@ export function BulkReviewBatchSummaryFromJSONTyped(json: any, ignoreDiscriminat
         'status': json['status'],
         'samplingMode': json['sampling_mode'],
         'samplePercent': json['sample_percent'],
-        'forceFullReason': json['force_full_reason'] == null ? undefined : json['force_full_reason'],
+        'forceFullReason': json['force_full_reason'] === undefined ? undefined : json['force_full_reason'] === null ? null : json['force_full_reason'],
         'waveSize': json['wave_size'],
         'currentWave': json['current_wave'],
         'itemCount': json['item_count'],
@@ -203,7 +203,7 @@ export function BulkReviewBatchSummaryFromJSONTyped(json: any, ignoreDiscriminat
         'appliedCount': json['applied_count'],
         'failedCount': json['failed_count'],
         'createdAt': (new Date(json['created_at'])),
-        'completedAt': json['completed_at'] == null ? undefined : (new Date(json['completed_at'])),
+        'completedAt': json['completed_at'] === undefined ? undefined : json['completed_at'] === null ? null : (new Date(json['completed_at'])),
     };
 }
 

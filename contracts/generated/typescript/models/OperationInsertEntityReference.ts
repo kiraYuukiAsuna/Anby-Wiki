@@ -13,13 +13,13 @@
  */
 
 import { mapValues } from '../runtime';
-import type { OperationTarget } from './OperationTarget';
+import type { OperationInsertEntityReferenceAllOfTarget } from './OperationInsertEntityReferenceAllOfTarget';
 import {
-    OperationTargetFromJSON,
-    OperationTargetFromJSONTyped,
-    OperationTargetToJSON,
-    OperationTargetToJSONTyped,
-} from './OperationTarget';
+    OperationInsertEntityReferenceAllOfTargetFromJSON,
+    OperationInsertEntityReferenceAllOfTargetFromJSONTyped,
+    OperationInsertEntityReferenceAllOfTargetToJSON,
+    OperationInsertEntityReferenceAllOfTargetToJSONTyped,
+} from './OperationInsertEntityReferenceAllOfTarget';
 import type { OperationBase } from './OperationBase';
 import {
     OperationBaseFromJSON,
@@ -68,10 +68,10 @@ export interface OperationInsertEntityReference {
     base: OperationBase;
     /**
      *
-     * @type {OperationTarget}
+     * @type {OperationInsertEntityReferenceAllOfTarget}
      * @memberof OperationInsertEntityReference
      */
-    target: OperationTarget;
+    target: OperationInsertEntityReferenceAllOfTarget;
     /**
      *
      * @type {string}
@@ -148,7 +148,7 @@ export function OperationInsertEntityReferenceFromJSONTyped(json: any, ignoreDis
         'schemaVersion': json['schema_version'],
         'operationType': json['operation_type'],
         'base': OperationBaseFromJSON(json['base']),
-        'target': OperationTargetFromJSON(json['target']),
+        'target': OperationInsertEntityReferenceAllOfTargetFromJSON(json['target']),
         'expectedHash': json['expected_hash'],
         'evidence': ((json['evidence'] as Array<any>).map(OperationEvidenceFromJSON)),
         'risk': OperationRiskFromJSON(json['risk']),
@@ -170,7 +170,7 @@ export function OperationInsertEntityReferenceToJSONTyped(value?: OperationInser
         'schema_version': value['schemaVersion'],
         'operation_type': value['operationType'],
         'base': OperationBaseToJSON(value['base']),
-        'target': OperationTargetToJSON(value['target']),
+        'target': OperationInsertEntityReferenceAllOfTargetToJSON(value['target']),
         'expected_hash': value['expectedHash'],
         'evidence': ((value['evidence'] as Array<any>).map(OperationEvidenceToJSON)),
         'risk': OperationRiskToJSON(value['risk']),

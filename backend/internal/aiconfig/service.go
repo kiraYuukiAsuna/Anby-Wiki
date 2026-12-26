@@ -78,26 +78,6 @@ func (s *Service) Runtime(ctx context.Context, wikiID uuid.UUID) (*RuntimeConfig
 	}, nil
 }
 
-func (s *Service) Available(ctx context.Context, wikiID uuid.UUID) (bool, error) {
-	stored, err := s.repo.Get(ctx, nil, wikiID)
-	if errors.Is(err, ErrNotConfigured) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if err := validateStored(stored); err != nil {
-		return false, err
-	}
-	if !stored.Enabled {
-		return false, nil
-	}
-	if _, err := s.cipher.decrypt(stored.APIKeyCiphertext); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
 func (s *Service) Update(ctx context.Context, params UpdateParams) (*Config, error) {
 	params.Provider = strings.TrimSpace(params.Provider)
 	params.BaseURL = strings.TrimRight(strings.TrimSpace(params.BaseURL), "/")

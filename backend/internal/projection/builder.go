@@ -152,25 +152,58 @@ func RevisionAST(ctx context.Context, q db.Querier, revisionID uuid.UUID) (*ast.
 	return doc, nil
 }
 
-// HandleRebuildEvent 是 Builder.HandleEvent 的通用实现：单事务内读取页面当前
-// Revision 并调用 b.Rebuild 后提交。具体 Builder 可直接以它实现 HandleEvent；
-// 页面未发布时返回错误（正常由 WithVersionGuard 先行拦截为 stale-skip）。
+type expectedRevisionKey struct{}
+
+func withExpectedRevision(ctx context.Context, revID uuid.UUID) context.Context {
+	return context.WithValue(ctx, expectedRevisionKey{}, revID)
+}
+
+func expectedRevisionFrom(ctx context.Context) *uuid.UUID {
+	if revID, ok := ctx.Value(expectedRevisionKey{}).(uuid.UUID); ok && revID != uuid.Nil {
+		return &revID
+	}
+	return nil
+}
+
+// HandleRebuildEvent 是 Builder.HandleEvent 的通用实现：单事务内对页面加 FOR SHARE 锁、
+// 读取页面当前 Revision 并调用 b.Rebuild 后提交。若上下文携带版本防护期望的 revision_id，
+// 则在锁内复核并同事务写入 projection_state，消除并发发布时的 TOCTOU 覆盖竞态。
 func HandleRebuildEvent(ctx context.Context, pool *pgxpool.Pool, b Builder, pageID uuid.UUID) error {
+	return handleRebuildEvent(ctx, pool, b, pageID, expectedRevisionFrom(ctx))
+}
+
+func handleRebuildEvent(ctx context.Context, pool *pgxpool.Pool, b Builder, pageID uuid.UUID, expectedRevID *uuid.UUID) error {
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return fmt.Errorf("projection: 开启重建事务失败: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	revID, ok, err := currentRevision(ctx, tx, pageID)
-	if err != nil {
-		return err
-	}
-	if !ok {
+	var current *uuid.UUID
+	var deletedAt any
+	err = tx.QueryRow(ctx,
+		`SELECT current_revision_id, deleted_at FROM page WHERE id = $1 FOR SHARE`, pageID).
+		Scan(&current, &deletedAt)
+	if errors.Is(err, pgx.ErrNoRows) || deletedAt != nil || current == nil {
+		if expectedRevID != nil {
+			return errStaleEvent
+		}
 		return fmt.Errorf("projection: 页面 %s 不存在或从未发布，无法重建", pageID)
+	}
+	if err != nil {
+		return fmt.Errorf("projection: 锁定页面当前 Revision 失败: %w", err)
+	}
+	revID := *current
+	if expectedRevID != nil && revID != *expectedRevID {
+		return errStaleEvent
 	}
 	if err := b.Rebuild(ctx, tx, pageID, revID); err != nil {
 		return fmt.Errorf("projection: Builder %q 重建页面 %s 失败: %w", b.Type(), pageID, err)
+	}
+	if expectedRevID != nil {
+		if err := UpsertState(ctx, tx, OKState(AggregateTypePage, pageID, b.Type(), revID)); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("projection: 提交重建事务失败: %w", err)
@@ -227,7 +260,7 @@ func (g *guardedBuilder) HandleEvent(ctx context.Context, event Event) error {
 	if stale {
 		return errStaleEvent
 	}
-	if err := g.inner.HandleEvent(ctx, event); err != nil {
+	if err := g.inner.HandleEvent(withExpectedRevision(ctx, revID), event); err != nil {
 		return err
 	}
 	stale, err = g.isStale(ctx, event, revID, "处理后")

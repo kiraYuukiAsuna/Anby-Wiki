@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -45,8 +47,9 @@ type oauthClientReauthRequest struct {
 
 // oauthServerMetadata serves RFC 8414 Authorization Server Metadata.
 func (a *AuthAPI) oauthServerMetadata(w http.ResponseWriter, r *http.Request) {
-	origin := requestExternalOrigin(r)
-	w.Header().Set("Cache-Control", "public, max-age=300")
+	origin := requestExternalOrigin(r, a.trustedProxies)
+	w.Header().Set("Vary", "Host")
+	w.Header().Set("Cache-Control", "private, no-store")
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"issuer":                                origin,
 		"authorization_endpoint":                origin + "/oauth/authorize",
@@ -110,7 +113,6 @@ func (a *AuthAPI) decideOAuthAuthorize(w http.ResponseWriter, r *http.Request) {
 	if !decodeAuthJSON(w, r, &input) {
 		return
 	}
-	input.UserAgent = r.UserAgent()
 	result, err := a.service.DecideOAuthAuthorize(r.Context(), principal, input)
 	if err != nil {
 		writeOAuthOrSecurityError(w, r, err)
@@ -438,22 +440,55 @@ func oauthClientError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-func requestExternalOrigin(r *http.Request) string {
+func requestExternalOrigin(r *http.Request, trustedProxies map[string]struct{}) string {
+	trusted := false
+	if len(trustedProxies) > 0 {
+		peerIP, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			peerIP = r.RemoteAddr
+		}
+		if parsed := net.ParseIP(peerIP); parsed != nil {
+			_, trusted = trustedProxies[parsed.String()]
+		}
+	}
 	scheme := "http"
-	if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto == "https" || proto == "http" {
-		scheme = proto
-	} else if r.TLS != nil {
+	if r.TLS != nil {
 		scheme = "https"
 	}
-	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+	if trusted {
+		if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto == "https" || proto == "http" {
+			scheme = proto
+		}
+	}
+	host := ""
+	if trusted {
+		candidate := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+		if comma := strings.IndexByte(candidate, ','); comma > 0 {
+			candidate = strings.TrimSpace(candidate[:comma])
+		}
+		if validExternalHost(candidate) {
+			host = candidate
+		}
+	}
 	if host == "" {
-		host = strings.TrimSpace(r.Host)
+		candidate := strings.TrimSpace(r.Host)
+		if validExternalHost(candidate) {
+			host = candidate
+		}
 	}
 	if host == "" {
 		host = "localhost:8080"
 	}
-	if comma := strings.IndexByte(host, ','); comma > 0 {
-		host = strings.TrimSpace(host[:comma])
-	}
 	return scheme + "://" + host
+}
+
+func validExternalHost(host string) bool {
+	if host == "" || len(host) > 255 {
+		return false
+	}
+	if strings.ContainsAny(host, " \t\r\n/@\\?#") {
+		return false
+	}
+	parsed, err := url.Parse("http://" + host)
+	return err == nil && parsed.Host == host && parsed.Hostname() != ""
 }

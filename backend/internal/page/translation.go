@@ -159,7 +159,8 @@ func (s *Service) CompleteTranslation(ctx context.Context, t Translation, title 
 		if err != nil {
 			return err
 		}
-		if t.EventID == uuid.Nil || current == nil || current.EventID != t.EventID || current.TargetPageID != nil {
+		if t.EventID == uuid.Nil || current == nil || current.EventID != t.EventID ||
+			current.TargetPageID != nil || current.Status != "pending" {
 			return nil
 		}
 		if source.DeletedAt != nil {

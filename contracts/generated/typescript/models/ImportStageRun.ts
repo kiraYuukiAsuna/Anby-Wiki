@@ -56,19 +56,19 @@ export interface ImportStageRun {
      * @type {string}
      * @memberof ImportStageRun
      */
-    inputHash?: string;
+    inputHash?: string | null;
     /**
      *
      * @type {string}
      * @memberof ImportStageRun
      */
-    outputHash?: string;
+    outputHash?: string | null;
     /**
      *
      * @type {ImportFailure}
      * @memberof ImportStageRun
      */
-    error?: ImportFailure;
+    error?: ImportFailure | null;
     /**
      *
      * @type {Date}
@@ -80,7 +80,7 @@ export interface ImportStageRun {
      * @type {Date}
      * @memberof ImportStageRun
      */
-    finishedAt?: Date;
+    finishedAt?: Date | null;
 }
 
 
@@ -137,11 +137,11 @@ export function ImportStageRunFromJSONTyped(json: any, ignoreDiscriminator: bool
         'importRunId': json['import_run_id'],
         'stage': json['stage'],
         'status': json['status'],
-        'inputHash': json['input_hash'] == null ? undefined : json['input_hash'],
-        'outputHash': json['output_hash'] == null ? undefined : json['output_hash'],
-        'error': json['error'] == null ? undefined : ImportFailureFromJSON(json['error']),
+        'inputHash': json['input_hash'] === undefined ? undefined : json['input_hash'] === null ? null : json['input_hash'],
+        'outputHash': json['output_hash'] === undefined ? undefined : json['output_hash'] === null ? null : json['output_hash'],
+        'error': json['error'] === undefined ? undefined : json['error'] === null ? null : ImportFailureFromJSON(json['error']),
         'startedAt': (new Date(json['started_at'])),
-        'finishedAt': json['finished_at'] == null ? undefined : (new Date(json['finished_at'])),
+        'finishedAt': json['finished_at'] === undefined ? undefined : json['finished_at'] === null ? null : (new Date(json['finished_at'])),
     };
 }
 

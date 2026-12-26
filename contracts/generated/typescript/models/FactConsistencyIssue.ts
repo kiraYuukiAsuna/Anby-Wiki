@@ -48,19 +48,19 @@ export interface FactConsistencyIssue {
      * @type {string}
      * @memberof FactConsistencyIssue
      */
-    propertyId: string;
+    propertyId: string | null;
     /**
      *
      * @type {string}
      * @memberof FactConsistencyIssue
      */
-    propertyKey: string;
+    propertyKey: string | null;
     /**
      *
      * @type {string}
      * @memberof FactConsistencyIssue
      */
-    propertyName: string;
+    propertyName: string | null;
     /**
      *
      * @type {string}
@@ -114,7 +114,7 @@ export interface FactConsistencyIssue {
      * @type {Date}
      * @memberof FactConsistencyIssue
      */
-    resolvedAt: Date;
+    resolvedAt: Date | null;
 }
 
 
@@ -197,7 +197,7 @@ export function FactConsistencyIssueFromJSONTyped(json: any, ignoreDiscriminator
         'status': json['status'],
         'detectedAt': (new Date(json['detected_at'])),
         'lastCheckedAt': (new Date(json['last_checked_at'])),
-        'resolvedAt': (new Date(json['resolved_at'])),
+        'resolvedAt': (json['resolved_at'] == null ? null : new Date(json['resolved_at'])),
     };
 }
 
@@ -227,7 +227,7 @@ export function FactConsistencyIssueToJSONTyped(value?: FactConsistencyIssue | n
         'status': value['status'],
         'detected_at': value['detectedAt'].toISOString(),
         'last_checked_at': value['lastCheckedAt'].toISOString(),
-        'resolved_at': value['resolvedAt'].toISOString(),
+        'resolved_at': value['resolvedAt'] == null ? value['resolvedAt'] : value['resolvedAt'].toISOString(),
     };
 }
 

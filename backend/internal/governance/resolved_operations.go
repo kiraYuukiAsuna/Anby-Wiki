@@ -18,20 +18,30 @@ func applyConflictResolutions(
 	conflicts []MergeConflict,
 ) ([]OperationV1, error) {
 	byBlock := make(map[string]resolutionPayload)
+	var revisionLevel *resolutionPayload
 	for _, conflict := range conflicts {
-		if conflict.TargetBlockID == nil || conflict.Status == ConflictOpen ||
-			len(conflict.Resolution) == 0 {
+		if conflict.Status == ConflictOpen || len(conflict.Resolution) == 0 {
 			continue
 		}
 		var resolution resolutionPayload
 		if err := json.Unmarshal(conflict.Resolution, &resolution); err != nil {
 			return nil, err
 		}
-		byBlock[*conflict.TargetBlockID] = resolution
+		if conflict.TargetBlockID != nil {
+			byBlock[*conflict.TargetBlockID] = resolution
+		} else if conflict.ConflictType == ConflictRevision {
+			copyRes := resolution
+			revisionLevel = &copyRes
+		}
 	}
 	result := make([]OperationV1, 0, len(operations))
+	rewrittenBlocks := make(map[string]bool)
 	for _, operation := range operations {
 		if operation.Target.BlockID == nil {
+			if revisionLevel != nil &&
+				(revisionLevel.Choice == ResolutionChooseCurrent || revisionLevel.Choice == ResolutionDismiss) {
+				continue
+			}
 			result = append(result, operation)
 			continue
 		}
@@ -44,15 +54,18 @@ func applyConflictResolutions(
 		case ResolutionChooseCurrent, ResolutionDismiss:
 			continue
 		case ResolutionChooseProposed:
-			location, found := ast.FindBlock(current, *operation.Target.BlockID)
-			if !found {
-				return nil, ErrPatchTargetNotFound
+			if operation.ExpectedHash != nil && !rewrittenBlocks[*operation.Target.BlockID] {
+				location, found := ast.FindBlock(current, *operation.Target.BlockID)
+				if !found {
+					return nil, ErrPatchTargetNotFound
+				}
+				hash, err := BlockHash(location.Block)
+				if err != nil {
+					return nil, err
+				}
+				operation.ExpectedHash = &hash
+				rewrittenBlocks[*operation.Target.BlockID] = true
 			}
-			hash, err := BlockHash(location.Block)
-			if err != nil {
-				return nil, err
-			}
-			operation.ExpectedHash = &hash
 			result = append(result, operation)
 		default:
 			return nil, ErrInvalidResolution

@@ -107,6 +107,56 @@ func (s *AuthorizationService) CheckReadPage(ctx context.Context, actorID, wikiI
 	return ErrPermissionDenied
 }
 
+func (s *AuthorizationService) CheckReadAssetRevision(
+	ctx context.Context,
+	actorID, wikiID, revisionID uuid.UUID,
+) error {
+	var actorType, status string
+	if err := s.pool.QueryRow(ctx, `SELECT actor_type,status FROM actor WHERE id=$1`, actorID).Scan(&actorType, &status); err != nil {
+		return ErrInvalidActor
+	}
+	if status != "active" {
+		return ErrInvalidActor
+	}
+	if actorType == "system" {
+		return nil
+	}
+	if actorType != "human" && actorType != "ai" && actorType != "import" {
+		return ErrPermissionDenied
+	}
+	hasWikiAccess, err := s.HasWikiAccess(ctx, actorID, wikiID)
+	if err != nil {
+		return err
+	}
+	if hasWikiAccess {
+		return nil
+	}
+	if actorType == authdomain.ActorTypeAI || actorType == authdomain.ActorTypeImport {
+		return ErrPermissionDenied
+	}
+	// Single-page guests may only read assets referenced by pages shared with them.
+	var referenced bool
+	err = s.pool.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1
+		FROM page_share ps
+		JOIN page p ON p.id=ps.page_id
+		JOIN revision r ON r.id=p.current_revision_id
+		JOIN content_snapshot cs ON cs.id=r.content_snapshot_id
+		WHERE ps.actor_id=$1 AND p.wiki_id=$2 AND p.deleted_at IS NULL
+		  AND (
+		    (cs.storage_tier='hot' AND position($3 in cs.ast_json::text) > 0)
+		    OR cs.storage_tier='cold'
+		  )
+	)`, actorID, wikiID, revisionID.String()).Scan(&referenced)
+	if err != nil {
+		return err
+	}
+	if referenced {
+		return nil
+	}
+	return ErrPermissionDenied
+}
+
 func (s *AuthorizationService) HasWikiAccess(ctx context.Context, actorID, wikiID uuid.UUID) (bool, error) {
 	var allowed bool
 	err := s.pool.QueryRow(ctx, `SELECT EXISTS(

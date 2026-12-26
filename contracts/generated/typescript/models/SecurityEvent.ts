@@ -30,25 +30,25 @@ export interface SecurityEvent {
      * @type {string}
      * @memberof SecurityEvent
      */
-    actorId?: string;
+    actorId?: string | null;
     /**
      *
      * @type {string}
      * @memberof SecurityEvent
      */
-    targetActorId?: string;
+    targetActorId?: string | null;
     /**
      * 操作账号当前用户名，已删除或非本地账号时为空
      * @type {string}
      * @memberof SecurityEvent
      */
-    actorUsername?: string;
+    actorUsername?: string | null;
     /**
      * 目标账号当前用户名，已删除或非本地账号时为空
      * @type {string}
      * @memberof SecurityEvent
      */
-    targetUsername?: string;
+    targetUsername?: string | null;
     /**
      *
      * @type {string}
@@ -84,10 +84,10 @@ export function SecurityEventFromJSONTyped(json: any, ignoreDiscriminator: boole
     return {
 
         'id': json['id'],
-        'actorId': json['actor_id'] == null ? undefined : json['actor_id'],
-        'targetActorId': json['target_actor_id'] == null ? undefined : json['target_actor_id'],
-        'actorUsername': json['actor_username'] == null ? undefined : json['actor_username'],
-        'targetUsername': json['target_username'] == null ? undefined : json['target_username'],
+        'actorId': json['actor_id'] === undefined ? undefined : json['actor_id'] === null ? null : json['actor_id'],
+        'targetActorId': json['target_actor_id'] === undefined ? undefined : json['target_actor_id'] === null ? null : json['target_actor_id'],
+        'actorUsername': json['actor_username'] === undefined ? undefined : json['actor_username'] === null ? null : json['actor_username'],
+        'targetUsername': json['target_username'] === undefined ? undefined : json['target_username'] === null ? null : json['target_username'],
         'action': json['action'],
         'createdAt': (new Date(json['created_at'])),
     };

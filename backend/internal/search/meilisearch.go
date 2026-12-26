@@ -136,7 +136,7 @@ func (a *MeilisearchAdapter) EnsureIndex(ctx context.Context) error {
 			"display_title", "normalized_title", "aliases", "body", "entity_id",
 			"entity_type", "entity_terms",
 		},
-		"filterableAttributes": []string{"wiki_id", "namespace", "language", "entity_type"},
+		"filterableAttributes": []string{"wiki_id", "page_id", "namespace", "language", "entity_type"},
 		"sortableAttributes":   []string{},
 		"pagination":           map[string]int{"maxTotalHits": 100000},
 		"faceting":             map[string]int{"maxValuesPerFacet": 100},
@@ -229,6 +229,9 @@ func (a *MeilisearchAdapter) Search(ctx context.Context, query Query) (Result, e
 	if query.Mode != ModeKeyword && a.semanticEmbedder == "" {
 		return Result{}, ErrSemanticUnavailable
 	}
+	if query.WikiID == uuid.Nil {
+		return Result{}, ErrInvalidQuery
+	}
 	if query.Namespace != "" && a.namespaceExists != nil {
 		exists, err := a.namespaceExists(ctx, query.WikiID, query.Namespace)
 		if err != nil {
@@ -238,7 +241,7 @@ func (a *MeilisearchAdapter) Search(ctx context.Context, query Query) (Result, e
 			return Result{}, ErrNamespaceNotFound
 		}
 	}
-	if query.Text == "" {
+	if query.Text == "" || (query.AllowedPageIDs != nil && len(query.AllowedPageIDs) == 0) {
 		return emptyResult(query.Mode), nil
 	}
 	attributes := meiliSearchableAttributes(query.Fields)
@@ -355,15 +358,24 @@ func meiliSearchableAttributes(fields []Field) []string {
 }
 
 func meiliFilter(query Query) string {
-	filters := make([]string, 0, 4)
+	filters := make([]string, 0, 5)
 	if query.WikiID != uuid.Nil {
 		filters = append(filters, "wiki_id = "+strconv.Quote(query.WikiID.String()))
 	}
-	for field, value := range map[string]string{
-		"namespace": query.Namespace, "language": query.Language, "entity_type": query.EntityType,
+	if len(query.AllowedPageIDs) > 0 {
+		quoted := make([]string, 0, len(query.AllowedPageIDs))
+		for _, pageID := range query.AllowedPageIDs {
+			quoted = append(quoted, strconv.Quote(pageID.String()))
+		}
+		filters = append(filters, "page_id IN ["+strings.Join(quoted, ", ")+"]")
+	}
+	for _, entry := range []struct{ field, value string }{
+		{"namespace", query.Namespace},
+		{"language", query.Language},
+		{"entity_type", query.EntityType},
 	} {
-		if value != "" {
-			filters = append(filters, field+" = "+strconv.Quote(value))
+		if entry.value != "" {
+			filters = append(filters, entry.field+" = "+strconv.Quote(entry.value))
 		}
 	}
 	return strings.Join(filters, " AND ")

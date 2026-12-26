@@ -145,7 +145,7 @@ func TestWebImportActorE2E(t *testing.T) {
 			if wikiID != owner.WikiID {
 				t.Error("model runtime left the human initiator's Wiki")
 			}
-			return RunnerRuntime{Available: true, Model: "test"}, nil
+			return RunnerRuntime{Available: true, Model: "test", MaxInputTokens: 128000}, nil
 		},
 	})
 	raw := func(value any) json.RawMessage {
@@ -353,6 +353,6 @@ func TestWebImportActorE2E(t *testing.T) {
 	done := detail(human.ID)
 	proposal, err := governanceRepo.GetProposal(ctx, nil, *done.Job.ProposalID)
 	if err != nil || proposal.CreatedBy != owner.ActorID || done.Job.AuthorActorID != owner.ActorID {
-		t.Fatalf("legacy human import changed identity: %v", err)
+		t.Fatalf("human import changed identity: %v", err)
 	}
 }

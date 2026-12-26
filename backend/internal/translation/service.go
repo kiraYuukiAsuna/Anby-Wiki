@@ -41,11 +41,14 @@ func (s *Service) Run(ctx context.Context, pageID, eventID uuid.UUID) (resultErr
 	if err != nil {
 		return err
 	}
-	if t == nil || t.EventID != eventID || t.TargetPageID != nil {
+	if t == nil || t.EventID != eventID || t.TargetPageID != nil || t.Status != "pending" {
 		return nil
 	}
 	defer func() {
-		if resultErr != nil {
+		// Only mark failed immediately on non-transient/terminal errors;
+		// transient provider/network errors retry through Outbox, and dead-lettering
+		// automatically surfaces status='failed' in page.Service.Translation.
+		if resultErr != nil && isPermanentTranslationError(resultErr) {
 			if err := s.Pages.FailTranslation(ctx, pageID, eventID); err != nil {
 				resultErr = errors.Join(resultErr, err)
 			}
@@ -76,7 +79,8 @@ func (s *Service) Run(ctx context.Context, pageID, eventID uuid.UUID) (resultErr
 		}
 		return s.Auth.CheckCreateTx(ctx, tx, t.RequestedBy, p.WikiID, p.NamespaceID, normalized)
 	}
-	err = s.Pages.CompleteTranslation(ctx, *t, title, document, authorize)
+	baseTitle := trimTitleRunes(title, page.MaxTitleLength)
+	err = s.Pages.CompleteTranslation(ctx, *t, baseTitle, document, authorize)
 	label := "English"
 	if t.TargetLanguage == "zh-Hans" {
 		label = "中文"
@@ -86,14 +90,33 @@ func (s *Service) Run(ctx context.Context, pageID, eventID uuid.UUID) (resultErr
 			break
 		}
 		// Keep proper-name titles readable; disambiguate an occupied language suffix by source ID.
-		runes := []rune(title)
-		if len(runes) > 255-len([]rune(suffix)) {
-			runes = runes[:255-len([]rune(suffix))]
-		}
-		err = s.Pages.CompleteTranslation(ctx, *t, string(runes)+suffix, document, authorize)
+		err = s.Pages.CompleteTranslation(ctx, *t, trimTitleRunes(title, page.MaxTitleLength-len([]rune(suffix)))+suffix, document, authorize)
 	}
 
 	return err
+}
+
+func trimTitleRunes(title string, limit int) string {
+	runes := []rune(title)
+	if len(runes) <= limit {
+		return title
+	}
+	return string(runes[:limit])
+}
+
+func isPermanentTranslationError(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ai.ErrTimeout) {
+		return false
+	}
+	var providerErr *ai.ProviderError
+	if errors.As(err, &providerErr) {
+		return !providerErr.Temporary
+	}
+	return errors.Is(err, governance.ErrPermissionDenied) ||
+		errors.Is(err, page.ErrInvalidTranslation) ||
+		errors.Is(err, page.ErrPageNotFound) ||
+		errors.Is(err, page.ErrInvalidActor) ||
+		errors.Is(err, page.ErrActorNotAllowed)
 }
 
 type slot struct {
@@ -119,7 +142,9 @@ func textSlots(value any, slots *[]slot, restore *[]func()) {
 				}
 			}
 		}
-		if kind == "inline_code" || kind == "math" {
+		if kind == "inline_code" || kind == "math" ||
+			kind == "mention" || kind == "date_mention" ||
+			kind == "citation_reference" || kind == "claim_reference" {
 			return
 		}
 		for _, key := range []string{"text", "display_text", "alt_text", "caption", "title", "label", "confirmation", "description", "message"} {

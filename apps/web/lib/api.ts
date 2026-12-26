@@ -29,7 +29,7 @@ import {
   type ConfigurationParameters,
   type Middleware,
 } from "../../../contracts/generated/typescript";
-import { clientUUID } from "@/lib/client-uuid";
+import { v4 as uuidv4 } from "uuid";
 import {
   clearStoredTokens,
   ensureValidAccessToken,
@@ -56,7 +56,7 @@ export function getBaseUrl(): string {
 
 /** 生成请求 ID，用于全链路追踪（trace/log 关联）。 */
 export function makeRequestId(): string {
-  return clientUUID();
+  return uuidv4();
 }
 
 export interface ApiErrorBody {
@@ -188,19 +188,32 @@ const authAndRequestMiddleware: Middleware = {
     if (
       response.status === 401 &&
       typeof window !== "undefined" &&
-      !isPublicAuthPath(url) &&
-      readStoredTokens()?.refreshToken
+      !isPublicAuthPath(url)
     ) {
-      const refreshedToken = await ensureValidAccessToken(getBaseUrl(), true);
-      if (refreshedToken) {
+      const session = readStoredTokens();
+      const sentAuth = new Headers(init.headers).get("Authorization");
+      let retryToken: string | null = null;
+      if (session?.refreshToken && sentAuth === `Bearer ${session.accessToken}`) {
+        retryToken = await ensureValidAccessToken(getBaseUrl(), true);
+      } else if (
+        session &&
+        sentAuth?.startsWith("Bearer ") &&
+        sentAuth !== `Bearer ${session.accessToken}` &&
+        session.accessExpiresAt > Date.now()
+      ) {
+        // Another concurrent request already rotated the access token while this
+        // request was in flight; retry once with the fresh token.
+        retryToken = session.accessToken;
+      }
+      if (retryToken) {
         const retryHeaders = new Headers(init.headers);
-        retryHeaders.set("Authorization", `Bearer ${refreshedToken}`);
+        retryHeaders.set("Authorization", `Bearer ${retryToken}`);
         retryHeaders.set("X-Request-ID", makeRequestId());
         const retryResponse = await fetch(url, {
           ...init,
           headers: retryHeaders,
         });
-        if (retryResponse.status === 401) {
+        if (retryResponse.status === 401 && readStoredTokens()?.accessToken === retryToken) {
           clearStoredTokens();
         }
         return retryResponse;

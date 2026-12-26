@@ -22,6 +22,7 @@ import (
 
 const (
 	defaultRequestBodyLimit int64 = 2 << 20
+	assetRequestBodyLimit   int64 = maxAssetUploadBytes + (1 << 20)
 	uploadRequestBodyLimit  int64 = importer.DefaultMaxSourceBytes + (1 << 20)
 	generalBucket                 = "general"
 	authBucket                    = "auth"
@@ -59,9 +60,9 @@ func requestIDFrom(ctx context.Context) string {
 	return httpx.RequestIDFrom(ctx)
 }
 
-// Authentication resolves a server-side session or an explicitly enabled
+// Authentication resolves an OAuth 2.0 Bearer token or an explicitly enabled
 // development actor header and stores only identity in context.
-func Authentication(authenticator *authdomain.Authenticator, testHeaderFallback bool) func(http.Handler) http.Handler {
+func Authentication(authenticator *authdomain.Authenticator) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasPrefix(r.URL.Path, "/api/v1/auth/") ||
@@ -87,17 +88,22 @@ func Authentication(authenticator *authdomain.Authenticator, testHeaderFallback 
 					httpx.WriteError(w, r, http.StatusInternalServerError, httpx.CodeInternal, "认证服务暂时不可用")
 					return
 				}
+				// If a stale X-Wiki-ID was sent to /auth/session (e.g. removed from
+				// a shared wiki), fall back to the caller's home wiki so session
+				// inspection still returns their valid account and remaining wikis.
+				if !ok && r.Method == http.MethodGet &&
+					r.URL.Path == "/api/v1/auth/session" &&
+					r.Header.Get(authdomain.WikiContextHeader) != "" {
+					principal, ok, err = authenticator.Authenticate(
+						r.Context(), requestWithoutWikiContext(r),
+					)
+					if err != nil {
+						httpx.WriteError(w, r, http.StatusInternalServerError, httpx.CodeInternal, "认证服务暂时不可用")
+						return
+					}
+				}
 				if ok {
 					r = r.WithContext(authdomain.WithPrincipal(r.Context(), principal))
-				}
-			} else if testHeaderFallback {
-				// Existing handler tests have no auth database assembly. This
-				// branch is unreachable from main because it always sets Env.
-				if actorID, err := uuid.Parse(r.Header.Get(authdomain.DevActorHeader)); err == nil {
-					r = r.WithContext(authdomain.WithPrincipal(r.Context(), authdomain.Principal{
-						ActorID: actorID,
-						Method:  authdomain.MethodTestHeader,
-					}))
 				}
 			}
 			next.ServeHTTP(w, r)
@@ -302,7 +308,8 @@ type RateLimitConfig struct {
 // reads and credential management share the ordinary API quota.
 func bucketFor(method, path string) (string, bool) {
 	switch {
-	case method == http.MethodPost && path == "/api/v1/import-jobs/uploads":
+	case method == http.MethodPost &&
+		(path == "/api/v1/import-jobs/uploads" || path == "/api/v1/assets"):
 		return uploadBucket, true
 	case method == http.MethodPost &&
 		(path == "/api/v1/auth/login" ||
@@ -398,8 +405,11 @@ func SecurityHeaders(next http.Handler) http.Handler {
 func RequestBodyLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := defaultRequestBodyLimit
-		if r.URL.Path == "/api/v1/import-jobs/uploads" {
+		switch {
+		case r.URL.Path == "/api/v1/import-jobs/uploads":
 			limit = uploadRequestBodyLimit
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/assets":
+			limit = assetRequestBodyLimit
 		}
 		if r.ContentLength > limit {
 			httpx.WriteError(w, r, http.StatusRequestEntityTooLarge, httpx.CodeBadRequest,

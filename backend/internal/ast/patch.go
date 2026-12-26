@@ -155,16 +155,22 @@ func applyMove(doc *Document, p Patch) error {
 		return patchErrorf(p.Op, "目标 Block 不存在: %s", p.ID)
 	}
 	// 先摘除：移动到自身子树内时，目标父已随子树脱离文档，findParent 报父不存在。
+	// 任一步校验失败时先回滚摘除，避免 ApplyPatchInPlace 破坏调用方 Document。
 	moving := loc.Block
 	siblings := siblingsOf(doc, loc)
 	*siblings = append((*siblings)[:loc.Index], (*siblings)[loc.Index+1:]...)
+	restore := func() {
+		*siblings = insertAt(*siblings, loc.Index, moving)
+	}
 
 	parent, err := findParent(doc, p.Op, p.ParentID)
 	if err != nil {
+		restore()
 		return err
 	}
 	children := childrenOf(doc, parent)
 	if p.Index < 0 || p.Index > len(*children) {
+		restore()
 		return patchErrorf(p.Op, "索引越界: index=%d, children 长度=%d", p.Index, len(*children))
 	}
 	*children = insertAt(*children, p.Index, moving)
@@ -234,12 +240,7 @@ func CloneBlock(b *Block) *Block {
 		out.Actions = make([]ButtonAction, len(b.Actions))
 		for i, a := range b.Actions {
 			ac := a
-			if a.EntityID != nil {
-				id := *a.EntityID
-				ac.EntityID = &id
-			}
 			ac.Blocks = cloneBlocks(a.Blocks)
-			ac.Values = slices.Clone(a.Values)
 			ac.Payload = slices.Clone(a.Payload)
 			out.Actions[i] = ac
 		}

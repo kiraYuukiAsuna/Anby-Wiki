@@ -24,13 +24,13 @@ export interface CreatePageProtectionRequest {
      * @type {string}
      * @memberof CreatePageProtectionRequest
      */
-    pageId?: string;
+    pageId?: string | null;
     /**
      * create 标题范围；服务端在当前 Wiki 内解析为 Namespace ID
      * @type {string}
      * @memberof CreatePageProtectionRequest
      */
-    namespaceKey?: string;
+    namespaceKey?: string | null;
     /**
      * create 标题范围；服务端统一规范化
      * @type {string}
@@ -54,7 +54,7 @@ export interface CreatePageProtectionRequest {
      * @type {Date}
      * @memberof CreatePageProtectionRequest
      */
-    expiresAt?: Date;
+    expiresAt?: Date | null;
 }
 
 
@@ -91,12 +91,12 @@ export function CreatePageProtectionRequestFromJSONTyped(json: any, ignoreDiscri
     }
     return {
 
-        'pageId': json['page_id'] == null ? undefined : json['page_id'],
-        'namespaceKey': json['namespace_key'] == null ? undefined : json['namespace_key'],
+        'pageId': json['page_id'] === undefined ? undefined : json['page_id'] === null ? null : json['page_id'],
+        'namespaceKey': json['namespace_key'] === undefined ? undefined : json['namespace_key'] === null ? null : json['namespace_key'],
         'normalizedTitle': json['normalized_title'] == null ? undefined : json['normalized_title'],
         'actionType': json['action_type'],
         'requiredRoleKey': json['required_role_key'],
-        'expiresAt': json['expires_at'] == null ? undefined : (new Date(json['expires_at'])),
+        'expiresAt': json['expires_at'] === undefined ? undefined : json['expires_at'] === null ? null : (new Date(json['expires_at'])),
     };
 }
 

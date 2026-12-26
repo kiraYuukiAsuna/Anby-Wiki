@@ -139,15 +139,14 @@ const (
 // TargetTitle is normalized for unresolved local titles and a display label
 // for interwiki targets. TargetInterwiki is an absolute HTTP(S) URL.
 type RedirectTarget struct {
-	Kind                string     `json:"kind"`
-	PageID              *uuid.UUID `json:"page_id,omitempty"`
-	NamespaceID         *uuid.UUID `json:"namespace_id,omitempty"`
-	Title               string     `json:"title,omitempty"`
-	AnchorBlockID       *uuid.UUID `json:"anchor_block_id,omitempty"`
-	TargetInterwiki     string     `json:"external_url,omitempty"`
-	NamespaceKey        string     `json:"-"`
-	TargetPageTitle     string     `json:"-"`
-	TargetNamespaceName string     `json:"-"`
+	Kind            string     `json:"kind"`
+	PageID          *uuid.UUID `json:"page_id,omitempty"`
+	NamespaceID     *uuid.UUID `json:"namespace_id,omitempty"`
+	Title           string     `json:"title,omitempty"`
+	AnchorBlockID   *uuid.UUID `json:"anchor_block_id,omitempty"`
+	TargetInterwiki string     `json:"external_url,omitempty"`
+	NamespaceKey    string     `json:"-"`
+	TargetPageTitle string     `json:"-"`
 }
 
 // PageRedirect represents the current redirect edge for one stable Page ID.

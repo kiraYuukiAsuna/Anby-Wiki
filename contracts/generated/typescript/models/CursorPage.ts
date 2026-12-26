@@ -30,7 +30,7 @@ export interface CursorPage {
      * @type {string}
      * @memberof CursorPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
 }
 
 /**

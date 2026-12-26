@@ -62,7 +62,7 @@ export interface ImportRun {
      * @type {ImportFailure}
      * @memberof ImportRun
      */
-    error?: ImportFailure;
+    error?: ImportFailure | null;
     /**
      *
      * @type {Date}
@@ -74,7 +74,7 @@ export interface ImportRun {
      * @type {Date}
      * @memberof ImportRun
      */
-    finishedAt?: Date;
+    finishedAt?: Date | null;
 }
 
 
@@ -118,9 +118,9 @@ export function ImportRunFromJSONTyped(json: any, ignoreDiscriminator: boolean):
         'attempt': json['attempt'],
         'idempotencyKey': json['idempotency_key'],
         'status': json['status'],
-        'error': json['error'] == null ? undefined : ImportFailureFromJSON(json['error']),
+        'error': json['error'] === undefined ? undefined : json['error'] === null ? null : ImportFailureFromJSON(json['error']),
         'startedAt': (new Date(json['started_at'])),
-        'finishedAt': json['finished_at'] == null ? undefined : (new Date(json['finished_at'])),
+        'finishedAt': json['finished_at'] === undefined ? undefined : json['finished_at'] === null ? null : (new Date(json['finished_at'])),
     };
 }
 

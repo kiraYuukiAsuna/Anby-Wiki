@@ -60,6 +60,7 @@ var ErrLeaseLost = errors.New("projection: 事件租约已丢失")
 // IdempotencyKey 等于事件 ID 的字符串形式（事件本身唯一），Handler 用它做幂等去重。
 type Event struct {
 	ID             uuid.UUID
+	leaseID        uuid.UUID
 	IdempotencyKey string
 	AggregateType  string
 	AggregateID    uuid.UUID
@@ -238,17 +239,40 @@ func (c *Consumer) claimBatch(ctx context.Context) ([]Event, error) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	leaseMS := c.cfg.LeaseDuration.Milliseconds()
+	if leaseMS < 1 {
+		leaseMS = 1
+	}
+	// Expired claimed events that already reached MaxAttempts (e.g. crash/OOM
+	// poison pills) must transition to dead instead of reclaiming infinitely.
+	if _, err := tx.Exec(ctx, `
+		UPDATE outbox_event
+		SET status = 'dead',
+		    last_error = COALESCE(NULLIF(last_error, ''), 'max_attempts_exceeded_after_lease_expiry'),
+		    claimed_at = NULL,
+		    lease_id = NULL
+		WHERE id IN (
+			SELECT id FROM outbox_event
+			WHERE status = 'claimed'
+			  AND (NOT $2::boolean OR event_type = ANY($3::text[]))
+			  AND claimed_at < now() - ($1::bigint * interval '1 millisecond')
+			  AND attempt_count >= $4
+			FOR UPDATE SKIP LOCKED
+		)`, leaseMS, c.cfg.RegisteredEventsOnly, eventTypes, c.cfg.MaxAttempts); err != nil {
+		return nil, fmt.Errorf("projection: 死信化超时重试上限事件失败: %w", err)
+	}
+
 	rows, err := tx.Query(ctx, `
 		SELECT id, aggregate_type, aggregate_id, event_type, payload_json, attempt_count, created_at
 		FROM outbox_event
 		WHERE status IN ('pending', 'claimed')
           AND (NOT $3::boolean OR event_type=ANY($4::text[]))
 		  AND next_attempt_at <= now()
-		  AND (status = 'pending' OR claimed_at < now() - $2::interval)
-		ORDER BY created_at
+		  AND (status = 'pending' OR claimed_at < now() - ($2::bigint * interval '1 millisecond'))
+		ORDER BY created_at, id
 		LIMIT $1
 		FOR UPDATE SKIP LOCKED`,
-		c.cfg.BatchSize, c.cfg.LeaseDuration.String(), c.cfg.RegisteredEventsOnly, eventTypes,
+		c.cfg.BatchSize, leaseMS, c.cfg.RegisteredEventsOnly, eventTypes,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("projection: 领取查询失败: %w", err)
@@ -273,10 +297,13 @@ func (c *Consumer) claimBatch(ctx context.Context) ([]Event, error) {
 		return nil, tx.Commit(ctx)
 	}
 
+	// The stable event ID survives retries. A new token fences off earlier
+	// owners even when dead-letter replay resets attempt_count.
+	leaseID := uuid.New()
 	if _, err := tx.Exec(ctx, `
-		UPDATE outbox_event
-		SET status = 'claimed', claimed_at = now(), attempt_count = attempt_count + 1
-		WHERE id = ANY($1)`, ids); err != nil {
+        UPDATE outbox_event
+		SET status = 'claimed', claimed_at = now(), attempt_count = attempt_count + 1, lease_id = $2
+		WHERE id = ANY($1)`, ids, leaseID); err != nil {
 		return nil, fmt.Errorf("projection: 标记 claimed 失败: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -284,15 +311,39 @@ func (c *Consumer) claimBatch(ctx context.Context) ([]Event, error) {
 	}
 	// 领取已提交，attempt_count 已 +1；同步到返回值供退避计算使用。
 	for i := range events {
+		events[i].leaseID = leaseID
 		events[i].AttemptCount++
 		events[i].IdempotencyKey = events[i].ID.String()
 	}
 	return events, nil
 }
 
-// processBatch 顺序处理一批已领取事件；workCtx 取消时放弃剩余事件
-// （保持 claimed，租约过期后会被重新领取）。
+// processBatch 顺序处理一批已领取事件；后台按 LeaseDuration/3 为本批未完成事件续租，
+// 避免批量靠后的事件在等待前序事件处理期间发生租约过期。
 func (c *Consumer) processBatch(ctx context.Context, events []Event) {
+	if len(events) > 0 {
+		leaseID := events[0].leaseID
+		heartbeatCtx, stopHeartbeat := context.WithCancel(ctx)
+		defer stopHeartbeat()
+		interval := c.cfg.LeaseDuration / 3
+		if interval < 100*time.Millisecond {
+			interval = 100 * time.Millisecond
+		}
+		go func() {
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-heartbeatCtx.Done():
+					return
+				case <-ticker.C:
+					_, _ = c.pool.Exec(heartbeatCtx, `
+						UPDATE outbox_event SET claimed_at = now()
+						WHERE status = 'claimed' AND lease_id = $1`, leaseID)
+				}
+			}
+		}()
+	}
 	processed := make([]bool, len(events))
 	for index, e := range events {
 		if ctx.Err() != nil {
@@ -363,8 +414,8 @@ func (c *Consumer) processOne(ctx context.Context, e Event) {
 func (c *Consumer) markDone(ctx context.Context, e Event) {
 	tag, err := c.pool.Exec(ctx, `
 		UPDATE outbox_event
-		SET status = 'done', processed_at = now(), last_error = NULL
-		WHERE id = $1 AND status = 'claimed'`, e.ID)
+		SET status = 'done', processed_at = now(), last_error = NULL, lease_id = NULL
+		WHERE id = $1 AND status = 'claimed' AND lease_id = $2`, e.ID, e.leaseID)
 	if err != nil {
 		c.cfg.Logger.Warn("outbox 标记 done 失败", slog.String("event_id", e.ID.String()), slog.Any("error", err))
 		return
@@ -385,9 +436,9 @@ func (c *Consumer) fail(ctx context.Context, e Event, handleErr error) {
 	}
 	tag, err := c.pool.Exec(ctx, `
 		UPDATE outbox_event
-		SET status = $2, last_error = $3, next_attempt_at = $4, claimed_at = NULL
-		WHERE id = $1 AND status = 'claimed'`,
-		e.ID, status, handleErr.Error(), nextAttemptAt)
+		SET status = $2, last_error = $3, next_attempt_at = $4, claimed_at = NULL, lease_id = NULL
+		WHERE id = $1 AND status = 'claimed' AND lease_id = $5`,
+		e.ID, status, handleErr.Error(), nextAttemptAt, e.leaseID)
 	if err != nil {
 		c.cfg.Logger.Warn("outbox 记录失败状态失败", slog.String("event_id", e.ID.String()), slog.Any("error", err))
 		return
@@ -413,15 +464,15 @@ func (c *Consumer) fail(ctx context.Context, e Event, handleErr error) {
 // RenewLease 刷新事件的 claimed_at，延长租约。长任务 Handler 应在处理过程中
 // 周期调用（间隔明显小于 LeaseDuration），防止事件因租约过期被他人重新领取。
 // 事件已不处于 claimed 状态时返回 ErrLeaseLost。
-func (c *Consumer) RenewLease(ctx context.Context, eventID uuid.UUID) error {
+func (c *Consumer) RenewLease(ctx context.Context, event Event) error {
 	tag, err := c.pool.Exec(ctx, `
 		UPDATE outbox_event SET claimed_at = now()
-		WHERE id = $1 AND status = 'claimed'`, eventID)
+		WHERE id = $1 AND status = 'claimed' AND lease_id = $2`, event.ID, event.leaseID)
 	if err != nil {
 		return fmt.Errorf("projection: 续租失败: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("%w: id=%s", ErrLeaseLost, eventID)
+		return fmt.Errorf("%w: id=%s", ErrLeaseLost, event.ID)
 	}
 	return nil
 }

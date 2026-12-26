@@ -255,8 +255,19 @@ func TestMachineActorCredentialsE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	pendingDeletion := codeFor(owner.ActorID, machine.ActorID)
-	if _, err := adminService.DeleteUser(ctx, owner.WikiID, other.ActorID, owner.ActorID); err != nil {
-		t.Fatalf("account deletion with machine Actors: %v", err)
+	if _, err := adminService.RemoveWikiMember(ctx, owner.WikiID, other.ActorID, owner.ActorID); err != nil {
+		t.Fatalf("remove owner from wiki: %v", err)
+	}
+	// Simulate retired machine authorship when its managing local_account is removed.
+	for _, stmt := range []string{
+		`UPDATE actor a SET status='disabled', user_id=NULL FROM local_account la WHERE a.user_id=la.id AND la.actor_id=$1 AND a.actor_type IN ('ai','import') AND starts_with(a.external_key,'managed-machine:')`,
+		`DELETE FROM oauth_authorization_code WHERE actor_id=$1`,
+		`UPDATE actor SET status='disabled', user_id=NULL WHERE id=$1`,
+		`DELETE FROM local_account WHERE actor_id=$1`,
+	} {
+		if _, err := pool.Exec(ctx, stmt, owner.ActorID); err != nil {
+			t.Fatalf("retire owner fixture: %v", err)
+		}
 	}
 	retired, err := service.ListMachineActors(ctx, other.ActorID, owner.WikiID)
 	if err != nil || len(retired) != 1 || retired[0].OwnerActorID != uuid.Nil || retired[0].Status != authdomain.ActorStatusDisabled {

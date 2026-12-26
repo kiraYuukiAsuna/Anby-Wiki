@@ -11,6 +11,7 @@ export interface StoredOAuthTokens {
   refreshExpiresAt?: number;
   scope?: string;
   clientId?: string;
+  sessionId?: string;
 }
 
 export interface OAuthTokenPayload {
@@ -20,9 +21,17 @@ export interface OAuthTokenPayload {
   refreshExpiresIn?: number;
   scope?: string;
   clientId?: string;
+  sessionId?: string;
 }
 
-let inflightRefresh: Promise<string | null> | null = null;
+function generateSessionId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+let inflightRefresh: { token: string; result: Promise<string | null> } | null = null;
 
 function notifyTokensChanged() {
   if (typeof window === "undefined") return;
@@ -59,7 +68,11 @@ export function readStoredTokens(): StoredOAuthTokens | null {
       clientId:
         typeof record.clientId === "string" && record.clientId
           ? record.clientId
-          : OAUTH_WEB_CLIENT_ID,
+          : undefined,
+      sessionId:
+        typeof record.sessionId === "string" && record.sessionId
+          ? record.sessionId
+          : undefined,
     };
   } catch {
     return null;
@@ -80,28 +93,18 @@ export function saveStoredTokens(tokens: StoredOAuthTokens): void {
 }
 
 export function saveOAuthTokensFromResponse(payload: OAuthTokenPayload): boolean {
-  if (!payload.accessToken) return false;
+  if (!payload.accessToken || !payload.expiresIn || payload.expiresIn <= 0) return false;
   const now = Date.now();
-  const expiresInMs =
-    typeof payload.expiresIn === "number" && payload.expiresIn > 0
-      ? payload.expiresIn * 1000
-      : 8 * 3600 * 1000;
-  const refreshExpiresInMs =
-    typeof payload.refreshExpiresIn === "number" && payload.refreshExpiresIn > 0
-      ? payload.refreshExpiresIn * 1000
-      : undefined;
-  const previous = readStoredTokens();
+  const refresh = payload.refreshToken && payload.refreshExpiresIn && payload.refreshExpiresIn > 0
+    ? { refreshToken: payload.refreshToken, refreshExpiresAt: now + payload.refreshExpiresIn * 1000 }
+    : {};
   saveStoredTokens({
     accessToken: payload.accessToken,
-    accessExpiresAt: now + expiresInMs,
-    refreshToken: payload.refreshToken ?? previous?.refreshToken,
-    refreshExpiresAt: refreshExpiresInMs
-      ? now + refreshExpiresInMs
-      : payload.refreshToken
-        ? now + 7 * 24 * 3600 * 1000
-        : previous?.refreshExpiresAt,
-    scope: payload.scope ?? previous?.scope,
-    clientId: payload.clientId ?? previous?.clientId ?? OAUTH_WEB_CLIENT_ID,
+    accessExpiresAt: now + payload.expiresIn * 1000,
+    ...refresh,
+    scope: payload.scope,
+    clientId: payload.clientId ?? OAUTH_WEB_CLIENT_ID,
+    sessionId: payload.sessionId ?? generateSessionId(),
   });
   return true;
 }
@@ -133,23 +136,21 @@ export function hasStoredSession(): boolean {
 async function performLockedRefresh(
   baseUrl: string,
   expectedRefreshToken: string,
+  expectedSessionId?: string,
 ): Promise<string | null> {
   const run = async (): Promise<string | null> => {
     const latest = readStoredTokens();
     if (!latest) return null;
-    // Another tab may already have rotated the token while we waited for the lock.
-    if (
-      latest.refreshToken &&
-      latest.refreshToken !== expectedRefreshToken &&
-      latest.accessExpiresAt - Date.now() > PROACTIVE_REFRESH_MARGIN_MS
-    ) {
-      return latest.accessToken;
-    }
-    if (!latest.refreshToken) {
-      if (latest.accessExpiresAt > Date.now()) {
+    if (latest.refreshToken !== expectedRefreshToken) {
+      // Another tab rotated the same grant session while we waited on the lock.
+      if (
+        expectedSessionId &&
+        latest.sessionId === expectedSessionId &&
+        latest.accessExpiresAt > Date.now()
+      ) {
         return latest.accessToken;
       }
-      clearStoredTokens();
+      // A logout or a different account login replaced the grant.
       return null;
     }
     const response = await fetch(`${baseUrl}/oauth/token`, {
@@ -161,10 +162,11 @@ async function performLockedRefresh(
       },
       body: JSON.stringify({
         grant_type: "refresh_token",
-        client_id: latest.clientId || OAUTH_WEB_CLIENT_ID,
+        client_id: latest.clientId ?? OAUTH_WEB_CLIENT_ID,
         refresh_token: latest.refreshToken,
       }),
     });
+    if (readStoredTokens()?.refreshToken !== expectedRefreshToken) return null;
     if (response.status === 400 || response.status === 401) {
       clearStoredTokens();
       return null;
@@ -180,7 +182,8 @@ async function performLockedRefresh(
       scope?: string;
       client_id?: string;
     };
-    if (!body.access_token) {
+    if (readStoredTokens()?.refreshToken !== expectedRefreshToken) return null;
+    if (!body.access_token || !body.expires_in || body.expires_in <= 0) {
       clearStoredTokens();
       return null;
     }
@@ -191,6 +194,7 @@ async function performLockedRefresh(
       refreshExpiresIn: body.refresh_expires_in,
       scope: body.scope,
       clientId: body.client_id ?? latest.clientId ?? OAUTH_WEB_CLIENT_ID,
+      sessionId: latest.sessionId ?? expectedSessionId,
     });
     return body.access_token;
   };
@@ -225,12 +229,20 @@ export async function ensureValidAccessToken(
     clearStoredTokens();
     return null;
   }
-  if (!inflightRefresh) {
-    inflightRefresh = performLockedRefresh(baseUrl, current.refreshToken)
-      .catch(() => (current.accessExpiresAt > Date.now() ? current.accessToken : null))
+  const token = current.refreshToken;
+  const sessionId = current.sessionId;
+  if (inflightRefresh?.token !== token) {
+    const result = performLockedRefresh(baseUrl, token, sessionId)
+      .catch(() => {
+        const latest = readStoredTokens();
+        return latest?.refreshToken === token && latest.accessExpiresAt > Date.now()
+          ? latest.accessToken
+          : null;
+      })
       .finally(() => {
-        inflightRefresh = null;
+        if (inflightRefresh?.result === result) inflightRefresh = null;
       });
+    inflightRefresh = { token, result };
   }
-  return inflightRefresh;
+  return inflightRefresh.result;
 }

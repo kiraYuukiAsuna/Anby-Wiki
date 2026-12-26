@@ -57,6 +57,9 @@ func (a *KnowledgeReadAPI) getEntityMerge(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	sourceID, ok := pageIDFrom(w, r)
 	if !ok {
 		return

@@ -66,10 +66,16 @@ export function PageShareLinkDialog({
         result.token,
       )}`;
       setShareUrl(url);
-      await navigator.clipboard.writeText(url);
-      toast.success("分享链接已生成并复制", {
-        description: `${roleLabels[roleKey]} · ${linkTypeLabels[linkType]}`,
-      });
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success("分享链接已生成并复制", {
+          description: `${roleLabels[roleKey]} · ${linkTypeLabels[linkType]}`,
+        });
+      } catch {
+        toast.success("分享链接已生成，请手动复制", {
+          description: `${roleLabels[roleKey]} · ${linkTypeLabels[linkType]}`,
+        });
+      }
     } catch (error) {
       if (isUnauthorized(error)) {
         toast.error("登录状态已失效");
@@ -88,8 +94,12 @@ export function PageShareLinkDialog({
 
   const copyLink = async () => {
     if (!shareUrl) return;
-    await navigator.clipboard.writeText(shareUrl);
-    toast.success("分享链接已复制");
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      toast.success("分享链接已复制");
+    } catch {
+      toast.error("复制失败，请手动复制");
+    }
   };
 
   return (

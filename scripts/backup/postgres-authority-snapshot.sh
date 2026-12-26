@@ -61,6 +61,7 @@ system_mail_config
 system_runtime_config
 oauth_signing_key
 oauth_client
+oauth_grant
 account_security_event
 working_document
 working_document_update

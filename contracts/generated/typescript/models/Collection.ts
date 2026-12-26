@@ -56,13 +56,13 @@ export interface Collection {
      * @type {string}
      * @memberof Collection
      */
-    descriptionPageId: string;
+    descriptionPageId: string | null;
     /**
      *
      * @type {CollectionQuery}
      * @memberof Collection
      */
-    query: CollectionQuery;
+    query: CollectionQuery | null;
     /**
      *
      * @type {Date}

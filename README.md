@@ -2,6 +2,8 @@
 
 人工与 AI 协作维护的现代百科平台，核心模型涵盖结构化 Block AST、Page/Revision、Entity/Claim、Source/Citation、Proposal/Review 与 Projection/Search。
 
+当前运行版本使用数据库迁移 **12**、Go API 与 Worker、Next.js 16.4.6 和 AI Kernel NDJSON v2。已有实例升级前请先看[升级说明](Deploy.md#升级到数据库版本-12)和[契约变更](Docs/adr/0028-current-contracts-and-outbox-leases.md)。
+
 ## 文档
 
 - [整体设计方案](Docs/WikiDesignOnePage.md)
@@ -16,7 +18,7 @@
 
 ## 快速开始
 
-前置依赖：Go、Node.js，以及可连接的 PostgreSQL、Redis 与 S3 兼容对象存储。开发环境不使用 Docker，这三个组件需自行准备，并将连接信息写入 `.env`。
+开发工具包括 Go（见 `backend/go.mod`）、Node.js 22、npm、Python 3.12、Make、POSIX Shell 与 Poppler。还需要可连接的 PostgreSQL、Redis 与 S3 兼容对象存储。开发环境不使用 Docker，这三个组件需自行准备，并将连接信息写入 `.env`。
 
 ```bash
 cp .env.example .env   # 填入外部依赖连接串
@@ -27,13 +29,14 @@ make dev               # 启动 API / Worker / Web
 
 详细说明（含生产 Docker 部署）见 [Deploy.md](Deploy.md)。
 
-## Agent CLI
+## 命令行工具
 
-`backend/cmd/anby-wiki` 是面向 Agent 的 JSON CLI，覆盖后端 OpenAPI 的全部接口（operation），并支持 Yjs 协作 WebSocket。每次调用只读取一个 JSON 对象，并输出一个 JSON 结果。
+`backend/cmd/anby-wiki` 支持人类子命令与 Agent JSON 两种调用方式，覆盖后端 OpenAPI 的全部接口（operation），并支持 Yjs 协作 WebSocket。无子命令时每次读取一个 JSON 对象并输出一个 JSON 结果。
 
 ```bash
 make cli-build
 bin/anby-wiki --help
+bin/anby-wiki auth login --base-url http://localhost:3000
 printf '%s\n' '{"action":"operations.list"}' | bin/anby-wiki
 printf '%s\n' '{"action":"operation.describe","operation_id":"createPage"}' | bin/anby-wiki
 ```
@@ -45,7 +48,8 @@ printf '%s\n' '{"action":"operation.describe","operation_id":"createPage"}' | bi
 ```text
 apps/web/                Next.js 前端
 backend/                 Go API + Worker（模块化单体）
-backend/cmd/anby-wiki/   Agent JSON CLI
+backend/cmd/anby-wiki/   双模式 CLI
+services/ai-kernel/      FastAPI 模型调用与回执服务
 contracts/               OpenAPI 3.1 契约、JSON Schema、生成客户端
 infra/deploy/            生产 Compose 清单与部署模板
 Docs/                    设计、当前状态、ADR、运维与安全文档

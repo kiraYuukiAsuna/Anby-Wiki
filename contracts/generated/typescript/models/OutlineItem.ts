@@ -30,7 +30,7 @@ export interface OutlineItem {
      * @type {string}
      * @memberof OutlineItem
      */
-    parentHeadingBlockId: string;
+    parentHeadingBlockId: string | null;
     /**
      * Heading 层级
      * @type {number}

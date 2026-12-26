@@ -15,7 +15,7 @@ export function PageLanguageSwitcher({ pageId, language, canTranslate, initial }
   const { data = initial, mutate } = useSWR(["page-translations", pageId],
     () => readingApi().listPageTranslations({ id: pageId }), {
       fallbackData: initial,
-      refreshInterval: (value) => value?.status === "pending" || value?.status === "failed" ? 3000 : 0,
+      refreshInterval: (value) => (value?.status === "pending" ? 3000 : 0),
     });
   const supported = /^(zh|en)(-|$)/i.test(language);
   const target = language.toLowerCase().startsWith("en") ? "中文" : "English";

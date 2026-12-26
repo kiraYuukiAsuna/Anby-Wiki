@@ -1,19 +1,17 @@
-# AI Gateway（M6-T01）
+# AI Gateway
 
 `Gateway` 是业务层唯一模型边界：业务请求只包含 provider/model、Prompt key、模板变量和
 可选 ImportJob/Run ID，不依赖任何供应商 DTO。Gateway 从 PostgreSQL Prompt Registry
-读取当前版本，渲染模板，执行并发限制、单次超时、临时错误指数退避、JSON Schema 校验，
+读取当前版本，渲染模板，执行并发限制、单次超时、受控退避重试、JSON Schema 校验，
 并为成功、超时、供应商失败和非法结构记录模型/Prompt 版本、token 与耗时。
 
-内置 `OpenAICompatibleProvider` 调用 `/chat/completions` 的严格 `json_schema` 输出模式；
-`DeepSeekProvider` 使用 DeepSeek 的 `json_object` 输出模式并关闭 thinking，返回内容仍由
-Gateway 使用同一份权威 JSON Schema 严格校验；JSON Object 抽取固定
-`temperature=0`，避免同一来源在重试间随机变为空候选。两者都不会把 Authorization、
-请求 Prompt 或供应商错误响应体写入错误；只记录 `http_400` 等稳定安全错误码。429、
-408 和 5xx 标记为可重试，其他 4xx 不重试。新增供应商时实现窄 `Provider` 接口，
-供应商 DTO 必须留在本包。
+模型调用统一经 `SemanticKernelProvider` 转发至私网 Semantic Kernel Sidecar（`services/ai-kernel`，
+NDJSON 协议 v2）。Sidecar 按账号配置的响应模式运行：OpenAI-compatible 在严格 Schema 条件下
+启用原生 `json_schema` 输出，DeepSeek 使用 `json_object` 输出并关闭 thinking；JSON Object
+抽取固定 `temperature=0`。Sidecar 与 Gateway 均不会把 Authorization、请求 Prompt 或
+供应商错误响应体写入错误，只记录稳定安全错误码。
 
-Worker 首次启用来源导入时，幂等登记当前 `source-extraction-v10` Prompt；该版本明确区分
+Worker 首次启用来源导入时，幂等登记当前 `source-extraction-v11` Prompt；该版本明确区分
 临时候选 UUID 与持久化 Entity ID，并提供运行时支持的 Entity type / 26 项通用百科 Claim property
 词表与关系方向约束；作品/RFC 属性有独立语义，禁止用 `part_of` 代替发布组织，也禁止
 任何 Entity 关系指回主体自身；`instance_of` 只允许有明确分类措辞的单值候选，禁止退化为
@@ -48,12 +46,11 @@ Semantic Kernel 协议 2 使用 NDJSON，事件契约见
 Token 同样计入。Kernel 耗尽重试后 Gateway 不再叠加外层重试。
 
 取消时保留已经收到的回执，Kernel 断流后取消在途调用并关闭 HTTP client。供应商未返回
-Token 时，Usage 错误码追加 `:usage_unreported`，数值只能作为已知下界，不能解释为免费。
+Token 时，Usage 错误码记录 `usage_unreported`（若已有失败错误码则追加 `:usage_unreported`），数值只能作为已知下界，不能解释为免费。
 审计写入使用保留请求值的独立 Context，总期限 5 秒；保存失败附到 Trace，原模型错误
 继续作为业务失败原因。首次回执前的传输故障只能保守记录一次未知尝试；进程强制退出、
 审计落库失败和供应商取消后继续计费仍需外部账单核对。账号模型连接探针同样经 Gateway
 使用独立版本化 `ai-config-extraction-probe-v1` 与 `ai-config-vision-probe-v1` 持久记录用量审计。
 
-Kernel 继续兼容协议 1 调用方；升级应先发布 Kernel，再发布新的 API/Worker。
-协议 1 无法在断流时提供完整物理回执。请求/Token 指标和回执对账不等于含缓存、
+Kernel 仅使用协议 2。请求/Token 指标和回执对账不等于含缓存、
 峰谷价格及最终结算的供应商账单。

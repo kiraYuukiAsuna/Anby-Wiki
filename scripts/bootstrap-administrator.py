@@ -23,7 +23,7 @@ def main() -> None:
         print("Initial administrator already configured.")
         return
     values = load(environment)
-    base = "http://127.0.0.1:" + values.get("WEB_PORT", "60019")
+    base = "http://127.0.0.1:" + values.get("API_HOST_PORT", "60018")
     access_token = None
 
     def request(path, payload=None, method="GET"):
@@ -50,7 +50,7 @@ def main() -> None:
         if not access_token:
             raise ValueError("Administrator API did not issue an OAuth access token.")
     try:
-        with request("/api/v1/admin/users") as response:
+        with request("/api/v1/wiki/members") as response:
             if response.status != 200:
                 raise ValueError("Initial account did not receive administrator permissions.")
         update(environment, {"AUTH_REGISTRATION_ENABLED": "false"})

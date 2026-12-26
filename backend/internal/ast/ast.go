@@ -97,10 +97,9 @@ const (
 type ButtonActionType string
 
 const (
-	ButtonActionInsertBlocks        ButtonActionType = "insert_blocks"
-	ButtonActionUpdateDatasetRecord ButtonActionType = "update_dataset_record"
-	ButtonActionNotification        ButtonActionType = "notification"
-	ButtonActionWebhook             ButtonActionType = "webhook"
+	ButtonActionInsertBlocks ButtonActionType = "insert_blocks"
+	ButtonActionNotification ButtonActionType = "notification"
+	ButtonActionWebhook      ButtonActionType = "webhook"
 )
 
 // Mark 是 text 行内节点的修饰。
@@ -173,9 +172,6 @@ type ButtonAction struct {
 	Type         ButtonActionType `json:"type"`
 	TargetPageID string           `json:"target_page_id,omitempty"`
 	Blocks       []*Block         `json:"blocks,omitempty"`
-	RecordID     string           `json:"record_id,omitempty"`
-	EntityID     *string          `json:"entity_id,omitempty"`
-	Values       json.RawMessage  `json:"values,omitempty"`
 	Message      string           `json:"message,omitempty"`
 	Tone         string           `json:"tone,omitempty"`
 	URL          string           `json:"url,omitempty"`

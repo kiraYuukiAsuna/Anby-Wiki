@@ -497,14 +497,6 @@ func (r *Repository) InsertAuditWithoutBatch(
 	return err
 }
 
-func (r *Repository) InsertOutbox(ctx context.Context, tx pgx.Tx, id uuid.UUID,
-	aggregateType string, aggregateID uuid.UUID, eventType string, payload json.RawMessage) error {
-	_, err := r.q(tx).Exec(ctx, `INSERT INTO outbox_event
-		(id,aggregate_type,aggregate_id,event_type,payload_json) VALUES ($1,$2,$3,$4,$5)`,
-		id, aggregateType, aggregateID, eventType, payload)
-	return err
-}
-
 func (r *Repository) GetChangeBatchForUpdate(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*ChangeBatch, error) {
 	var b ChangeBatch
 	err := r.q(tx).QueryRow(ctx, `SELECT

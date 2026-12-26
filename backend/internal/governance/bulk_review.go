@@ -604,7 +604,8 @@ func (s *BulkReviewService) ApplyNextWave(
 			return ErrInvalidTransition
 		}
 		err = tx.QueryRow(ctx, `SELECT COALESCE(min(wave),0) FROM bulk_review_batch_item
-			WHERE batch_id=$1 AND decision='approved' AND apply_status IN ('pending','failed')`, batchID).Scan(&wave)
+			WHERE batch_id=$1 AND decision='approved'
+			  AND (apply_status='pending' OR (apply_status='failed' AND COALESCE(apply_error_code,'')<>'identity_conflict'))`, batchID).Scan(&wave)
 		if err != nil {
 			return err
 		}
@@ -619,7 +620,9 @@ func (s *BulkReviewService) ApplyNextWave(
 		for i := range batch.Items {
 			item := batch.Items[i]
 			if item.Wave == wave && item.Decision == BulkDecisionApproved &&
-				(item.ApplyStatus == BulkApplyPending || item.ApplyStatus == BulkApplyFailed) {
+				(item.ApplyStatus == BulkApplyPending ||
+					(item.ApplyStatus == BulkApplyFailed &&
+						(item.ApplyErrorCode == nil || *item.ApplyErrorCode != BulkApplyErrorIdentityConflict))) {
 				candidates = append(candidates, item)
 			}
 		}
@@ -674,7 +677,8 @@ func (s *BulkReviewService) ApplyNextWave(
 		} else {
 			var remaining int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM bulk_review_batch_item
-				WHERE batch_id=$1 AND decision='approved' AND apply_status IN ('pending','failed')`, batchID).Scan(&remaining); err != nil {
+				WHERE batch_id=$1 AND decision='approved'
+				  AND (apply_status='pending' OR (apply_status='failed' AND COALESCE(apply_error_code,'')<>'identity_conflict'))`, batchID).Scan(&remaining); err != nil {
 				return err
 			}
 			if remaining == 0 {
@@ -731,13 +735,6 @@ func (s *BulkReviewService) recordApply(ctx context.Context, batchID, actorID uu
 		var errorCode *string
 		if changeBatchID == nil {
 			status, eventType, errorCode = BulkApplyFailed, "bulk_review.proposal_apply_failed", &code
-			if code == BulkApplyErrorIdentityConflict {
-				// Identity-conflicted Proposals are immutable and cannot become
-				// applicable through retry. Keep the batch resumable while making
-				// this terminal item ineligible for later waves.
-				status = BulkApplySkipped
-				eventType = "bulk_review.proposal_apply_skipped"
-			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE bulk_review_batch_item SET apply_status=$3,
 			change_batch_id=$4,apply_error_code=$5,applied_at=CASE WHEN $3='applied' THEN now() ELSE NULL END

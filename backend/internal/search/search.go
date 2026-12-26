@@ -61,6 +61,10 @@ type Query struct {
 	EntityType string
 	Fields     []Field
 	Mode       Mode
+	// AllowedPageIDs restricts results, total, and facets to an explicit set of
+	// pages (for page-share guests without full Wiki access). A nil slice means
+	// all pages in the Wiki are eligible; an empty non-nil slice matches nothing.
+	AllowedPageIDs []uuid.UUID
 	// SemanticRatio is used only in hybrid mode. Zero means the caller did not
 	// provide a value and is normalized to DefaultSemanticRatio.
 	SemanticRatio float64
@@ -124,6 +128,7 @@ type SearchAdapter interface {
 
 var (
 	ErrInvalidDocument     = errors.New("search: invalid document")
+	ErrInvalidQuery        = errors.New("search: wiki_id is required")
 	ErrNamespaceNotFound   = errors.New("search: namespace not found")
 	ErrSemanticUnavailable = errors.New("search: semantic search is not configured")
 	ErrInvalidMode         = errors.New("search: invalid mode")

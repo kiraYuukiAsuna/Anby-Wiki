@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -24,6 +25,7 @@ const (
 	jwtAudience       = "anby-wiki"
 	jwtDefaultIssuer  = "anby-wiki"
 	jwkCoordLenP256   = 32
+	keyRingCacheTTL   = 5 * time.Minute
 )
 
 // JWK is a public EC P-256 JSON Web Key exposed via /.well-known/jwks.json.
@@ -75,6 +77,7 @@ type oauthKeyRing struct {
 	active     *oauthSigningKey
 	verifyKeys map[string]*ecdsa.PublicKey
 	jwks       []JWK
+	loadedAt   time.Time
 }
 
 // RequireEncryptedKeys enforces that OAuth signing keys are never persisted
@@ -144,8 +147,7 @@ func (s *Service) verifyAccessJWT(ctx context.Context, rawToken string) (JWTClai
 	if err := json.Unmarshal(headerBytes, &header); err != nil {
 		return JWTClaims{}, ErrUnauthenticated
 	}
-	if header.Alg != jwtAlgorithmES256 || header.Kid == "" ||
-		(header.Typ != jwtTypeAccess && header.Typ != "JWT") {
+	if header.Alg != jwtAlgorithmES256 || header.Kid == "" || header.Typ != jwtTypeAccess {
 		return JWTClaims{}, ErrUnauthenticated
 	}
 	pub, err := s.lookupVerifyKey(ctx, header.Kid)
@@ -171,17 +173,20 @@ func (s *Service) verifyAccessJWT(ctx context.Context, rawToken string) (JWTClai
 		return JWTClaims{}, ErrUnauthenticated
 	}
 	nowUnix := s.now().UTC().Unix()
-	if claims.Audience != jwtAudience || claims.ExpiresAt <= nowUnix || claims.NotBefore > nowUnix+60 {
+	if claims.Issuer != jwtDefaultIssuer || claims.Audience != jwtAudience ||
+		claims.ExpiresAt <= nowUnix || claims.NotBefore > nowUnix+60 {
 		return JWTClaims{}, ErrUnauthenticated
 	}
 	return claims, nil
 }
 
 func (s *Service) activeSigningKey(ctx context.Context) (*oauthSigningKey, error) {
+	now := s.now()
 	s.keys.mu.RLock()
 	active := s.keys.active
+	fresh := active != nil && !s.keys.loadedAt.IsZero() && now.Sub(s.keys.loadedAt) < keyRingCacheTTL
 	s.keys.mu.RUnlock()
-	if active != nil {
+	if fresh {
 		return active, nil
 	}
 	if err := s.reloadKeyRing(ctx); err != nil {
@@ -209,10 +214,12 @@ func (s *Service) activeSigningKey(ctx context.Context) (*oauthSigningKey, error
 }
 
 func (s *Service) lookupVerifyKey(ctx context.Context, kid string) (*ecdsa.PublicKey, error) {
+	now := s.now()
 	s.keys.mu.RLock()
 	pub := s.keys.verifyKeys[kid]
+	fresh := pub != nil && !s.keys.loadedAt.IsZero() && now.Sub(s.keys.loadedAt) < keyRingCacheTTL
 	s.keys.mu.RUnlock()
-	if pub != nil {
+	if fresh {
 		return pub, nil
 	}
 	if err := s.reloadKeyRing(ctx); err != nil {
@@ -309,6 +316,7 @@ func (s *Service) reloadKeyRing(ctx context.Context) error {
 	s.keys.active = active
 	s.keys.verifyKeys = verifyKeys
 	s.keys.jwks = jwks
+	s.keys.loadedAt = s.now()
 	s.keys.mu.Unlock()
 	return nil
 }

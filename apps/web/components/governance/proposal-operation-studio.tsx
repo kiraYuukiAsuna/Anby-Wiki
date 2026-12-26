@@ -31,7 +31,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { governanceApi } from "@/lib/api";
 import { LOGIN_PATH, useSession } from "@/lib/auth";
-import { clientUUID } from "@/lib/client-uuid";
+import { v4 as uuidv4, v7 as uuidv7 } from "uuid";
 import { cn } from "@/lib/utils";
 
 const UUID = "00000000-0000-4000-8000-000000000001";
@@ -172,14 +172,14 @@ function template(
   wikiID: string,
   mainNamespaceID: string,
 ): Record<string, unknown> {
-  const blockId = clientUUID();
+  const blockId = uuidv7();
   switch (type) {
     case "create_page":
       return {
         ...common(type, {
           wiki_id: wikiID,
           namespace_id: mainNamespaceID,
-          page_id: clientUUID(),
+          page_id: uuidv7(),
         }),
         payload: {
           title: "新页面标题",
@@ -281,7 +281,7 @@ function template(
       };
     case "create_entity":
       return {
-        ...common(type, { wiki_id: wikiID, entity_id: clientUUID() }),
+        ...common(type, { wiki_id: wikiID, entity_id: uuidv7() }),
         payload: {
           type_key: "concept",
           canonical_key: "new-concept",
@@ -375,7 +375,7 @@ function newDraftOperation(
   mainNamespaceID: string,
 ): DraftOperation {
   return {
-    id: clientUUID(),
+    id: uuidv4(),
     type,
     json: JSON.stringify(template(type, wikiID, mainNamespaceID), null, 2),
   };
@@ -384,7 +384,7 @@ function newDraftOperation(
 export function ProposalOperationStudio() {
   const router = useRouter();
   const session = useSession();
-  const idempotencyKey = useRef(clientUUID());
+  const idempotencyKey = useRef(uuidv4());
   const [targetType, setTargetType] =
     useState<CreateProposalRequestTargetTypeEnum>("page");
   const [targetId, setTargetId] = useState("");
@@ -513,7 +513,6 @@ export function ProposalOperationStudio() {
         description: `${operations.length} 项修改已通过格式校验。`,
       });
       router.push(`/governance/proposals/${proposalId}`);
-      router.refresh();
     } catch (error) {
       if (error instanceof ResponseError) {
         const status = error.response.status;

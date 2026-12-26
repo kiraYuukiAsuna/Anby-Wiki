@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anby/wiki/backend/internal/evidence"
+	"github.com/anby/wiki/backend/internal/governance"
 	"github.com/anby/wiki/backend/internal/importer"
 	"github.com/anby/wiki/backend/internal/platform/httpx"
 )
@@ -18,10 +19,16 @@ import (
 type ImportAPI struct {
 	jobs        *importer.Service
 	evidence    *evidence.Service
+	auth        *governance.AuthorizationService
 	uploadSlots chan struct{}
 }
 
 func NewImportAPI(jobs *importer.Service) *ImportAPI { return &ImportAPI{jobs: jobs} }
+
+func (a *ImportAPI) WithAuthorization(auth *governance.AuthorizationService) *ImportAPI {
+	a.auth = auth
+	return a
+}
 
 func (a *ImportAPI) WithUploads(
 	evidenceService *evidence.Service,
@@ -49,6 +56,12 @@ func (a *ImportAPI) createJob(w http.ResponseWriter, r *http.Request) {
 	actorID, ok := actorIDFrom(w, r)
 	if !ok {
 		return
+	}
+	if a.auth != nil {
+		if err := a.auth.Check(r.Context(), actorID, wikiIDFromRequest(r), governance.ActionEdit, nil); err != nil {
+			governanceError(w, r, err)
+			return
+		}
 	}
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	if key == "" {
@@ -97,6 +110,12 @@ func (a *ImportAPI) createUploadJob(w http.ResponseWriter, r *http.Request) {
 	actorID, ok := actorIDFrom(w, r)
 	if !ok {
 		return
+	}
+	if a.auth != nil {
+		if err := a.auth.Check(r.Context(), actorID, wikiIDFromRequest(r), governance.ActionEdit, nil); err != nil {
+			governanceError(w, r, err)
+			return
+		}
 	}
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	if key == "" {

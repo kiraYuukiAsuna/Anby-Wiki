@@ -62,13 +62,13 @@ export interface ImportEntityMatchReview {
      * @type {string}
      * @memberof ImportEntityMatchReview
      */
-    entityId?: string;
+    entityId?: string | null;
     /**
      *
      * @type {string}
      * @memberof ImportEntityMatchReview
      */
-    plannedEntityId?: string;
+    plannedEntityId?: string | null;
     /**
      *
      * @type {number}
@@ -131,8 +131,8 @@ export function ImportEntityMatchReviewFromJSONTyped(json: any, ignoreDiscrimina
         'label': json['label'],
         'aliases': json['aliases'],
         'outcome': json['outcome'],
-        'entityId': json['entity_id'] == null ? undefined : json['entity_id'],
-        'plannedEntityId': json['planned_entity_id'] == null ? undefined : json['planned_entity_id'],
+        'entityId': json['entity_id'] === undefined ? undefined : json['entity_id'] === null ? null : json['entity_id'],
+        'plannedEntityId': json['planned_entity_id'] === undefined ? undefined : json['planned_entity_id'] === null ? null : json['planned_entity_id'],
         'score': json['score'],
         'reason': json['reason'],
         'alternatives': ((json['alternatives'] as Array<any>).map(ImportEntityAlternativeFromJSON)),

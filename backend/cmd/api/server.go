@@ -92,7 +92,7 @@ func NewRouter(logger *slog.Logger, deps Deps, writeAPI *WriteAPI, readAPI *Read
 		httpx.WriteError(w, r, http.StatusForbidden, httpx.CodeForbidden, "不允许跨来源写请求")
 	}))
 	r.Use(crossOrigin.Handler)
-	r.Use(Authentication(deps.Authenticator, deps.Environment == ""))
+	r.Use(Authentication(deps.Authenticator))
 
 	r.Get("/healthz", healthzHandler(deps.Service, deps.Version))
 	r.Get("/readyz", readyzHandler(deps.Checks))
@@ -360,19 +360,6 @@ func NewRouter(logger *slog.Logger, deps Deps, writeAPI *WriteAPI, readAPI *Read
 						"/wiki/members/{actor_id}/roles/{role_key}",
 						governanceAPI.revokeWikiMemberRole,
 					)
-					r.Get("/admin/users", governanceAPI.listAdminUsers)
-					r.Delete(
-						"/admin/users/{actor_id}",
-						governanceAPI.deleteAdminUser,
-					)
-					r.Put(
-						"/admin/users/{actor_id}/roles/{role_key}",
-						governanceAPI.grantAdminUserRole,
-					)
-					r.Delete(
-						"/admin/users/{actor_id}/roles/{role_key}",
-						governanceAPI.revokeAdminUserRole,
-					)
 				}
 			}
 			if importAPI != nil {
@@ -387,12 +374,9 @@ func NewRouter(logger *slog.Logger, deps Deps, writeAPI *WriteAPI, readAPI *Read
 				r.Post("/import-jobs/{id}/replan", importAPI.replanJob)
 			}
 			if aiConfigAPI != nil {
-				r.Get("/admin/ai-config", aiConfigAPI.withWikiScope(false, aiConfigAPI.get))
-				r.Put("/admin/ai-config", aiConfigAPI.withWikiScope(false, aiConfigAPI.update))
-				r.Post("/admin/ai-config/test", aiConfigAPI.withWikiScope(false, aiConfigAPI.test))
-				r.Get("/account/ai-config", aiConfigAPI.withWikiScope(true, aiConfigAPI.get))
-				r.Put("/account/ai-config", aiConfigAPI.withWikiScope(true, aiConfigAPI.update))
-				r.Post("/account/ai-config/test", aiConfigAPI.withWikiScope(true, aiConfigAPI.test))
+				r.Get("/account/ai-config", aiConfigAPI.get)
+				r.Put("/account/ai-config", aiConfigAPI.update)
+				r.Post("/account/ai-config/test", aiConfigAPI.test)
 			}
 		})
 	}

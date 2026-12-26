@@ -314,7 +314,6 @@
     "buttonAction": {
       "oneOf": [
         { "$ref": "#/$defs/buttonInsertBlocksAction" },
-        { "$ref": "#/$defs/buttonUpdateRecordAction" },
         { "$ref": "#/$defs/buttonNotificationAction" },
         { "$ref": "#/$defs/buttonWebhookAction" }
       ]
@@ -332,17 +331,6 @@
           "maxItems": 20,
           "items": { "$ref": "#/$defs/block" }
         }
-      }
-    },
-    "buttonUpdateRecordAction": {
-      "type": "object",
-      "required": ["type", "record_id", "values"],
-      "additionalProperties": false,
-      "properties": {
-        "type": { "const": "update_dataset_record" },
-        "record_id": { "type": "string", "format": "uuid" },
-        "entity_id": { "type": ["string", "null"], "format": "uuid" },
-        "values": { "type": "object" }
       }
     },
     "buttonNotificationAction": {

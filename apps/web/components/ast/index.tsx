@@ -59,6 +59,13 @@ function isolatedHTMLDocument(content: string): string {
   );
 }
 
+function encodeActionsBase64Url(actions: unknown): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(actions));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 function formatDuration(seconds: number | undefined): string | null {
   if (seconds === undefined) return null;
   const total = Math.max(0, Math.round(seconds));
@@ -294,7 +301,7 @@ export function BlockView({
           className="wiki-button my-3"
           data-page-button=""
           data-block-id={block.id}
-          data-actions-json={JSON.stringify(block.actions)}
+          data-actions={encodeActionsBase64Url(block.actions)}
           data-confirmation={block.confirmation}
         >
           {block.label}

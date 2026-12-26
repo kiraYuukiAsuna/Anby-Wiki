@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -364,6 +365,16 @@ func (a *WriteAPI) getRedirect(w http.ResponseWriter, r *http.Request) {
 		serviceError(w, r, err)
 		return
 	}
+	if a.auth != nil {
+		actorID, ok := actorIDFrom(w, r)
+		if !ok {
+			return
+		}
+		if err := a.auth.CheckReadPage(r.Context(), actorID, wikiIDFromRequest(r), sourcePageID); err != nil {
+			governanceError(w, r, err)
+			return
+		}
+	}
 	item, err := a.pages.GetRedirect(r.Context(), sourcePageID)
 	if err != nil {
 		serviceError(w, r, err)
@@ -452,6 +463,16 @@ func (a *WriteAPI) listBlockRedirects(w http.ResponseWriter, r *http.Request) {
 	); err != nil {
 		serviceError(w, r, err)
 		return
+	}
+	if a.auth != nil {
+		actorID, ok := actorIDFrom(w, r)
+		if !ok {
+			return
+		}
+		if err := a.auth.CheckReadPage(r.Context(), actorID, wikiIDFromRequest(r), pageID); err != nil {
+			governanceError(w, r, err)
+			return
+		}
 	}
 	items, err := a.pages.ListBlockRedirects(r.Context(), pageID)
 	if err != nil {
@@ -633,12 +654,17 @@ func getPageInWiki(
 	return value, nil
 }
 
-// decodeJSON 解码请求体（拒绝未知字段）；失败时写 400 并返回 false。
+// decodeJSON 解码请求体（拒绝未知字段与尾随数据）；失败时写 400 并返回 false。
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "请求体不是合法 JSON: "+err.Error())
+		return false
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "请求体包含多余 JSON 数据")
 		return false
 	}
 	return true

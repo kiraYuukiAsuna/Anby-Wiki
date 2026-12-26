@@ -25,6 +25,9 @@ if command -v ruby >/dev/null 2>&1; then
   ruby -e "require 'yaml'; YAML.safe_load(File.read(ARGV.fetch(0)), aliases: true)" "$COMPOSE_FILE"
 fi
 
+awk 'toupper($1) == "FROM" && toupper($(NF-1)) == "AS" { if (seen[tolower($NF)]++) exit 1 }' "$DOCKERFILE" ||
+  fail "duplicate Dockerfile stage name"
+
 for target in api worker web cli migrate ai-kernel; do
   grep -Eq "^FROM .* AS ${target}$" "$DOCKERFILE" ||
     fail "Dockerfile target missing: $target"
@@ -109,7 +112,7 @@ grep -Fq 'proxy_pass http://anby_wiki_api;' "$ROOT/infra/deploy/nginx/anby-wiki.
 grep -Fq 'proxy_request_buffering off;' "$ROOT/infra/deploy/nginx/anby-wiki.conf" ||
   fail "Nginx API request buffering must remain disabled"
 grep -Fq 'proxyClientMaxBodySize: "301mb"' "$ROOT/apps/web/next.config.ts" ||
-  fail "Next.js fallback proxy upload limit is missing"
+  fail "Next.js development proxy upload limit is missing"
 grep -q '^    stop_grace_period: 2h5m$' "$COMPOSE_FILE" ||
   fail "Worker stop grace period must exceed the two-hour import job timeout"
 grep -q 'read_only: true' "$COMPOSE_FILE" || fail "read_only runtime policy missing"

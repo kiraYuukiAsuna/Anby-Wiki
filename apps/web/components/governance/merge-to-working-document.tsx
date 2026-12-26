@@ -1,19 +1,23 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import type { Proposal, ProposalPreview } from "../../../../contracts/generated/typescript";
+import { useSWRConfig } from "swr";
+import {
+  ResponseError,
+  type Proposal,
+  type ProposalPreview,
+} from "../../../../contracts/generated/typescript";
 
 import { Button } from "@/components/ui/button";
-import { governanceApi } from "@/lib/api";
+import { governanceApi, readApiError } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { parseDocument } from "@/lib/ast/schema";
 import {
   CollaborationClient,
   type CollaborationStatus,
 } from "@/lib/collaboration/client";
-import { clientUUID } from "@/lib/client-uuid";
+import { v4 as uuidv4 } from "uuid";
 import { applyPageProposalOperations } from "@/lib/governance-page-patch";
 
 export function MergeToWorkingDocument({
@@ -23,7 +27,7 @@ export function MergeToWorkingDocument({
   proposal: Proposal;
   preview: ProposalPreview;
 }) {
-  const router = useRouter();
+  const { mutate } = useSWRConfig();
   const { session } = useSession();
   const actorId = session?.actorId;
   const clientRef = useRef<CollaborationClient | null>(null);
@@ -41,6 +45,7 @@ export function MergeToWorkingDocument({
       pageId: proposal.targetId,
       actorId,
       initialAst,
+      readOnly: true,
       onAst: () => undefined,
       onStatus: setStatus,
     });
@@ -50,7 +55,6 @@ export function MergeToWorkingDocument({
       clientRef.current = null;
       client.close();
     };
-    // The server component replaces this component when preview data changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, proposal.id, proposal.targetId, actorId]);
 
@@ -65,7 +69,9 @@ export function MergeToWorkingDocument({
     }
     setMerging(true);
     try {
-      const current = client.getAst();
+      const current = client.hasWorkingState()
+        ? client.getAst()
+        : parseDocument(preview.current.ast);
       const merged = applyPageProposalOperations(
         current,
         proposal.operations,
@@ -78,7 +84,7 @@ export function MergeToWorkingDocument({
           workingDocumentId: documentId,
           expectedSequence: prepared.expectedSequence,
           clientId: client.getClientId(),
-          clientUpdateId: clientUUID(),
+          clientUpdateId: uuidv4(),
           currentAst: current as unknown as Record<string, unknown>,
           mergedAst: merged as unknown as Record<string, unknown>,
           updateBase64: bytesToBase64(prepared.update),
@@ -87,11 +93,16 @@ export function MergeToWorkingDocument({
       toast.success("修改建议已合并到工作副本", {
         description: "内容已合入草稿，尚未发布。请在编辑器中检查后发布。",
       });
-      router.refresh();
+      await mutate(["proposal-workspace", proposal.id]);
     } catch (error) {
+      if (error instanceof ResponseError && error.response.status === 409) {
+        client.refresh();
+      }
       toast.error("合并到工作副本失败", {
-        description:
+        description: await readApiError(
+          error,
           error instanceof Error ? error.message : "工作副本可能已变化，请刷新后重试。",
+        ),
       });
     } finally {
       setMerging(false);

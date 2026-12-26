@@ -38,7 +38,7 @@ export interface FactConsistencyIssueListPage {
      * @type {string}
      * @memberof FactConsistencyIssueListPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
 }
 
 /**

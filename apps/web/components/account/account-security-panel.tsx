@@ -64,9 +64,8 @@ export function AccountSecurityPanel() {
         clearStoredTokens();
         clearSelectedWikiID();
         toast.success("安全设置已更新，请重新登录");
-        await mutate(AUTH_SESSION_KEY, undefined, { revalidate: false });
+        await mutate(() => true, undefined, { revalidate: false });
         router.replace("/login");
-        router.refresh();
         return;
       }
       await security.mutate();

@@ -42,7 +42,7 @@ export interface ExternalResourceSummary {
      * @type {string}
      * @memberof ExternalResourceSummary
      */
-    canonicalUrl: string;
+    canonicalUrl: string | null;
     /**
      *
      * @type {ExternalResourceSummaryStatusEnum}

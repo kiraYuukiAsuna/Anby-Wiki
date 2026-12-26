@@ -30,13 +30,13 @@ export interface WriteCollectionMember {
      * @type {string}
      * @memberof WriteCollectionMember
      */
-    pageId?: string;
+    pageId?: string | null;
     /**
      *
      * @type {string}
      * @memberof WriteCollectionMember
      */
-    entityId?: string;
+    entityId?: string | null;
     /**
      *
      * @type {string}
@@ -83,8 +83,8 @@ export function WriteCollectionMemberFromJSONTyped(json: any, ignoreDiscriminato
     return {
 
         'memberType': json['member_type'],
-        'pageId': json['page_id'] == null ? undefined : json['page_id'],
-        'entityId': json['entity_id'] == null ? undefined : json['entity_id'],
+        'pageId': json['page_id'] === undefined ? undefined : json['page_id'] === null ? null : json['page_id'],
+        'entityId': json['entity_id'] === undefined ? undefined : json['entity_id'] === null ? null : json['entity_id'],
         'sortKey': json['sort_key'],
         'sourceRevisionId': json['source_revision_id'],
     };

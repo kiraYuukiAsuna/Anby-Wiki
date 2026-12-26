@@ -41,6 +41,9 @@ func NormalizeURL(raw string) (string, error) {
 	if scheme != "http" && scheme != "https" {
 		return "", fmt.Errorf("%w: scheme=%q（仅支持 http/https）", ErrInvalidURL, u.Scheme)
 	}
+	if u.User != nil {
+		return "", fmt.Errorf("%w: 不允许包含 URL 用户凭据", ErrInvalidURL)
+	}
 	host := strings.ToLower(u.Hostname())
 	if host == "" {
 		return "", fmt.Errorf("%w: 缺少 host", ErrInvalidURL)

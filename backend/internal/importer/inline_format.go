@@ -118,7 +118,7 @@ func scanInlineMathSpan(input string, start int) (string, int, bool) {
 	}
 	if start > 0 {
 		prev, _ := utf8.DecodeLastRuneInString(input[:start])
-		if unicode.IsLetter(prev) || unicode.IsDigit(prev) {
+		if isWordRune(prev) {
 			return "", 0, false
 		}
 	}
@@ -130,7 +130,7 @@ func scanInlineMathSpan(input string, start int) (string, int, bool) {
 	closeIdx := start + 1 + end
 	if closeIdx+1 < len(input) {
 		next, _ := utf8.DecodeRuneInString(input[closeIdx+1:])
-		if next == '$' || unicode.IsDigit(next) || unicode.IsLetter(next) {
+		if next == '$' || isWordRune(next) {
 			return "", 0, false
 		}
 	}

@@ -156,8 +156,7 @@ func run(args []string) int {
 		logger.Error("装配搜索后端失败", slog.Any("error", err))
 		return exitError
 	}
-	registry := projection.NewRegistry()
-	searchBuilder := registerBuilders(registry, pool, logger, searchBackend)
+	registry, searchBuilder := projection.NewPageRegistry(pool, logger, searchBackend)
 
 	// 重建命令模式：执行后退出。
 	if *rebuildAll || *rebuildPage != "" {
@@ -338,7 +337,11 @@ func run(args []string) int {
 	consumer.Register(collection.OutboxEventMembershipAdded, membershipHandler)
 	consumer.Register(collection.OutboxEventMembershipRemoved, membershipHandler)
 	consumer.Register(collection.OutboxEventMembershipReplaced, membershipHandler)
-	go monitorMetrics(ctx, logger, pool, metricsRegistry, cfg.ObservabilityDBInterval)
+	monitorMetricsDone := make(chan struct{})
+	go func() {
+		defer close(monitorMetricsDone)
+		monitorMetrics(ctx, logger, pool, metricsRegistry, cfg.ObservabilityDBInterval)
+	}()
 	metricsDone, err := serveMetrics(ctx, logger, cfg.WorkerMetricsAddr, metricsRegistry.Handler())
 	if err != nil {
 		logger.Error("启动 Worker metrics 服务失败", slog.Any("error", err))
@@ -364,11 +367,15 @@ func run(args []string) int {
 		_ = consumer.Run(ctx)
 	}()
 	translationDone := make(chan struct{})
-	go func() { defer close(translationDone); _ = translationConsumer.Run(ctx) }()
 	importDone := make(chan struct{})
 	if importRunner == nil {
+		close(translationDone)
 		close(importDone)
 	} else {
+		go func() {
+			defer close(translationDone)
+			_ = translationConsumer.Run(ctx)
+		}()
 		go func() {
 			defer close(importDone)
 			_ = importRunner.Run(ctx)
@@ -404,6 +411,7 @@ func run(args []string) int {
 	<-translationDone
 	<-linkHealthDone
 	<-revisionArchiveDone
+	<-monitorMetricsDone
 	<-metricsDone
 	logger.Info("worker 已退出")
 	return exitOK
@@ -686,32 +694,6 @@ func (h claimChangedCompositeHandler) HandleBatch(ctx context.Context, events []
 		}
 	}
 	return nil
-}
-
-// registerBuilders 向注册表注册全部投影 Builder。
-// M3-T03：page_links（页面引用投影）与 document_outline（文档大纲 + 章节锚点）；
-// M3-T05：rendered_page（RenderedPage 渲染投影）；
-// M3-T06：external_links（external_resource + external_link_usage）；
-// M4-T07：entity_mentions / claim_usage / citation_usage；
-// M7-T01/M7-T06：search（PostgreSQL staging + configurable query/sync adapter）。
-func registerBuilders(reg *projection.Registry, pool *pgxpool.Pool, logger *slog.Logger, adapters ...wikisearch.SearchAdapter) *projection.SearchBuilder {
-	reg.Register(projection.NewPageLinksBuilder(pool))
-	reg.Register(projection.NewOutlineBuilder(pool))
-	reg.Register(projection.NewExternalLinksBuilder(pool, logger))
-	reg.Register(projection.NewEntityMentionsBuilder(pool))
-	reg.Register(projection.NewComponentDependencyBuilder(pool))
-	reg.Register(projection.NewClaimUsageBuilder(pool))
-	reg.Register(projection.NewCitationUsageBuilder(pool))
-	reg.Register(projection.NewRelatedPagesBuilder(pool))
-	reg.Register(projection.NewRenderedPageBuilder(pool))
-	reg.Register(projection.NewRenderedSectionsBuilder(pool))
-	searchBackend := wikisearch.SearchAdapter(wikisearch.NewPostgresAdapter(pool))
-	if len(adapters) > 0 && adapters[0] != nil {
-		searchBackend = adapters[0]
-	}
-	searchBuilder := projection.NewSearchBuilder(pool, searchBackend)
-	reg.Register(searchBuilder)
-	return searchBuilder
 }
 
 func configuredWorkerSearchBackend(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) (wikisearch.SearchAdapter, error) {

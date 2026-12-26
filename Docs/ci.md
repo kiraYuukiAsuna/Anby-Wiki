@@ -13,11 +13,11 @@ CI 同时覆盖静态分析、构建、契约生成物、数据库迁移、部�
 | --- | --- | --- |
 | `backend` | 安装 `poppler-utils`、`go mod verify`、`gofmt -l backend contracts`、`go vet ./...`、`go test -count=1 ./...`、`go build ./...` | `make lint-go test-go build-go` |
 | `ai-kernel` | Python 3.12、固定依赖与 Semantic Kernel、`pytest -q` | `make test-ai` |
-| `web` | `npm ci`、`npm test`、TypeScript `typecheck`、ESLint、Next.js `build` | `make test-web lint-web build-web` |
+| `web` | `npm ci`、`npm test`、`next typegen` 与 TypeScript `typecheck`、ESLint、Next.js `build` | `make test-web lint-web build-web` |
 | `security` | `gitleaks`、`govulncheck`、`npm audit --omit=dev --audit-level=high` | `make security` |
 | `deploy` | Shell 语法与部署静态检查，构建 `api`/`worker`/`web`/`cli`/`migrate`/`ai-kernel` 六个 OCI target 并校验非 root 用户与 healthcheck 元数据 | `make deploy-check` |
 | `contracts` | OpenAPI 3.1 规范校验，重新生成 TypeScript 客户端并校验 `contracts/generated/typescript` 无 Git diff（Go 端经 `contracts/embed.go` 直接嵌入权威文件） | `make gen-check`（需 JDK 21+） |
-| `migrations` | 迁移文件命名与连续性校验，并在空 PostgreSQL 17 上执行全量 `up → down → up` 及版本核验 | `make migration-check`、`make migrate-up`、`go run ./cmd/migrate down N` |
+| `migrations` | 迁移文件命名与连续性校验，并在空 PostgreSQL 17 上执行全量 `up → down → up` 及版本核验，再验证 Outbox 重领、导入重试与翻译事务 | `make migration-check`、`make migrate-up`、`go run ./cmd/migrate down N` |
 
 ## 迁移文件规范
 

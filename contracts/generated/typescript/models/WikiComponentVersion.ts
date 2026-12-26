@@ -66,7 +66,7 @@ export interface WikiComponentVersion {
      * @type {Date}
      * @memberof WikiComponentVersion
      */
-    publishedAt?: Date;
+    publishedAt?: Date | null;
 }
 
 
@@ -121,7 +121,7 @@ export function WikiComponentVersionFromJSONTyped(json: any, ignoreDiscriminator
         'status': json['status'],
         'createdBy': json['created_by'],
         'createdAt': (new Date(json['created_at'])),
-        'publishedAt': json['published_at'] == null ? undefined : (new Date(json['published_at'])),
+        'publishedAt': json['published_at'] === undefined ? undefined : json['published_at'] === null ? null : (new Date(json['published_at'])),
     };
 }
 

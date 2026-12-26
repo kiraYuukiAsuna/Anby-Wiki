@@ -182,7 +182,7 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (*AcquiredSource, er
 	)
 	response, err := f.client.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFetchFailed, err)
+		return nil, fmt.Errorf("%w: %w", ErrFetchFailed, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
@@ -217,18 +217,7 @@ func normalizedMIME(value string) string {
 	if err != nil {
 		return ""
 	}
-	switch strings.ToLower(parsed) {
-	case "image/jpg", "image/pjpeg":
-		return "image/jpeg"
-	case "application/csv":
-		return "text/csv"
-	case "text/json":
-		return "application/json"
-	case "text/x-markdown":
-		return MIMEMarkdown
-	default:
-		return strings.ToLower(parsed)
-	}
+	return strings.ToLower(parsed)
 }
 
 func refineMIME(filename, mimeType string, content []byte) string {

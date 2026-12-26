@@ -285,15 +285,7 @@ func (p *PagePlanner) Plan(ctx context.Context, params PlanParams) (*PlanResult,
 		return nil, ErrQualityGate
 	}
 	if existing, err := p.repo.GetImportPlan(ctx, *params.ImportJobID, params.InputHash); err == nil {
-		var plan ImportPlan
-		if err := json.Unmarshal(existing.PlanJSON, &plan); err != nil {
-			return nil, err
-		}
-		if plan.PromptInjectionDetected && !params.SafetyReviewed {
-			return nil, ErrQualityGate
-		}
-		normalizeImportPlanCollections(&plan)
-		return &PlanResult{Record: existing, Plan: &plan, Reused: true}, nil
+		return reuseImportPlan(existing, params.SafetyReviewed)
 	} else if !errors.Is(err, ErrImportPlanNotFound) {
 		return nil, err
 	}
@@ -386,12 +378,21 @@ func (p *PagePlanner) Plan(ctx context.Context, params PlanParams) (*PlanResult,
 		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(record.PlanJSON, plan); err != nil {
-			return nil, err
-		}
-		normalizeImportPlanCollections(plan)
+		return reuseImportPlan(record, params.SafetyReviewed)
 	}
-	return &PlanResult{Record: record, Plan: plan, Reused: !inserted}, nil
+	return &PlanResult{Record: record, Plan: plan}, nil
+}
+
+// A concurrent insert must pass the same safety gate as an initial cache hit.
+func reuseImportPlan(record *ImportPlanRecord, safetyReviewed bool) (*PlanResult, error) {
+	var plan ImportPlan
+	if err := json.Unmarshal(record.PlanJSON, &plan); err != nil {
+		return nil, err
+	}
+	if plan.PromptInjectionDetected && !safetyReviewed {
+		return nil, ErrQualityGate
+	}
+	return &PlanResult{Record: record, Plan: &plan, Reused: true}, nil
 }
 
 type generatedImportPlan struct {
@@ -414,6 +415,8 @@ func (p *PagePlanner) generatePlan(ctx context.Context, params PlanParams, candi
 	if overBudget := oversizedModelSourceChunks(batches, modelChunkBudget(params.MaxInputTokens)); len(overBudget) > 0 {
 		return nil, ErrModelInputTooLarge
 	}
+	batchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	type planBatchOutcome struct {
 		batch generatedPlanBatch
 		err   error
@@ -421,6 +424,8 @@ func (p *PagePlanner) generatePlan(ctx context.Context, params PlanParams, candi
 	outcomes := make([]planBatchOutcome, len(batches))
 	limit := make(chan struct{}, planBatchConcurrency)
 	var wait sync.WaitGroup
+	var firstPermanentError error
+	var errorMu sync.Mutex
 	for index := range batches {
 		wait.Add(1)
 		go func(index int) {
@@ -428,15 +433,27 @@ func (p *PagePlanner) generatePlan(ctx context.Context, params PlanParams, candi
 			select {
 			case limit <- struct{}{}:
 				defer func() { <-limit }()
-			case <-ctx.Done():
-				outcomes[index].err = ctx.Err()
+			case <-batchCtx.Done():
+				outcomes[index].err = batchCtx.Err()
 				return
 			}
 			outcomes[index].batch, outcomes[index].err =
-				p.generatePlanBatch(ctx, params, candidates, batches[index])
+				p.generatePlanBatch(batchCtx, params, candidates, batches[index])
+			if outcomes[index].err != nil && !errors.Is(outcomes[index].err, context.Canceled) &&
+				!errors.Is(outcomes[index].err, context.DeadlineExceeded) {
+				errorMu.Lock()
+				if firstPermanentError == nil {
+					firstPermanentError = outcomes[index].err
+					cancel()
+				}
+				errorMu.Unlock()
+			}
 		}(index)
 	}
 	wait.Wait()
+	if firstPermanentError != nil {
+		return nil, firstPermanentError
+	}
 
 	parts := make([]*ImportPlan, 0, len(batches))
 	var first *ai.Result
@@ -550,7 +567,7 @@ func (p *PagePlanner) generatePlanBatch(ctx context.Context, params PlanParams, 
 func (p *PagePlanner) generateValidatedPlanBatch(ctx context.Context, params PlanParams,
 	candidates []PageCandidate, chunks []modelSourceChunk) (*ImportPlan, *ai.Result, error) {
 	maxAttempts := 1
-	if len(chunks) == 1 {
+	if !canSplitModelSourceChunks(chunks) {
 		maxAttempts = planLeafValidationAttempts
 	}
 	validationFeedback := "No prior validation failure."
@@ -744,9 +761,6 @@ func validCalloutColor(value string) bool {
 // JSON Schema/OpenAPI contract. A nil slice is semantically empty in Go, but
 // encoding/json emits it as null; generated clients expect required collection
 // fields to always be arrays and deserialize them with Array.map.
-//
-// Keep this normalization on both persistence and read paths so plans written
-// by an older worker remain readable without mutating the immutable plan row.
 func normalizeImportPlanCollections(plan *ImportPlan) {
 	if plan == nil {
 		return
@@ -1110,7 +1124,9 @@ func (p *PagePlanner) removeNoOpUpdates(plan *ImportPlan, candidates []PageCandi
 		}
 		route.Blocks = filtered
 		if len(filtered) == 0 {
-			route.Action = RouteLink
+			route.Action = RouteIgnore
+			route.PageID = nil
+			route.PlannedRevisionID = nil
 		}
 	}
 }

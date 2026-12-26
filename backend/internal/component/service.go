@@ -316,6 +316,13 @@ func (s *Service) Preview(
 		return "", err
 	}
 	if entityID != nil {
+		entityWikiID, err := s.repo.EntityWikiID(ctx, *entityID)
+		if err != nil {
+			return "", err
+		}
+		if entityWikiID != wikiID {
+			return "", ErrNotFound
+		}
 		return s.registry.RenderEntity(ctx, value.RendererRef, *entityID, props)
 	}
 	return s.registry.Render(ctx, value.RendererRef, props)
@@ -359,6 +366,13 @@ func (s *Service) RenderEntityInWiki(
 	entityID uuid.UUID,
 	displayConfig json.RawMessage,
 ) (string, error) {
+	entityWikiID, err := s.repo.EntityWikiID(ctx, entityID)
+	if err != nil {
+		return "", err
+	}
+	if entityWikiID != wikiID {
+		return "", ErrNotFound
+	}
 	value, err := s.ValidateProps(
 		ctx, wikiID, componentID, version, displayConfig,
 	)

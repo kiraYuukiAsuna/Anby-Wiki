@@ -13,13 +13,13 @@
  */
 
 import { mapValues } from '../runtime';
-import type { OperationTarget } from './OperationTarget';
+import type { OperationCreateRedirectAllOfTarget } from './OperationCreateRedirectAllOfTarget';
 import {
-    OperationTargetFromJSON,
-    OperationTargetFromJSONTyped,
-    OperationTargetToJSON,
-    OperationTargetToJSONTyped,
-} from './OperationTarget';
+    OperationCreateRedirectAllOfTargetFromJSON,
+    OperationCreateRedirectAllOfTargetFromJSONTyped,
+    OperationCreateRedirectAllOfTargetToJSON,
+    OperationCreateRedirectAllOfTargetToJSONTyped,
+} from './OperationCreateRedirectAllOfTarget';
 import type { OperationBase } from './OperationBase';
 import {
     OperationBaseFromJSON,
@@ -75,10 +75,10 @@ export interface OperationCreateRedirect {
     base: OperationBase;
     /**
      *
-     * @type {OperationTarget}
+     * @type {OperationCreateRedirectAllOfTarget}
      * @memberof OperationCreateRedirect
      */
-    target: OperationTarget;
+    target: OperationCreateRedirectAllOfTarget;
     /**
      *
      * @type {string}
@@ -155,7 +155,7 @@ export function OperationCreateRedirectFromJSONTyped(json: any, ignoreDiscrimina
         'schemaVersion': json['schema_version'],
         'operationType': json['operation_type'],
         'base': OperationBaseFromJSON(json['base']),
-        'target': OperationTargetFromJSON(json['target']),
+        'target': OperationCreateRedirectAllOfTargetFromJSON(json['target']),
         'expectedHash': json['expected_hash'],
         'evidence': ((json['evidence'] as Array<any>).map(OperationEvidenceFromJSON)),
         'risk': OperationRiskFromJSON(json['risk']),
@@ -177,7 +177,7 @@ export function OperationCreateRedirectToJSONTyped(value?: OperationCreateRedire
         'schema_version': value['schemaVersion'],
         'operation_type': value['operationType'],
         'base': OperationBaseToJSON(value['base']),
-        'target': OperationTargetToJSON(value['target']),
+        'target': OperationCreateRedirectAllOfTargetToJSON(value['target']),
         'expected_hash': value['expectedHash'],
         'evidence': ((value['evidence'] as Array<any>).map(OperationEvidenceToJSON)),
         'risk': OperationRiskToJSON(value['risk']),

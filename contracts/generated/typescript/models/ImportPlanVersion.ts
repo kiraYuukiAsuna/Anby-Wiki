@@ -44,7 +44,7 @@ export interface ImportPlanVersion {
      * @type {string}
      * @memberof ImportPlanVersion
      */
-    parentPlanId?: string;
+    parentPlanId?: string | null;
     /**
      *
      * @type {ImportPlanningInput}
@@ -96,7 +96,7 @@ export function ImportPlanVersionFromJSONTyped(json: any, ignoreDiscriminator: b
 
         'id': json['id'],
         'revision': json['revision'],
-        'parentPlanId': json['parent_plan_id'] == null ? undefined : json['parent_plan_id'],
+        'parentPlanId': json['parent_plan_id'] === undefined ? undefined : json['parent_plan_id'] === null ? null : json['parent_plan_id'],
         'planningInput': ImportPlanningInputFromJSON(json['planning_input']),
         'qualityScore': json['quality_score'],
         'createdBy': json['created_by'],

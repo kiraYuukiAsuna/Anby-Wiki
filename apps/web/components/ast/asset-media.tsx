@@ -8,10 +8,12 @@ import {
   Music2,
   VideoIcon,
 } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import useSWR from "swr";
 
 import { assetsApi } from "@/lib/api";
+
+const blobUrlRegistry = new Map<Blob, { url: string; refs: number }>();
 
 export function useAssetObjectUrl(revisionId?: string) {
   const { data, error, isLoading } = useSWR(
@@ -19,16 +21,39 @@ export function useAssetObjectUrl(revisionId?: string) {
     ([, id]) => assetsApi().getAssetRevisionContent({ revisionId: id }),
     { revalidateOnFocus: false },
   );
-  const url = useMemo(
-    () => (data ? URL.createObjectURL(data) : undefined),
+
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!data) return () => {};
+      const existing = blobUrlRegistry.get(data);
+      if (existing) {
+        existing.refs += 1;
+      } else {
+        blobUrlRegistry.set(data, {
+          url: URL.createObjectURL(data),
+          refs: 1,
+        });
+        onStoreChange();
+      }
+      return () => {
+        const entry = blobUrlRegistry.get(data);
+        if (!entry) return;
+        entry.refs -= 1;
+        if (entry.refs <= 0) {
+          blobUrlRegistry.delete(data);
+          URL.revokeObjectURL(entry.url);
+        }
+      };
+    },
     [data],
   );
 
-  useEffect(() => {
-    return () => {
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [url]);
+  const getSnapshot = useCallback(
+    () => (data ? blobUrlRegistry.get(data)?.url : undefined),
+    [data],
+  );
+
+  const url = useSyncExternalStore(subscribe, getSnapshot, () => undefined);
 
   return { url, error, isLoading };
 }

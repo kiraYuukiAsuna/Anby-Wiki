@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
 
 import {
   PageRedirectTargetKindEnum,
@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/dialog";
 import { pagesApi } from "@/lib/api";
 import { isUnauthorized, LOGIN_PATH, useSession } from "@/lib/auth";
+import { safeHttpUrl } from "@/lib/http-url";
 
 const DATE_FORMATTER = new Intl.DateTimeFormat("zh-CN", {
   dateStyle: "medium",
@@ -94,6 +95,7 @@ export function PageRedirectManager({
   pageTitle: string;
 }) {
   const router = useRouter();
+  const { mutate: globalMutate } = useSWRConfig();
   const session = useSession();
   const redirectState = useSWR(["page:redirect", pageId], () =>
     fetchRedirect(pageId),
@@ -118,11 +120,11 @@ export function PageRedirectManager({
     try {
       await pagesApi().deletePageRedirect({ id: pageId });
       await redirectState.mutate(null, { revalidate: false });
+      await globalMutate(["reading-id", pageId]);
       setDeleteOpen(false);
       toast.success("页面重定向已删除", {
         description: "页面会恢复显示自身内容，已有版本不变。",
       });
-      router.refresh();
     } catch (error) {
       if (isUnauthorized(error)) {
         toast.error("登录状态已失效");
@@ -201,11 +203,11 @@ export function PageRedirectManager({
                         打开目标页面
                         <ArrowUpRight className="size-3.5" aria-hidden />
                       </Link>
-                    ) : redirect.target.externalUrl ? (
+                    ) : redirect.target.externalUrl && safeHttpUrl(redirect.target.externalUrl) ? (
                       <a
-                        href={redirect.target.externalUrl}
+                        href={safeHttpUrl(redirect.target.externalUrl)!}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-violet-800 hover:underline"
                       >
                         查看外部目标

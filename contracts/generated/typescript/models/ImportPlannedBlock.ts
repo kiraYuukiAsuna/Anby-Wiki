@@ -44,13 +44,13 @@ export interface ImportPlannedBlock {
      * @type {string}
      * @memberof ImportPlannedBlock
      */
-    targetBlockId: string;
+    targetBlockId: string | null;
     /**
      *
      * @type {string}
      * @memberof ImportPlannedBlock
      */
-    targetBlockHash?: string;
+    targetBlockHash?: string | null;
     /**
      *
      * @type {string}
@@ -203,7 +203,7 @@ export function ImportPlannedBlockFromJSONTyped(json: any, ignoreDiscriminator: 
         'type': json['type'],
         'mode': json['mode'],
         'targetBlockId': json['target_block_id'],
-        'targetBlockHash': json['target_block_hash'] == null ? undefined : json['target_block_hash'],
+        'targetBlockHash': json['target_block_hash'] === undefined ? undefined : json['target_block_hash'] === null ? null : json['target_block_hash'],
         'text': json['text'] == null ? undefined : json['text'],
         'level': json['level'] == null ? undefined : json['level'],
         'isToggleable': json['is_toggleable'] == null ? undefined : json['is_toggleable'],

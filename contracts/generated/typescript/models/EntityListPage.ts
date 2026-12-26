@@ -38,7 +38,7 @@ export interface EntityListPage {
      * @type {string}
      * @memberof EntityListPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
 }
 
 /**

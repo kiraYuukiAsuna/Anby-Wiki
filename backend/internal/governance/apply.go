@@ -213,6 +213,13 @@ func (s *ApplyService) Apply(ctx context.Context, proposalID, actorID uuid.UUID)
 				}
 			}
 			if len(contentOps) > 0 {
+				if s.auth != nil {
+					if err := s.auth.CheckTx(
+						ctx, tx, actorID, wikiIDForProposal(locked), ActionEdit, locked.TargetID,
+					); err != nil {
+						return err
+					}
+				}
 				prepared, ok := preparedPages[*locked.TargetID]
 				if !ok {
 					return ErrInvalidProposal
@@ -269,12 +276,23 @@ func (s *ApplyService) Apply(ctx context.Context, proposalID, actorID uuid.UUID)
 			if s.knowledge == nil {
 				return fmt.Errorf("%w: knowledge patch 未装配", ErrUnsupportedOperation)
 			}
+			plannedEntityIDs := map[uuid.UUID]struct{}{}
+			for i := range ops {
+				if ops[i].OperationType == OpCreateEntity && ops[i].Target.EntityID != nil {
+					plannedEntityIDs[*ops[i].Target.EntityID] = struct{}{}
+				}
+			}
 			for i := range ops {
 				if ops[i].OperationType == OpSetPageEntityBinding {
 					return fmt.Errorf(
 						"%w: page binding requires a wiki-target Proposal",
 						ErrUnsupportedOperation,
 					)
+				}
+				if err := s.knowledge.ValidateWikiOperationInTx(
+					ctx, tx, wikiIDForProposal(locked), ops[i], plannedEntityIDs,
+				); err != nil {
+					return err
 				}
 				if ops[i].OperationType == OpMergeEntity && s.auth != nil {
 					if err := s.auth.CheckTx(

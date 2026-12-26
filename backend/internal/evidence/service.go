@@ -86,6 +86,9 @@ func (s *Service) StoreAsset(ctx context.Context, params StoreAssetParams) (*Sto
 	if params.Content == nil {
 		return nil, fmt.Errorf("%w: content 为 nil", ErrInvalidAssetInput)
 	}
+	if s.store == nil {
+		return nil, ErrAssetStorageUnavailable
+	}
 
 	if _, err := params.Content.Seek(0, io.SeekStart); err != nil {
 		return nil, fmt.Errorf("evidence: 回卷资产内容失败: %w", err)

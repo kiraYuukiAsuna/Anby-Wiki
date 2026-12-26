@@ -190,7 +190,6 @@ type OAuthAuthorizeDecision struct {
 	Decision            string    `json:"decision"`
 	ActorID             uuid.UUID `json:"actor_id"`
 	Label               string    `json:"label"`
-	UserAgent           string    `json:"-"`
 }
 
 type OAuthAuthorizeResult struct {
@@ -855,9 +854,31 @@ func (s *Service) RefreshOAuthToken(
 	}
 	hash := tokenHash(rawToken)
 
+	// Look up actor_id before locking so we always lock local_account -> actor ->
+	// oauth_refresh_token in the same order as ExchangeOAuthAuthorizationCode and MutateSecurity.
+	var lookupActorID uuid.UUID
+	if err := s.pool.QueryRow(ctx, `SELECT actor_id FROM oauth_refresh_token WHERE token_hash=$1`, hash[:]).Scan(&lookupActorID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return OAuthTokenResult{}, &OAuthError{Code: "invalid_grant", Description: "刷新令牌无效或已过期", Status: http.StatusBadRequest}
+		}
+		return OAuthTokenResult{}, err
+	}
+
 	var result OAuthTokenResult
 	var oauthErr *OAuthError
 	err = s.txm.InTx(ctx, func(tx pgx.Tx) error {
+		if err := lockCLICredentialAccount(ctx, tx, lookupActorID); err != nil {
+			return err
+		}
+		actorDisabled := false
+		if _, err := lockCLIActor(ctx, tx, lookupActorID, uuid.Nil); err != nil {
+			if errors.Is(err, ErrUnauthenticated) {
+				actorDisabled = true
+			} else {
+				return err
+			}
+		}
+
 		var rtID, grantID, actorID uuid.UUID
 		var rtClientID, rtScope string
 		var rtExpiresAt time.Time
@@ -891,15 +912,9 @@ func (s *Service) RefreshOAuthToken(
 			oauthErr = &OAuthError{Code: "invalid_grant", Description: "刷新令牌已撤销或已过期", Status: http.StatusBadRequest}
 			return nil
 		}
-		if err := lockCLICredentialAccount(ctx, tx, actorID); err != nil {
-			return err
-		}
-		if _, err := lockCLIActor(ctx, tx, actorID, uuid.Nil); err != nil {
-			if errors.Is(err, ErrUnauthenticated) {
-				oauthErr = &OAuthError{Code: "invalid_grant", Description: "账号或 Actor 已停用", Status: http.StatusBadRequest}
-				return nil
-			}
-			return err
+		if actorDisabled || actorID != lookupActorID {
+			oauthErr = &OAuthError{Code: "invalid_grant", Description: "账号或 Actor 已停用", Status: http.StatusBadRequest}
+			return nil
 		}
 
 		var grantScope string
@@ -932,7 +947,13 @@ func (s *Service) RefreshOAuthToken(
 			return nil
 		}
 
-		grantedScopes := splitScopes(grantScope)
+		// Per RFC 6749 §6, scope may only be preserved or narrowed relative to
+		// the refresh token's current scope (never re-escalated from grantScope).
+		baseScope := rtScope
+		if strings.TrimSpace(baseScope) == "" {
+			baseScope = grantScope
+		}
+		grantedScopes := splitScopes(baseScope)
 		effectiveScopes := grantedScopes
 		if strings.TrimSpace(input.Scope) != "" {
 			var scopeErr error
@@ -1045,38 +1066,66 @@ func (s *Service) RevokeOAuthToken(ctx context.Context, input OAuthRevokeInput) 
 	hash := tokenHash(token)
 
 	return s.txm.InTx(ctx, func(tx pgx.Tx) error {
-		// Check refresh token first (or when hinted).
-		if input.TokenTypeHint != "access_token" {
+		checkRefresh := func() (bool, error) {
 			var grantID uuid.UUID
-			var clientID string
-			err := tx.QueryRow(ctx, `SELECT grant_id,client_id FROM oauth_refresh_token WHERE token_hash=$1`, hash[:]).Scan(&grantID, &clientID)
-			if err == nil {
-				if authenticatedClient != nil && authenticatedClient.ClientID != clientID {
-					return nil
-				}
-				return revokeGrantFamilyTx(ctx, tx, grantID)
+			var clientID, clientType string
+			err := tx.QueryRow(ctx, `SELECT rt.grant_id,rt.client_id,c.client_type
+				FROM oauth_refresh_token rt
+				JOIN oauth_client c ON c.client_id=rt.client_id
+				WHERE rt.token_hash=$1`, hash[:]).Scan(&grantID, &clientID, &clientType)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return false, nil
 			}
-			if !errors.Is(err, pgx.ErrNoRows) {
-				return err
+			if err != nil {
+				return false, err
 			}
-		}
-		// Check access token.
-		var accessID, grantID uuid.UUID
-		var clientID string
-		err := tx.QueryRow(ctx, `SELECT id,grant_id,client_id FROM oauth_access_token WHERE token_hash=$1`, hash[:]).Scan(&accessID, &grantID, &clientID)
-		if err == nil {
+			if clientType == "confidential" && authenticatedClient == nil {
+				return true, &OAuthError{Code: "invalid_client", Description: "机密客户端撤销令牌须提供客户端凭据", Status: http.StatusUnauthorized}
+			}
 			if authenticatedClient != nil && authenticatedClient.ClientID != clientID {
-				return nil
+				return true, nil
+			}
+			return true, revokeGrantFamilyTx(ctx, tx, grantID)
+		}
+		checkAccess := func() (bool, error) {
+			var accessID, grantID uuid.UUID
+			var clientID, clientType string
+			err := tx.QueryRow(ctx, `SELECT at.id,at.grant_id,at.client_id,c.client_type
+				FROM oauth_access_token at
+				JOIN oauth_client c ON c.client_id=at.client_id
+				WHERE at.token_hash=$1`, hash[:]).Scan(&accessID, &grantID, &clientID, &clientType)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return false, nil
+			}
+			if err != nil {
+				return false, err
+			}
+			if clientType == "confidential" && authenticatedClient == nil {
+				return true, &OAuthError{Code: "invalid_client", Description: "机密客户端撤销令牌须提供客户端凭据", Status: http.StatusUnauthorized}
+			}
+			if authenticatedClient != nil && authenticatedClient.ClientID != clientID {
+				return true, nil
 			}
 			if input.RevokeGrant {
-				return revokeGrantFamilyTx(ctx, tx, grantID)
+				return true, revokeGrantFamilyTx(ctx, tx, grantID)
 			}
 			_, err = tx.Exec(ctx, `UPDATE oauth_access_token SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1`, accessID)
+			return true, err
+		}
+
+		// Per RFC 7009 §2.1, honor token_type_hint first and fall back to the
+		// other token type if not found.
+		if input.TokenTypeHint == "access_token" {
+			if found, err := checkAccess(); found || err != nil {
+				return err
+			}
+			_, err := checkRefresh()
 			return err
 		}
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
+		if found, err := checkRefresh(); found || err != nil {
+			return err
 		}
+		_, err := checkAccess()
 		return err
 	})
 }
@@ -1164,10 +1213,19 @@ func (s *Service) IntrospectOAuthToken(
 				AND g.revoked_at IS NULL AND g.expires_at>now()
 				AND c.status='active' AND a.status='active'
 				AND (la.id IS NULL OR la.status='active')
+				AND (a.actor_type NOT IN ('ai','import') OR (
+					starts_with(a.external_key,$2)
+					AND EXISTS (SELECT 1 FROM local_account owner_account
+						JOIN actor owner ON owner.id=owner_account.actor_id
+						JOIN actor_role ar ON ar.actor_id=owner.id AND ar.wiki_id=a.wiki_id
+						JOIN role r ON r.id=ar.role_id AND r.role_key='admin'
+						WHERE owner_account.id=a.user_id AND owner_account.status='active'
+							AND owner.status='active' AND owner.actor_type='human')
+				))
 				AND (a.actor_type<>'human' OR NOT EXISTS(
 					SELECT 1 FROM local_account la2 WHERE la2.actor_id=rt.actor_id
 						AND la2.totp_ciphertext<>'' AND NOT g.mfa_verified
-				))`, hash[:]).Scan(
+				))`, hash[:], MachineActorKeyPrefix).Scan(
 			&rtID, &actorID, &rtClientID, &scope, &createdAt, &expiresAt, &actorType, &wikiID,
 		)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1309,11 +1367,20 @@ func (s *Service) IsGrantActive(ctx context.Context, grantID uuid.UUID) (bool, e
 		WHERE g.id=$1 AND g.revoked_at IS NULL AND g.expires_at>now()
 			AND c.status='active' AND a.status='active'
 			AND (la.id IS NULL OR la.status='active')
+			AND (a.actor_type NOT IN ('ai','import') OR (
+				starts_with(a.external_key,$2)
+				AND EXISTS (SELECT 1 FROM local_account owner_account
+					JOIN actor owner ON owner.id=owner_account.actor_id
+					JOIN actor_role ar ON ar.actor_id=owner.id AND ar.wiki_id=a.wiki_id
+					JOIN role r ON r.id=ar.role_id AND r.role_key='admin'
+					WHERE owner_account.id=a.user_id AND owner_account.status='active'
+						AND owner.status='active' AND owner.actor_type='human')
+			))
 			AND (a.actor_type<>'human' OR NOT EXISTS(
 				SELECT 1 FROM local_account la2 WHERE la2.actor_id=g.actor_id
 					AND la2.totp_ciphertext<>'' AND NOT g.mfa_verified
 			))
-	)`, grantID).Scan(&active)
+	)`, grantID, MachineActorKeyPrefix).Scan(&active)
 	return active, err
 }
 
@@ -1396,7 +1463,7 @@ func (s *Service) CreateOAuthClient(
 		if !account.SystemAdmin {
 			return ErrSecurityForbidden
 		}
-		if err := s.securityProof(ctx, tx, account, input.Password, input.Code, true); err != nil {
+		if err := s.securityProof(ctx, tx, &account, input.Password, input.Code, true); err != nil {
 			return err
 		}
 		row := tx.QueryRow(ctx, `INSERT INTO oauth_client
@@ -1460,7 +1527,7 @@ func (s *Service) UpdateOAuthClient(
 		if !account.SystemAdmin {
 			return ErrSecurityForbidden
 		}
-		if err := s.securityProof(ctx, tx, account, input.Password, input.Code, true); err != nil {
+		if err := s.securityProof(ctx, tx, &account, input.Password, input.Code, true); err != nil {
 			return err
 		}
 		var isFirstParty bool
@@ -1521,7 +1588,7 @@ func (s *Service) RotateOAuthClientSecret(
 		if !account.SystemAdmin {
 			return ErrSecurityForbidden
 		}
-		if err := s.securityProof(ctx, tx, account, password, code, true); err != nil {
+		if err := s.securityProof(ctx, tx, &account, password, code, true); err != nil {
 			return err
 		}
 		var clientType string
@@ -1574,7 +1641,7 @@ func (s *Service) DeleteOAuthClient(
 		if !account.SystemAdmin {
 			return ErrSecurityForbidden
 		}
-		if err := s.securityProof(ctx, tx, account, password, code, true); err != nil {
+		if err := s.securityProof(ctx, tx, &account, password, code, true); err != nil {
 			return err
 		}
 		var isFirstParty bool

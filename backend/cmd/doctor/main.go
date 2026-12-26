@@ -31,7 +31,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	stuckAfter := fs.Duration("claimed-stuck-after", 5*time.Minute, "Outbox claimed 卡死阈值")
 	repairExpiredSessions := fs.Bool(
 		"repair-expired-sessions", false,
-		"显式删除过期认证会话及已使用/过期 CLI 授权码",
+		"清理过期 OAuth 令牌、已使用或过期的协作票据和 OAuth 授权码",
 	)
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
@@ -57,7 +57,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if *repairExpiredSessions {
 		summary, err := doctor.CleanupExpiredSessions(ctx, pool, now)
 		if err != nil {
-			fmt.Fprintf(stderr, "doctor: 清理过期认证会话失败: %v\n", err)
+			fmt.Fprintf(stderr, "doctor: 清理 OAuth 凭据失败: %v\n", err)
 			return exitRuntime
 		}
 		repairs = &summary

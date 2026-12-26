@@ -21,13 +21,17 @@ func NormalizeTitle(raw string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.ToLower(folded), nil
+	lowered := norm.NFC.String(strings.ToLower(folded))
+	if utf8.RuneCountInString(lowered) > MaxTitleLength {
+		return "", fmt.Errorf("%w: 超过 %d 字符", ErrInvalidTitle, MaxTitleLength)
+	}
+	return lowered, nil
 }
 
-// DisplayTitle 计算显示标题：保留用户原始书写，只 trim + 折叠空白。
+// DisplayTitle 计算显示标题：保留用户原始书写，规范 NFC 并 trim + 折叠空白。
 // 校验规则与 NormalizeTitle 一致（空、超长、控制字符同样拒绝）。
 func DisplayTitle(raw string) (string, error) {
-	return foldWhitespace(raw)
+	return foldWhitespace(norm.NFC.String(raw))
 }
 
 // foldWhitespace 去首尾空白并把内部连续空白折叠为单个空格，同时做合法性校验。

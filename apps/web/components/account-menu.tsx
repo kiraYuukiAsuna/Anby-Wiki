@@ -59,12 +59,13 @@ export function AccountMenu() {
       await authApi().logout(
         refreshToken ? { logoutRequest: { refreshToken } } : undefined,
       );
-      clearStoredTokens();
-      clearSelectedWikiID();
-      await mutate(AUTH_SESSION_KEY, undefined, { revalidate: false });
       toast.success("已退出登录");
     } catch {
-      toast.error("退出登录失败，请稍后重试");
+      toast.warning("本地会话已清除，远端会话撤销失败");
+    } finally {
+      clearStoredTokens();
+      clearSelectedWikiID();
+      await mutate(() => true, undefined, { revalidate: false });
     }
   };
 
@@ -73,9 +74,11 @@ export function AccountMenu() {
       if (session.homeWikiId !== session.wikiId) {
         persistSelectedWikiID(session.homeWikiId);
         await mutate(AUTH_SESSION_KEY);
+        await mutate((key) => key !== AUTH_SESSION_KEY, undefined, {
+          revalidate: false,
+        });
       }
       router.push("/account");
-      router.refresh();
     } catch {
       toast.error("切换到个人中心失败，请稍后重试");
     }

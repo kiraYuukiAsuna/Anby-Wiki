@@ -187,7 +187,7 @@ func ReplayDead(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 	tag, err := pool.Exec(ctx, `
 		UPDATE outbox_event
 		SET status = 'pending', attempt_count = 0, next_attempt_at = now(),
-			claimed_at = NULL, processed_at = NULL, last_error = NULL
+			lease_id = NULL, claimed_at = NULL, processed_at = NULL, last_error = NULL
 		WHERE status = 'dead'`)
 	if err != nil {
 		return 0, fmt.Errorf("projection: 重放死信失败: %w", err)

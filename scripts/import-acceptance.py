@@ -27,13 +27,14 @@ class AcceptanceError(RuntimeError):
 class APIClient:
     def __init__(self, base_url):
         self.base_url = base_url.rstrip("/")
-        self.opener = urllib.request.build_opener(
-            urllib.request.HTTPCookieProcessor()
-        )
+        self.access_token = None
+        self.opener = urllib.request.build_opener()
 
     def request(self, method, path, payload=None, headers=None, expected=(200,)):
         body = None
         request_headers = dict(headers or {})
+        if self.access_token and "Authorization" not in request_headers:
+            request_headers["Authorization"] = f"Bearer {self.access_token}"
         if payload is not None:
             body = json.dumps(payload, separators=(",", ":")).encode()
             request_headers["Content-Type"] = "application/json"
@@ -112,13 +113,16 @@ class APIClient:
         body = b"".join(parts)
         raw, status = b"", 0
         for attempt in range(8):
+            upload_headers = {
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+                "Idempotency-Key": idempotency_key,
+            }
+            if self.access_token:
+                upload_headers["Authorization"] = f"Bearer {self.access_token}"
             request = urllib.request.Request(
                 self.base_url + "/api/v1/import-jobs/uploads",
                 data=body,
-                headers={
-                    "Content-Type": f"multipart/form-data; boundary={boundary}",
-                    "Idempotency-Key": idempotency_key,
-                },
+                headers=upload_headers,
                 method="POST",
             )
             try:
@@ -486,11 +490,15 @@ def main():
         raise AcceptanceError("manifest must contain version=1 and cases")
 
     client = APIClient(args.base_url)
-    client.request(
+    login = client.request(
         "POST",
         "/api/v1/auth/login",
         {"identifier": identifier, "password": password},
     )
+    access_token = login.get("access_token") if isinstance(login, dict) else None
+    if not access_token:
+        raise AcceptanceError("login response did not include access_token")
+    client.access_token = access_token
     results = []
     failed = False
     for case in manifest["cases"]:
@@ -515,6 +523,7 @@ def main():
         results.append(result)
         print(f"{result['name']}: {result['result']}", flush=True)
     client.request("POST", "/api/v1/auth/logout", expected=(204,))
+    client.access_token = None
 
     report = {
         "version": 1,

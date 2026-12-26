@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strconv"
 )
 
@@ -14,9 +16,25 @@ const maxPDFInfoBytes = int64(1 << 20)
 var pdfPagesPattern = regexp.MustCompile(`(?m)^Pages:\s+([0-9]+)\s*$`)
 var pdfRotationPattern = regexp.MustCompile(`(?m)^Page\s+([0-9]+) rot:\s+([0-9]+)\s*$`)
 
+// sanitizedPopplerEnv keeps subprocesses isolated from application secrets
+// while retaining minimal OS runtime variables required to execute Poppler
+// binaries on Windows.
+func sanitizedPopplerEnv() []string {
+	if runtime.GOOS != "windows" {
+		return []string{}
+	}
+	env := make([]string, 0, 6)
+	for _, key := range []string{"SystemRoot", "WINDIR", "SYSTEMDRIVE", "PATH", "TEMP", "TMP"} {
+		if value, ok := os.LookupEnv(key); ok && value != "" {
+			env = append(env, key+"="+value)
+		}
+	}
+	return env
+}
+
 func pdfPageRotations(ctx context.Context, pdfInfoPath string, content []byte, count int) ([]int, error) {
 	command := exec.CommandContext(ctx, pdfInfoPath, "-f", "1", "-l", strconv.Itoa(count), "-")
-	command.Env = []string{}
+	command.Env = sanitizedPopplerEnv()
 	command.Stdin = bytes.NewReader(content)
 	command.Stderr = io.Discard
 	output, err := readBoundedCommandOutput(ctx, command, maxPDFInfoBytes, ErrParseFailed)
@@ -45,7 +63,7 @@ func pdfPageCount(
 	content []byte,
 ) (int, error) {
 	command := exec.CommandContext(ctx, pdfInfoPath, "-")
-	command.Env = []string{}
+	command.Env = sanitizedPopplerEnv()
 	command.Stdin = bytes.NewReader(content)
 	command.Stderr = io.Discard
 	output, err := readBoundedCommandOutput(

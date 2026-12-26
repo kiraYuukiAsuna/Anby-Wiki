@@ -38,7 +38,7 @@ export interface RevisionListPage {
      * @type {string}
      * @memberof RevisionListPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
 }
 
 /**

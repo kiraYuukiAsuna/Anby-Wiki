@@ -38,7 +38,7 @@ export interface EvidenceSourceListPage {
      * @type {string}
      * @memberof EvidenceSourceListPage
      */
-    nextCursor?: string;
+    nextCursor?: string | null;
 }
 
 /**
@@ -60,7 +60,7 @@ export function EvidenceSourceListPageFromJSONTyped(json: any, ignoreDiscriminat
     return {
 
         'items': ((json['items'] as Array<any>).map(EvidenceSourceFromJSON)),
-        'nextCursor': json['next_cursor'] == null ? undefined : json['next_cursor'],
+        'nextCursor': json['next_cursor'] === undefined ? undefined : json['next_cursor'] === null ? null : json['next_cursor'],
     };
 }
 

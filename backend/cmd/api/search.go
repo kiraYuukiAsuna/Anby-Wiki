@@ -4,7 +4,6 @@ package main
 import (
 	"errors"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -117,21 +116,48 @@ func (a *SearchAPI) searchPages(w http.ResponseWriter, r *http.Request) {
 		semanticRatio = value
 	}
 
+	wikiID := wikiIDFromRequest(r)
+	var allowedPageIDs []uuid.UUID
+	if a.auth != nil {
+		actorID, ok := actorIDFrom(w, r)
+		if !ok {
+			return
+		}
+		hasWikiAccess, accessErr := a.auth.HasWikiAccess(r.Context(), actorID, wikiID)
+		if accessErr != nil {
+			serviceError(w, r, accessErr)
+			return
+		}
+		if !hasWikiAccess {
+			sharedIDs, shareErr := a.auth.SharedPageIDs(r.Context(), actorID, wikiID)
+			if shareErr != nil {
+				serviceError(w, r, shareErr)
+				return
+			}
+			if sharedIDs == nil {
+				allowedPageIDs = []uuid.UUID{}
+			} else {
+				allowedPageIDs = sharedIDs
+			}
+		}
+	}
+
 	adapter := a.search
 	if mode == wikisearch.ModeKeyword && a.titleAliasFallback != nil && titleAliasFieldsOnly(fields) {
 		adapter = a.titleAliasFallback
 	}
 	result, err := adapter.Search(r.Context(), wikisearch.Query{
-		Text:          r.URL.Query().Get("q"),
-		WikiID:        wikiIDFromRequest(r),
-		Namespace:     namespace,
-		Language:      r.URL.Query().Get("language"),
-		EntityType:    r.URL.Query().Get("entity_type"),
-		Fields:        fields,
-		Mode:          mode,
-		SemanticRatio: semanticRatio,
-		Limit:         limit,
-		Offset:        offset,
+		Text:           r.URL.Query().Get("q"),
+		WikiID:         wikiID,
+		Namespace:      namespace,
+		Language:       r.URL.Query().Get("language"),
+		EntityType:     r.URL.Query().Get("entity_type"),
+		Fields:         fields,
+		Mode:           mode,
+		AllowedPageIDs: allowedPageIDs,
+		SemanticRatio:  semanticRatio,
+		Limit:          limit,
+		Offset:         offset,
 	})
 	if err != nil {
 		if errors.Is(err, wikisearch.ErrNamespaceNotFound) {
@@ -150,41 +176,6 @@ func (a *SearchAPI) searchPages(w http.ResponseWriter, r *http.Request) {
 		}
 		serviceError(w, r, err)
 		return
-	}
-	if a.auth != nil {
-		actorID, ok := actorIDFrom(w, r)
-		if !ok {
-			return
-		}
-		hasWikiAccess, accessErr := a.auth.HasWikiAccess(
-			r.Context(), actorID, wikiIDFromRequest(r),
-		)
-		if accessErr != nil {
-			serviceError(w, r, accessErr)
-			return
-		}
-		if !hasWikiAccess {
-			sharedIDs, shareErr := a.auth.SharedPageIDs(
-				r.Context(), actorID, wikiIDFromRequest(r),
-			)
-			if shareErr != nil {
-				serviceError(w, r, shareErr)
-				return
-			}
-			shared := make(map[uuid.UUID]bool, len(sharedIDs))
-			for _, id := range sharedIDs {
-				shared[id] = true
-			}
-			hits := make([]wikisearch.Hit, 0, len(result.Hits))
-			for _, hit := range result.Hits {
-				if shared[hit.PageID] {
-					hits = append(hits, hit)
-				}
-			}
-			result.Hits = hits
-			result.Total = len(hits)
-			result.Facets = searchFacetsForHits(hits)
-		}
 	}
 
 	resp := pageSearchResponse{
@@ -211,39 +202,6 @@ func (a *SearchAPI) searchPages(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	httpx.WriteJSON(w, http.StatusOK, resp)
-}
-
-func searchFacetsForHits(hits []wikisearch.Hit) wikisearch.Facets {
-	namespaceCounts := map[string]int{}
-	languageCounts := map[string]int{}
-	entityTypeCounts := map[string]int{}
-	for _, hit := range hits {
-		if hit.Namespace != "" {
-			namespaceCounts[hit.Namespace]++
-		}
-		if hit.Language != "" {
-			languageCounts[hit.Language]++
-		}
-		if hit.EntityType != "" {
-			entityTypeCounts[hit.EntityType]++
-		}
-	}
-	return wikisearch.Facets{
-		Namespaces:  searchFacetValues(namespaceCounts),
-		Languages:   searchFacetValues(languageCounts),
-		EntityTypes: searchFacetValues(entityTypeCounts),
-	}
-}
-
-func searchFacetValues(counts map[string]int) []wikisearch.FacetValue {
-	values := make([]wikisearch.FacetValue, 0, len(counts))
-	for value, count := range counts {
-		values = append(values, wikisearch.FacetValue{Value: value, Count: count})
-	}
-	sort.Slice(values, func(i, j int) bool {
-		return values[i].Value < values[j].Value
-	})
-	return values
 }
 
 func (a *SearchAPI) capabilities(w http.ResponseWriter, _ *http.Request) {

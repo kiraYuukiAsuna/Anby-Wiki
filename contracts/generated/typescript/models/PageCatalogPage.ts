@@ -38,7 +38,7 @@ export interface PageCatalogPage {
      * @type {string}
      * @memberof PageCatalogPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
     /**
      *
      * @type {number}

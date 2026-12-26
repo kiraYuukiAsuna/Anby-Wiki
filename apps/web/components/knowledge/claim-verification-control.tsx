@@ -9,10 +9,9 @@ import {
   Sparkles,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
 
 import {
   ResponseError,
@@ -67,10 +66,10 @@ export function ClaimVerificationControl({
 }: {
   initialDetail: ClaimDetail;
 }) {
-  const router = useRouter();
+  const { mutate: globalMutate } = useSWRConfig();
   const session = useSession();
   const state = useSWR(
-    ["claim:detail", initialDetail.id],
+    ["claim-verification", initialDetail.id],
     () => knowledgeApi().getClaim({ id: initialDetail.id }),
     { fallbackData: initialDetail },
   );
@@ -89,7 +88,7 @@ export function ClaimVerificationControl({
         updateClaimVerificationRequest: { verificationStatus },
       });
       await state.mutate();
-      router.refresh();
+      await globalMutate(["claim-detail", detail.id]);
       toast.success(
         OPTIONS.find((item) => item.value === verificationStatus)?.label ??
           "核验状态已更新",

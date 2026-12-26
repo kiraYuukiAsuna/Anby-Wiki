@@ -147,7 +147,7 @@ func parseAuthCommand(arguments []string, output outputMode) (
 	}
 	switch arguments[0] {
 	case "login":
-		options, positionals, persist, _, err := parseAuthExchangeOptions(arguments[1:], output)
+		options, positionals, persist, _, clientID, scope, err := parseAuthOptions(arguments[1:], output, true)
 		mode := modeFromOptions(output, options)
 		if err != nil {
 			return wikicli.Input{}, mode, "", err
@@ -156,12 +156,14 @@ func parseAuthCommand(arguments []string, output outputMode) (
 			return wikicli.Input{}, mode, "", unexpectedArgument(positionals[0])
 		}
 		input := applyCommonOptions(wikicli.Input{
-			Action: "auth.login",
+			Action:   "auth.login",
+			ClientID: strings.TrimSpace(clientID),
+			Scope:    strings.TrimSpace(scope),
 		}, options)
 		input.Persist = persist
 		return input, mode, "", nil
 	case "exchange":
-		options, positionals, persist, code, err := parseAuthExchangeOptions(arguments[1:], output)
+		options, positionals, persist, code, _, _, err := parseAuthOptions(arguments[1:], output, false)
 		mode := modeFromOptions(output, options)
 		if err != nil {
 			return wikicli.Input{}, mode, "", err
@@ -206,17 +208,19 @@ func parseAuthCommand(arguments []string, output outputMode) (
 	}
 }
 
-func parseAuthExchangeOptions(arguments []string, output outputMode) (
+func parseAuthOptions(arguments []string, output outputMode, allowLoginFlags bool) (
 	humanOptions,
 	[]string,
 	*bool,
+	string,
+	string,
 	string,
 	error,
 ) {
 	options := humanOptions{jsonOutput: output == outputJSON}
 	positionals := []string{}
 	var persist *bool
-	code := ""
+	code, clientID, scope := "", "", ""
 	for index := 0; index < len(arguments); {
 		raw := arguments[index]
 		if raw == "--" {
@@ -231,16 +235,39 @@ func parseAuthExchangeOptions(arguments []string, output outputMode) (
 		}
 		switch name {
 		case "code":
+			if allowLoginFlags {
+				return options, nil, persist, "", "", "", unknownFlag(name)
+			}
 			next, err := optionValue(arguments, index, value, hasValue, name)
 			if err != nil {
-				return options, nil, persist, "", err
+				return options, nil, persist, "", "", "", err
 			}
 			code = next.value
+			index = next.index
+		case "client-id":
+			if !allowLoginFlags {
+				return options, nil, persist, "", "", "", unknownFlag(name)
+			}
+			next, err := optionValue(arguments, index, value, hasValue, name)
+			if err != nil {
+				return options, nil, persist, "", "", "", err
+			}
+			clientID = next.value
+			index = next.index
+		case "scope":
+			if !allowLoginFlags {
+				return options, nil, persist, "", "", "", unknownFlag(name)
+			}
+			next, err := optionValue(arguments, index, value, hasValue, name)
+			if err != nil {
+				return options, nil, persist, "", "", "", err
+			}
+			scope = next.value
 			index = next.index
 		case "persist":
 			parsed, err := boolOption(index, value, hasValue, name, true)
 			if err != nil {
-				return options, nil, persist, "", err
+				return options, nil, persist, "", "", "", err
 			}
 			persist = &parsed.value
 			index = parsed.index
@@ -251,15 +278,15 @@ func parseAuthExchangeOptions(arguments []string, output outputMode) (
 		default:
 			consumed, err := applyCommonOption(&options, arguments, index, value, hasValue, name)
 			if err != nil {
-				return options, nil, persist, "", err
+				return options, nil, persist, "", "", "", err
 			}
 			if consumed == index {
-				return options, nil, persist, "", unknownFlag(name)
+				return options, nil, persist, "", "", "", unknownFlag(name)
 			}
 			index = consumed
 		}
 	}
-	return options, positionals, persist, code, nil
+	return options, positionals, persist, code, clientID, scope, nil
 }
 
 func parseConfigCommand(arguments []string, output outputMode) (
@@ -747,22 +774,20 @@ func applyCallOption(
 		options.bodyFile = next.value
 		return next.index, nil
 	default:
-		next, err := optionValue(arguments, index, value, hasValue, name)
-		if err != nil && options.operation.RequestBody == nil {
+		parameter, ok := findOperationParameter(options.operation, name)
+		if !ok && options.operation.RequestBody == nil {
 			return 0, unknownFlag(name)
 		}
-		parameter, ok := findOperationParameter(options.operation, name)
+		next, err := optionValue(arguments, index, value, hasValue, name)
+		if err != nil {
+			return 0, err
+		}
 		if !ok {
-			if options.operation.RequestBody == nil {
-				return 0, unknownFlag(name)
-			}
-			if err != nil {
-				return 0, err
-			}
-			addValue(options.fields, normalizeFlagName(name), parseCLIValue(next.value))
+			fieldName := normalizeFlagName(name)
+			addValue(options.fields, fieldName, parseCLIValueForSchema(next.value, bodyFieldSchema(options.operation, fieldName)))
 			return next.index, nil
 		}
-		addParameterValue(options, parameter, parseCLIValue(next.value))
+		addParameterValue(options, parameter, parseCLIValueForSchema(next.value, parameter.Schema))
 		return next.index, nil
 	}
 }
@@ -1026,6 +1051,72 @@ func parseStringKeyValue(raw string) (string, string, error) {
 		return "", "", fmt.Errorf("expected key=value, got %q", raw)
 	}
 	return key, value, nil
+}
+
+func parseCLIValueForSchema(value string, schema any) any {
+	if schemaExpectsString(schema) {
+		return value
+	}
+	return parseCLIValue(value)
+}
+
+func schemaExpectsString(schema any) bool {
+	object, ok := schema.(map[string]any)
+	if !ok {
+		return false
+	}
+	switch t := object["type"].(type) {
+	case string:
+		return t == "string"
+	case []any:
+		hasString := false
+		for _, item := range t {
+			text, _ := item.(string)
+			if text == "string" {
+				hasString = true
+			} else if text != "null" {
+				return false
+			}
+		}
+		return hasString
+	}
+	return false
+}
+
+func bodyFieldSchema(operation clicontract.Descriptor, fieldName string) any {
+	if operation.RequestBody == nil {
+		return nil
+	}
+	for _, contentType := range []string{"application/json", "multipart/form-data", "application/x-www-form-urlencoded"} {
+		schema, ok := operation.RequestBody.Schemas[contentType]
+		if !ok {
+			continue
+		}
+		if prop := findSchemaProperty(schema, fieldName); prop != nil {
+			return prop
+		}
+	}
+	return nil
+}
+
+func findSchemaProperty(schema any, name string) any {
+	object, ok := schema.(map[string]any)
+	if !ok {
+		return nil
+	}
+	if props, ok := object["properties"].(map[string]any); ok {
+		if prop, exists := props[name]; exists {
+			return prop
+		}
+	}
+	if branches, ok := object["allOf"].([]any); ok {
+		for _, branch := range branches {
+			if prop := findSchemaProperty(branch, name); prop != nil {
+				return prop
+			}
+		}
+	}
+	return nil
 }
 
 func parseCLIValue(value string) any {
@@ -1403,13 +1494,15 @@ Use "anby-wiki operations list" to discover commands and
 
 func authHelp() string {
 	return `Usage:
-  anby-wiki auth login --base-url URL
+  anby-wiki auth login --base-url URL [--client-id ID] [--scope SCOPE]
   anby-wiki auth exchange CODE --base-url URL
   anby-wiki auth status
   anby-wiki auth logout
 
 Flags:
-  --code CODE          One-time OAuth code from /settings/cli.
+  --code CODE          One-time OAuth code from /settings/cli (auth exchange).
+  --client-id ID       OAuth client ID (auth login; defaults to anby-wiki-cli).
+  --scope SCOPE        Requested OAuth scope (auth login).
   --no-persist         Print token instead of writing local config.
   --base-url URL       Override configured server URL.
   --config PATH        Override local config path.

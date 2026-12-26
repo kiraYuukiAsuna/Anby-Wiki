@@ -96,13 +96,13 @@ export interface CLIToken {
      * @type {Date}
      * @memberof CLIToken
      */
-    lastUsedAt?: Date;
+    lastUsedAt?: Date | null;
     /**
      *
      * @type {Date}
      * @memberof CLIToken
      */
-    revokedAt?: Date;
+    revokedAt?: Date | null;
     /**
      *
      * @type {Date}
@@ -165,8 +165,8 @@ export function CLITokenFromJSONTyped(json: any, ignoreDiscriminator: boolean): 
         'scope': json['scope'],
         'status': json['status'],
         'expiresAt': (new Date(json['expires_at'])),
-        'lastUsedAt': json['last_used_at'] == null ? undefined : (new Date(json['last_used_at'])),
-        'revokedAt': json['revoked_at'] == null ? undefined : (new Date(json['revoked_at'])),
+        'lastUsedAt': json['last_used_at'] === undefined ? undefined : json['last_used_at'] === null ? null : (new Date(json['last_used_at'])),
+        'revokedAt': json['revoked_at'] === undefined ? undefined : json['revoked_at'] === null ? null : (new Date(json['revoked_at'])),
         'createdAt': (new Date(json['created_at'])),
     };
 }

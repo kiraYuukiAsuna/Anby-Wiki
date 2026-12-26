@@ -154,7 +154,7 @@ function blockToTiptap(block: Block, state: AdapterState): JSONContent[] {
     case "callout":
       return [{
         type: "callout",
-        attrs: { id: block.id, kind: block.kind, icon: block.icon ?? "", color: block.color ?? "default" },
+        attrs: { id: block.id, kind: block.kind, icon: block.icon ?? "", color: block.color ?? "" },
         content: blocksToTiptap(block.children, state),
       }];
     case "code":
@@ -180,11 +180,11 @@ function blockToTiptap(block: Block, state: AdapterState): JSONContent[] {
     case "video":
       return [{ type: "videoAsset", attrs: { id: block.id, assetRevisionId: block.asset_revision_id, posterAssetRevisionId: block.poster_asset_revision_id ?? "", title: block.title ?? "", caption: block.caption ?? "" } }];
     case "audio":
-      return [{ type: "audioAsset", attrs: { id: block.id, assetRevisionId: block.asset_revision_id, title: block.title, artist: block.artist ?? "", album: block.album ?? "", durationSeconds: block.duration_seconds ?? 0, caption: block.caption ?? "" } }];
+      return [{ type: "audioAsset", attrs: { id: block.id, assetRevisionId: block.asset_revision_id, title: block.title, artist: block.artist ?? "", album: block.album ?? "", durationSeconds: block.duration_seconds ?? null, caption: block.caption ?? "" } }];
     case "file":
       return [{ type: "fileAsset", attrs: { id: block.id, assetRevisionId: block.asset_revision_id, name: block.name, caption: block.caption ?? "" } }];
     case "pdf":
-      return [{ type: "pdfAsset", attrs: { id: block.id, assetRevisionId: block.asset_revision_id, title: block.title ?? "", startPage: block.start_page ?? 1, height: block.height, caption: block.caption ?? "" } }];
+      return [{ type: "pdfAsset", attrs: { id: block.id, assetRevisionId: block.asset_revision_id, title: block.title ?? "", startPage: block.start_page ?? null, height: block.height, caption: block.caption ?? "" } }];
     case "bookmark":
       return [{ type: "bookmark", attrs: { id: block.id, url: block.url, title: block.title, description: block.description ?? "", siteName: block.site_name ?? "", caption: block.caption ?? "" } }];
     case "link_preview":

@@ -1,6 +1,6 @@
 # ProposalOperation v1
 
-`operation.schema.json` 是 Proposal 有序原子操作的跨语言权威契约（JSON Schema draft 2020-12）。Go 运行时在 `backend/internal/governance/schema/` 下内嵌了字节级副本，两者一致性由 `scripts/check-contracts.sh` 校验防漂移。
+`operation.schema.json` 是 Proposal 有序原子操作的跨语言权威契约（JSON Schema draft 2020-12）。Go 运行时经 `github.com/anby/wiki/contracts`（`contracts/embed.go` 的 `ProposalOperationSchemaJSON`）编译期直接嵌入权威文件，无本地副本。
 
 每条操作均须携带以下字段：
 

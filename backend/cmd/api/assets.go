@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anby/wiki/backend/internal/evidence"
+	"github.com/anby/wiki/backend/internal/governance"
 	"github.com/anby/wiki/backend/internal/platform/httpx"
 	"github.com/anby/wiki/backend/internal/platform/storage"
 )
@@ -22,10 +23,51 @@ const (
 
 type AssetAPI struct {
 	service *evidence.Service
+	auth    *governance.AuthorizationService
 }
 
 func NewAssetAPI(service *evidence.Service) *AssetAPI {
 	return &AssetAPI{service: service}
+}
+
+func (a *AssetAPI) WithAuthorization(auth *governance.AuthorizationService) *AssetAPI {
+	a.auth = auth
+	return a
+}
+
+func (a *AssetAPI) requireWikiAccess(w http.ResponseWriter, r *http.Request) bool {
+	if a.auth == nil {
+		return true
+	}
+	actorID, ok := actorIDFrom(w, r)
+	if !ok {
+		return false
+	}
+	allowed, err := a.auth.HasWikiAccess(r.Context(), actorID, wikiIDFromRequest(r))
+	if err != nil {
+		governanceError(w, r, err)
+		return false
+	}
+	if !allowed {
+		governanceError(w, r, governance.ErrPermissionDenied)
+		return false
+	}
+	return true
+}
+
+func (a *AssetAPI) requireReadRevision(w http.ResponseWriter, r *http.Request, revisionID uuid.UUID) bool {
+	if a.auth == nil {
+		return true
+	}
+	actorID, ok := actorIDFrom(w, r)
+	if !ok {
+		return false
+	}
+	if err := a.auth.CheckReadAssetRevision(r.Context(), actorID, wikiIDFromRequest(r), revisionID); err != nil {
+		governanceError(w, r, err)
+		return false
+	}
+	return true
 }
 
 type assetRevisionResponse struct {
@@ -69,6 +111,9 @@ func toAssetResponse(value evidence.AssetWithRevision) assetResponse {
 }
 
 func (a *AssetAPI) list(w http.ResponseWriter, r *http.Request) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	limit, ok := pageSizeFrom(w, r)
 	if !ok {
 		return
@@ -94,6 +139,12 @@ func (a *AssetAPI) upload(w http.ResponseWriter, r *http.Request) {
 	actorID, ok := actorIDFrom(w, r)
 	if !ok {
 		return
+	}
+	if a.auth != nil {
+		if err := a.auth.Check(r.Context(), actorID, wikiIDFromRequest(r), governance.ActionEdit, nil); err != nil {
+			governanceError(w, r, err)
+			return
+		}
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxAssetUploadBytes+(1<<20))
 	if err := r.ParseMultipartForm(assetUploadFormMemoryBytes); err != nil {
@@ -144,6 +195,9 @@ func (a *AssetAPI) getRevision(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !a.requireReadRevision(w, r, revisionID) {
+		return
+	}
 	value, err := a.service.GetAssetRevision(r.Context(), wikiIDFromRequest(r), revisionID)
 	if err != nil {
 		assetError(w, r, err)
@@ -155,6 +209,9 @@ func (a *AssetAPI) getRevision(w http.ResponseWriter, r *http.Request) {
 func (a *AssetAPI) content(w http.ResponseWriter, r *http.Request) {
 	revisionID, ok := pathUUIDFrom(w, r, "revision_id")
 	if !ok {
+		return
+	}
+	if !a.requireReadRevision(w, r, revisionID) {
 		return
 	}
 	result, err := a.service.OpenAssetRevision(r.Context(), wikiIDFromRequest(r), revisionID)

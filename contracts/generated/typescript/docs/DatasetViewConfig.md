@@ -8,9 +8,6 @@ Name | Type
 ------------ | -------------
 `columns` | Set&lt;string&gt;
 `filter` | [DatasetViewFilter](DatasetViewFilter.md)
-`sort` | [DatasetViewSort](DatasetViewSort.md)
-`groupBy` | string
-`viewMode` | string
 `sorts` | [Array&lt;DatasetViewSort&gt;](DatasetViewSort.md)
 `groups` | [Array&lt;DatasetViewGroup&gt;](DatasetViewGroup.md)
 `titleField` | string
@@ -36,9 +33,6 @@ import type { DatasetViewConfig } from ''
 const example = {
   "columns": null,
   "filter": null,
-  "sort": null,
-  "groupBy": null,
-  "viewMode": null,
   "sorts": null,
   "groups": null,
   "titleField": null,

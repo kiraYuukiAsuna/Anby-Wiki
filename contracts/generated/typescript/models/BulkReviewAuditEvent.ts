@@ -48,13 +48,13 @@ export interface BulkReviewAuditEvent {
      * @type {string}
      * @memberof BulkReviewAuditEvent
      */
-    proposalId?: string;
+    proposalId?: string | null;
     /**
      *
      * @type {number}
      * @memberof BulkReviewAuditEvent
      */
-    wave?: number;
+    wave?: number | null;
     /**
      *
      * @type {{ [key: string]: any; }}
@@ -96,8 +96,8 @@ export function BulkReviewAuditEventFromJSONTyped(json: any, ignoreDiscriminator
         'batchId': json['batch_id'],
         'actorId': json['actor_id'],
         'eventType': json['event_type'],
-        'proposalId': json['proposal_id'] == null ? undefined : json['proposal_id'],
-        'wave': json['wave'] == null ? undefined : json['wave'],
+        'proposalId': json['proposal_id'] === undefined ? undefined : json['proposal_id'] === null ? null : json['proposal_id'],
+        'wave': json['wave'] === undefined ? undefined : json['wave'] === null ? null : json['wave'],
         'payload': json['payload'],
         'createdAt': (new Date(json['created_at'])),
     };

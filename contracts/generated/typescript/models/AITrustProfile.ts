@@ -72,19 +72,19 @@ export interface AITrustProfile {
      * @type {string}
      * @memberof AITrustProfile
      */
-    updatedBy?: string;
+    updatedBy?: string | null;
     /**
      *
      * @type {Date}
      * @memberof AITrustProfile
      */
-    createdAt?: Date;
+    createdAt?: Date | null;
     /**
      *
      * @type {Date}
      * @memberof AITrustProfile
      */
-    updatedAt?: Date;
+    updatedAt?: Date | null;
 }
 
 
@@ -142,9 +142,9 @@ export function AITrustProfileFromJSONTyped(json: any, ignoreDiscriminator: bool
         'trustLevel': json['trust_level'],
         'requiredSamplePercent': json['required_sample_percent'],
         'configured': json['configured'],
-        'updatedBy': json['updated_by'] == null ? undefined : json['updated_by'],
-        'createdAt': json['created_at'] == null ? undefined : (new Date(json['created_at'])),
-        'updatedAt': json['updated_at'] == null ? undefined : (new Date(json['updated_at'])),
+        'updatedBy': json['updated_by'] === undefined ? undefined : json['updated_by'] === null ? null : json['updated_by'],
+        'createdAt': json['created_at'] === undefined ? undefined : json['created_at'] === null ? null : (new Date(json['created_at'])),
+        'updatedAt': json['updated_at'] === undefined ? undefined : json['updated_at'] === null ? null : (new Date(json['updated_at'])),
     };
 }
 

@@ -199,11 +199,11 @@ func (a *ReadAPI) getPageByID(w http.ResponseWriter, r *http.Request) {
 		serviceError(w, r, err)
 		return
 	}
-	if p.DeletedAt != nil {
-		httpx.WriteError(w, r, http.StatusGone, httpx.CodeGone, "页面已删除: id="+p.ID.String())
+	if !a.authorizeReadPage(w, r, p.ID) {
 		return
 	}
-	if !a.authorizeReadPage(w, r, p.ID) {
+	if p.DeletedAt != nil {
+		httpx.WriteError(w, r, http.StatusGone, httpx.CodeGone, "页面已删除: id="+p.ID.String())
 		return
 	}
 	a.respondPage(w, r, p, false, "", true)
@@ -226,13 +226,16 @@ func (a *ReadAPI) respondPage(w http.ResponseWriter, r *http.Request, from *page
 	if contentMode == "" {
 		contentMode = "auto"
 	}
+	if !fromAuthorized && !a.authorizeReadPage(w, r, from.ID) {
+		return
+	}
 	resolution, err := a.pages.ResolveRedirect(r.Context(), from.ID, 0)
 	if err != nil {
 		serviceError(w, r, err)
 		return
 	}
 	final := resolution.Page
-	if (!fromAuthorized || final.ID != from.ID) && !a.authorizeReadPage(w, r, final.ID) {
+	if final.ID != from.ID && !a.authorizeReadPage(w, r, final.ID) {
 		return
 	}
 

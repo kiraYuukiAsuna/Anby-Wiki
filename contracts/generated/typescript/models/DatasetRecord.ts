@@ -36,7 +36,7 @@ export interface DatasetRecord {
      * @type {string}
      * @memberof DatasetRecord
      */
-    entityId: string;
+    entityId: string | null;
     /**
      *
      * @type {{ [key: string]: any; }}

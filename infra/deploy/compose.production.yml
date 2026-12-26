@@ -3,7 +3,7 @@
 # 与开发环境的区别：这里用 Docker 把数据层和应用一起拉起，
 # 包括 PostgreSQL / Redis / RustFS / api / worker / web。
 # 不再包含反向代理：web 与 api 只发布宿主机回环端口，由外层代理分流。
-# Next.js rewrites 仍作为开发环境和未采用该分流拓扑时的兼容路径。
+# 生产入口将 API、OAuth 后端端点和探针直送 Go。Next.js 仅在开发时代理。
 #
 # 因此本清单不终结 TLS。若需要 HTTPS，请在其外层（云负载均衡、
 # Cloudflare、宿主机上的独立代理等）终结。
@@ -84,6 +84,7 @@ services:
       - ../../data/rustfs:/rustfsdata
       - ../../data/meilisearch:/meilidata
       - ../../data/upload-tmp:/uploadtmp
+      - ../../data/worker-tmp:/workertmp
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -92,6 +93,7 @@ services:
         chown 10001:10001 /rustfsdata
         chown 1000:1000 /meilidata
         chown 10001:10001 /uploadtmp
+        chown 10001:10001 /workertmp
     restart: "no"
 
   postgres:
@@ -313,9 +315,12 @@ services:
     user: "10001:10001"
     environment:
       <<: *app-environment
+      TMPDIR: /var/lib/anby-wiki/worker-tmp
       AI_CONFIG_MASTER_KEY: "${AI_CONFIG_MASTER_KEY:?set AI_CONFIG_MASTER_KEY}"
       AI_KERNEL_URL: http://ai-kernel:8090
       AI_KERNEL_INTERNAL_TOKEN: "${AI_KERNEL_INTERNAL_TOKEN:?set AI_KERNEL_INTERNAL_TOKEN}"
+    volumes:
+      - ../../data/worker-tmp:/var/lib/anby-wiki/worker-tmp
     depends_on:
       postgres:
         condition: service_healthy
@@ -348,7 +353,6 @@ services:
         VERSION: ${RELEASE_ID}
         VCS_REF: ${VCS_REF:-local}
         BUILD_DATE: ${BUILD_DATE:-unknown}
-        API_BASE_URL: http://api:${API_PORT:-8080}
     user: "1000:1000"
     environment:
       API_BASE_URL: http://api:${API_PORT:-8080}

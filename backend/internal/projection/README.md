@@ -35,14 +35,18 @@ ORDER BY created_at
 LIMIT $batch FOR UPDATE SKIP LOCKED;
 -- 同事务：
 UPDATE outbox_event SET status='claimed', claimed_at=now(),
-       attempt_count=attempt_count+1 WHERE id = ANY($ids);
+       lease_id=$lease_id, attempt_count=attempt_count+1 WHERE id = ANY($ids);
 ```
 
 - `FOR UPDATE SKIP LOCKED` 保证多 Consumer 并发时同行只被一个领取。
 - 领取事务提交后 Handler 在事务外执行；进程崩溃留下 `claimed` 行，
   `claimed_at < now() - LeaseDuration` 后可被任意 Consumer 重新领取（崩溃恢复）。
-- 长任务 Handler 应周期调用 `Consumer.RenewLease(ctx, eventID)` 刷新
+- 长任务 Handler 应周期调用 `Consumer.RenewLease(ctx, event)` 刷新
   `claimed_at`（间隔明显小于 `LeaseDuration`），防止被抢占。
+
+每次领取都生成新的租约 ID。续租、完成和失败回写以 `id`、`status='claimed'`、`lease_id` 三项为条件。
+事件重领后，旧处理器续租返回 `ErrLeaseLost`，迟到的成功或失败回写不改变队列状态。
+死信重放会重置 `attempt_count`，因此尝试次数不能用于识别持有者。详见 [ADR-0028](../../../Docs/adr/0028-current-contracts-and-outbox-leases.md)。
 
 ## 配置与退避参数
 
@@ -155,7 +159,7 @@ go run ./cmd/worker -rebuild-all
 # projection — 页面链接与目录投影（M3-T03）
 
 依据：设计 §18.9（页面关系投影）、§9/§18.1（章节锚点）、§17.3（关系查询走投影表）。
-相关表位于基线 Schema（`000001_initial_schema`）；两个 Builder 在 cmd/worker `registerBuilders` 注册，
+相关表位于基线 Schema（`000001_initial_schema`）；两个 Builder 在 `projection.NewPageRegistry` 注册，
 事件路径（page.revision_published）与 RebuildPage/RebuildAll 共用同一份 Rebuild 实现。
 
 ## PageLinksBuilder（type `page_links`）

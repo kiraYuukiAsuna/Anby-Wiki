@@ -69,7 +69,7 @@ export interface ClaimDetail {
      * @type {string}
      * @memberof ClaimDetail
      */
-    targetEntityId: string;
+    targetEntityId: string | null;
     /**
      *
      * @type {{ [key: string]: any; }}
@@ -99,13 +99,13 @@ export interface ClaimDetail {
      * @type {Date}
      * @memberof ClaimDetail
      */
-    validFrom: Date;
+    validFrom: Date | null;
     /**
      *
      * @type {Date}
      * @memberof ClaimDetail
      */
-    validTo: Date;
+    validTo: Date | null;
     /**
      *
      * @type {ClaimDetailOriginTypeEnum}
@@ -129,7 +129,7 @@ export interface ClaimDetail {
      * @type {string}
      * @memberof ClaimDetail
      */
-    supersededBy: string;
+    supersededBy: string | null;
     /**
      *
      * @type {Array<ClaimSource>}
@@ -227,8 +227,8 @@ export function ClaimDetailFromJSONTyped(json: any, ignoreDiscriminator: boolean
         'rank': json['rank'],
         'status': json['status'],
         'verificationStatus': json['verification_status'],
-        'validFrom': (new Date(json['valid_from'])),
-        'validTo': (new Date(json['valid_to'])),
+        'validFrom': (json['valid_from'] == null ? null : new Date(json['valid_from'])),
+        'validTo': (json['valid_to'] == null ? null : new Date(json['valid_to'])),
         'originType': json['origin_type'],
         'createdBy': json['created_by'],
         'createdAt': (new Date(json['created_at'])),
@@ -258,8 +258,8 @@ export function ClaimDetailToJSONTyped(value?: ClaimDetail | null, ignoreDiscrim
         'rank': value['rank'],
         'status': value['status'],
         'verification_status': value['verificationStatus'],
-        'valid_from': value['validFrom'].toISOString(),
-        'valid_to': value['validTo'].toISOString(),
+        'valid_from': value['validFrom'] == null ? value['validFrom'] : value['validFrom'].toISOString(),
+        'valid_to': value['validTo'] == null ? value['validTo'] : value['validTo'].toISOString(),
         'origin_type': value['originType'],
         'created_by': value['createdBy'],
         'created_at': value['createdAt'].toISOString(),

@@ -21,12 +21,11 @@ func TestFailureProviderDiagnosticsNeverExposeRawErrors(t *testing.T) {
 		wantRetry  bool
 		wantPhrase string
 	}{
-		{"http_401", "http_401", 401, false, "认证"},
-		{"http_429", "http_429", 429, true, "限流"},
-		{"http_503", "http_503", 503, true, "不可用"},
 		{"authentication_failed", "authentication_failed", 0, false, "认证"},
 		{"invalid_request", "invalid_request", 0, false, "参数"},
 		{"rate_limited", "rate_limited", 0, true, "限流"},
+		{"provider_unavailable", "provider_unavailable", 0, true, "不可用"},
+		{"kernel_invalid_receipt", "kernel_invalid_receipt", 0, true, "供应商"},
 		{ai.ProviderCodeQuotaExhausted, ai.ProviderCodeQuotaExhausted, 0, false, "额度"},
 		{secret, "", 0, true, "供应商"},
 		{"http_401 " + secret, "", 0, true, "供应商"},

@@ -51,13 +51,13 @@ export interface Proposal {
      * @type {string}
      * @memberof Proposal
      */
-    importJobId?: string;
+    importJobId?: string | null;
     /**
      * 导入任务的人类发起者，保留提案读取和任务管理权限；提案编辑与提交权限仍属于 created_by，审核与应用按真人角色授权。
      * @type {string}
      * @memberof Proposal
      */
-    importInitiatedBy?: string;
+    importInitiatedBy?: string | null;
     /**
      *
      * @type {ProposalTargetTypeEnum}
@@ -69,19 +69,19 @@ export interface Proposal {
      * @type {string}
      * @memberof Proposal
      */
-    targetId?: string;
+    targetId?: string | null;
     /**
      *
      * @type {string}
      * @memberof Proposal
      */
-    baseRevisionId?: string;
+    baseRevisionId?: string | null;
     /**
      *
      * @type {number}
      * @memberof Proposal
      */
-    baseStateVersion?: number;
+    baseStateVersion?: number | null;
     /**
      *
      * @type {ProposalStatusEnum}
@@ -123,13 +123,13 @@ export interface Proposal {
      * @type {string}
      * @memberof Proposal
      */
-    changeBatchId?: string;
+    changeBatchId?: string | null;
     /**
      *
      * @type {ProposalChangeBatchStatusEnum}
      * @memberof Proposal
      */
-    changeBatchStatus?: ProposalChangeBatchStatusEnum;
+    changeBatchStatus?: ProposalChangeBatchStatusEnum | null;
     /**
      *
      * @type {Date}
@@ -243,20 +243,20 @@ export function ProposalFromJSONTyped(json: any, ignoreDiscriminator: boolean): 
 
         'id': json['id'],
         'wikiId': json['wiki_id'],
-        'importJobId': json['import_job_id'] == null ? undefined : json['import_job_id'],
-        'importInitiatedBy': json['import_initiated_by'] == null ? undefined : json['import_initiated_by'],
+        'importJobId': json['import_job_id'] === undefined ? undefined : json['import_job_id'] === null ? null : json['import_job_id'],
+        'importInitiatedBy': json['import_initiated_by'] === undefined ? undefined : json['import_initiated_by'] === null ? null : json['import_initiated_by'],
         'targetType': json['target_type'],
-        'targetId': json['target_id'] == null ? undefined : json['target_id'],
-        'baseRevisionId': json['base_revision_id'] == null ? undefined : json['base_revision_id'],
-        'baseStateVersion': json['base_state_version'] == null ? undefined : json['base_state_version'],
+        'targetId': json['target_id'] === undefined ? undefined : json['target_id'] === null ? null : json['target_id'],
+        'baseRevisionId': json['base_revision_id'] === undefined ? undefined : json['base_revision_id'] === null ? null : json['base_revision_id'],
+        'baseStateVersion': json['base_state_version'] === undefined ? undefined : json['base_state_version'] === null ? null : json['base_state_version'],
         'status': json['status'],
         'riskLevel': json['risk_level'],
         'riskReasons': json['risk_reasons'],
         'policyDecision': json['policy_decision'],
         'createdBy': json['created_by'],
         'idempotencyKey': json['idempotency_key'],
-        'changeBatchId': json['change_batch_id'] == null ? undefined : json['change_batch_id'],
-        'changeBatchStatus': json['change_batch_status'] == null ? undefined : json['change_batch_status'],
+        'changeBatchId': json['change_batch_id'] === undefined ? undefined : json['change_batch_id'] === null ? null : json['change_batch_id'],
+        'changeBatchStatus': json['change_batch_status'] === undefined ? undefined : json['change_batch_status'] === null ? null : json['change_batch_status'],
         'createdAt': (new Date(json['created_at'])),
         'updatedAt': (new Date(json['updated_at'])),
         'operations': ((json['operations'] as Array<any>).map(ProposalOperationRecordFromJSON)),

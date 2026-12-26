@@ -1,7 +1,7 @@
 "use client";
 
 import { Copy, Eye, LoaderCircle, Plus } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -21,6 +21,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { componentsApi } from "@/lib/api";
+import { prepareAuthenticatedAssetHtml } from "@/lib/asset-html";
+import { hydrateAuthenticatedAssets } from "@/lib/hydrate-asset-elements";
 import {
   COMPONENT_RENDERERS,
   componentDefaultProps,
@@ -75,7 +77,17 @@ export function ComponentConfigure({
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const request = useRef(0);
+  const previewContainerRef = useRef<HTMLDivElement>(null);
+  const preparedPreviewHtml = useMemo(
+    () => (preview ? prepareAuthenticatedAssetHtml(preview.html) : ""),
+    [preview],
+  );
   useEffect(() => () => { request.current++; }, []);
+  useEffect(() => {
+    const el = previewContainerRef.current;
+    if (!el || !preparedPreviewHtml) return;
+    return hydrateAuthenticatedAssets(el);
+  }, [preparedPreviewHtml]);
   const dynamic =
     version.rendererRef === COMPONENT_RENDERERS.BuiltinEntityClaimInfobox;
   const selection = (): ComponentSelection | null => {
@@ -156,9 +168,10 @@ export function ComponentConfigure({
           </p>
           {preview ? (
             <div
+              ref={previewContainerRef}
               className="wiki-rendered wiki-component-preview"
               // Fixed server renderers escape all user values.
-              dangerouslySetInnerHTML={{ __html: preview.html }}
+              dangerouslySetInnerHTML={{ __html: preparedPreviewHtml }}
             />
           ) : (
             <p className="py-16 text-center text-xs leading-5 text-muted-foreground">

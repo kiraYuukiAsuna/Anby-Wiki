@@ -13,13 +13,6 @@
  */
 
 import { mapValues } from '../runtime';
-import type { OperationTarget } from './OperationTarget';
-import {
-    OperationTargetFromJSON,
-    OperationTargetFromJSONTyped,
-    OperationTargetToJSON,
-    OperationTargetToJSONTyped,
-} from './OperationTarget';
 import type { OperationBase } from './OperationBase';
 import {
     OperationBaseFromJSON,
@@ -27,6 +20,13 @@ import {
     OperationBaseToJSON,
     OperationBaseToJSONTyped,
 } from './OperationBase';
+import type { OperationRetargetClaimReferenceAllOfTarget } from './OperationRetargetClaimReferenceAllOfTarget';
+import {
+    OperationRetargetClaimReferenceAllOfTargetFromJSON,
+    OperationRetargetClaimReferenceAllOfTargetFromJSONTyped,
+    OperationRetargetClaimReferenceAllOfTargetToJSON,
+    OperationRetargetClaimReferenceAllOfTargetToJSONTyped,
+} from './OperationRetargetClaimReferenceAllOfTarget';
 import type { OperationEvidence } from './OperationEvidence';
 import {
     OperationEvidenceFromJSON,
@@ -68,10 +68,10 @@ export interface OperationRetargetClaimReference {
     base: OperationBase;
     /**
      *
-     * @type {OperationTarget}
+     * @type {OperationRetargetClaimReferenceAllOfTarget}
      * @memberof OperationRetargetClaimReference
      */
-    target: OperationTarget;
+    target: OperationRetargetClaimReferenceAllOfTarget;
     /**
      *
      * @type {string}
@@ -148,7 +148,7 @@ export function OperationRetargetClaimReferenceFromJSONTyped(json: any, ignoreDi
         'schemaVersion': json['schema_version'],
         'operationType': json['operation_type'],
         'base': OperationBaseFromJSON(json['base']),
-        'target': OperationTargetFromJSON(json['target']),
+        'target': OperationRetargetClaimReferenceAllOfTargetFromJSON(json['target']),
         'expectedHash': json['expected_hash'],
         'evidence': ((json['evidence'] as Array<any>).map(OperationEvidenceFromJSON)),
         'risk': OperationRiskFromJSON(json['risk']),
@@ -170,7 +170,7 @@ export function OperationRetargetClaimReferenceToJSONTyped(value?: OperationReta
         'schema_version': value['schemaVersion'],
         'operation_type': value['operationType'],
         'base': OperationBaseToJSON(value['base']),
-        'target': OperationTargetToJSON(value['target']),
+        'target': OperationRetargetClaimReferenceAllOfTargetToJSON(value['target']),
         'expected_hash': value['expectedHash'],
         'evidence': ((value['evidence'] as Array<any>).map(OperationEvidenceToJSON)),
         'risk': OperationRiskToJSON(value['risk']),

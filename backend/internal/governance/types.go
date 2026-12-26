@@ -70,7 +70,7 @@ var proposalTransitions = map[string]map[string]bool{
 	ProposalSubmitted:  {ProposalInReview: true, ProposalApproved: true, ProposalRejected: true, ProposalConflicted: true},
 	ProposalInReview:   {ProposalApproved: true, ProposalRejected: true, ProposalConflicted: true},
 	ProposalApproved:   {ProposalApplying: true, ProposalConflicted: true},
-	ProposalConflicted: {ProposalSubmitted: true, ProposalRejected: true},
+	ProposalConflicted: {ProposalSubmitted: true, ProposalApproved: true, ProposalRejected: true},
 	ProposalApplying:   {ProposalApplied: true, ProposalFailed: true},
 	ProposalApplied:    {ProposalRolledBack: true},
 }

@@ -52,13 +52,13 @@ export interface PageContent {
      * @type {{ [key: string]: any; }}
      * @memberof PageContent
      */
-    astJson: { [key: string]: any; };
+    astJson: { [key: string]: any; } | null;
     /**
      * 由 ast_json 渲染的安全 HTML 片段（不含 html/head；安全规则见 backend/internal/render/README.md）
      * @type {string}
      * @memberof PageContent
      */
-    html: string;
+    html: string | null;
     /**
      * 渲染器版本（M3 RenderedPage 投影按此版本判断缓存重建）
      * @type {string}

@@ -4,8 +4,9 @@ import { CheckCircle2, Globe2, LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useSWRConfig } from "swr";
 
-import { useSession } from "@/lib/auth";
+import { AUTH_SESSION_KEY, useSession } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { persistSelectedWikiID } from "@/lib/wiki-context";
 
@@ -15,6 +16,7 @@ const switchHighlightDuration = 6000;
 
 export function WikiSwitcher() {
   const { session, mutate } = useSession();
+  const { mutate: globalMutate } = useSWRConfig();
   const router = useRouter();
   const [pendingWikiID, setPendingWikiID] = useState<string | undefined>();
   const [highlightedWikiID, setHighlightedWikiID] = useState<string | undefined>();
@@ -64,6 +66,7 @@ export function WikiSwitcher() {
 
   const switchWiki = (wikiID: string) => {
     if (wikiID === session.wikiId) return;
+    const previousWikiID = session.wikiId;
     const target = session.wikis.find((wiki) => wiki.wikiId === wikiID);
     setPendingWikiID(wikiID);
     persistSelectedWikiID(wikiID);
@@ -84,10 +87,13 @@ export function WikiSwitcher() {
     void (async () => {
       try {
         await mutate();
+        await globalMutate((key) => key !== AUTH_SESSION_KEY, undefined, {
+          revalidate: false,
+        });
         setPendingWikiID(undefined);
         router.replace("/");
-        router.refresh();
       } catch {
+        persistSelectedWikiID(previousWikiID);
         if (typeof window !== "undefined") {
           window.sessionStorage.removeItem(switchNoticeKey);
         }

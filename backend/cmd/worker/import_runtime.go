@@ -236,7 +236,7 @@ func assembleImportRunner(ctx context.Context, pool *pgxpool.Pool, cfg config.Co
 				case <-taskCtx.Done():
 					return
 				case <-ticker.C:
-					if err := consumer.RenewLease(taskCtx, event.ID); err != nil {
+					if err := consumer.RenewLease(taskCtx, event); err != nil {
 						cancel()
 						return
 					}
@@ -269,7 +269,7 @@ func assembleImportRunner(ctx context.Context, pool *pgxpool.Pool, cfg config.Co
 		Reviews: reviews, Apply: applyService, Fetcher: importer.NewFetcher(importer.DefaultURLPolicy(), nil, nil),
 	})
 	return importer.NewRunner(jobs, pipeline, importer.RunnerConfig{
-		Provider: "semantic-kernel", Model: "managed", Logger: logger,
+		Provider: "semantic-kernel", Logger: logger,
 		UploadStore: objectStore, JobTimeout: 2 * time.Hour,
 		Runtime: func(ctx context.Context, wikiID uuid.UUID) (importer.RunnerRuntime, error) {
 			runtime, err := aiConfig.Runtime(ctx, wikiID)

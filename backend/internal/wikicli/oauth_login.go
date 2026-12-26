@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -77,11 +78,16 @@ func (a *App) loginOAuth(ctx context.Context, input Input) (Result, int) {
 			err:   q.Get("error"),
 			desc:  q.Get("error_description"),
 		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if res.state != state || (res.code == "" && res.err == "") {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte("<!doctype html><html><body><h2>无效的 OAuth 回调</h2><p>请从终端重新打开授权链接。</p></body></html>"))
+			return
+		}
 		select {
 		case done <- res:
 		default:
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if res.err != "" {
 			_, _ = w.Write([]byte("<!doctype html><html><body><h2>授权已取消或失败</h2><p>可以关闭此页面并返回终端。</p></body></html>"))
 			return
@@ -133,22 +139,22 @@ func (a *App) loginOAuth(ctx context.Context, input Input) (Result, int) {
 	return a.exchange(ctx, exchangeInput)
 }
 
+var errRefreshConfigWrite = errors.New("cannot persist refreshed credentials")
+
 func (a *App) ensureFreshConfig(
 	ctx context.Context,
 	configPath string,
 	config Config,
 	timeoutSeconds int,
-) (Config, error) {
-	if strings.TrimSpace(a.getenv("ANBY_WIKI_TOKEN")) != "" {
-		return config, nil
-	}
+) (Config, bool, error) {
 	if config.RefreshToken == "" || config.BaseURL == "" {
-		return config, nil
+		return config, false, nil
 	}
 	if config.Token != "" && config.ExpiresAt != nil && time.Until(*config.ExpiresAt) > 60*time.Second {
-		return config, nil
+		return config, false, nil
 	}
-	return a.refreshStoredToken(ctx, configPath, config, timeoutSeconds)
+	refreshed, err := a.refreshStoredToken(ctx, configPath, config, timeoutSeconds)
+	return refreshed, true, err
 }
 
 func (a *App) refreshStoredToken(
@@ -163,6 +169,11 @@ func (a *App) refreshStoredToken(
 	clientID := config.ClientID
 	if clientID == "" {
 		clientID = defaultOAuthClientID
+	}
+	if configPath != "" {
+		if err := a.ensureConfigWritable(configPath); err != nil {
+			return config, fmt.Errorf("%w: %w", errRefreshConfigWrite, err)
+		}
 	}
 	body, _ := json.Marshal(map[string]any{
 		"grant_type":    "refresh_token",
@@ -221,7 +232,9 @@ func (a *App) refreshStoredToken(
 		config.DisplayName = displayName
 	}
 	if configPath != "" {
-		_ = saveConfig(configPath, config)
+		if err := saveConfig(configPath, config); err != nil {
+			return Config{}, fmt.Errorf("%w: %w", errRefreshConfigWrite, err)
+		}
 	}
 	return config, nil
 }

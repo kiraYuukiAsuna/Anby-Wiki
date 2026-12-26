@@ -60,7 +60,7 @@ export interface PageShareLink {
      * @type {Date}
      * @memberof PageShareLink
      */
-    revokedAt?: Date;
+    revokedAt?: Date | null;
 }
 
 
@@ -112,7 +112,7 @@ export function PageShareLinkFromJSONTyped(json: any, ignoreDiscriminator: boole
         'linkType': json['link_type'],
         'createdBy': json['created_by'],
         'createdAt': (new Date(json['created_at'])),
-        'revokedAt': json['revoked_at'] == null ? undefined : (new Date(json['revoked_at'])),
+        'revokedAt': json['revoked_at'] === undefined ? undefined : json['revoked_at'] === null ? null : (new Date(json['revoked_at'])),
     };
 }
 

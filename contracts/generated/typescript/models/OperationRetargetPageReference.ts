@@ -13,13 +13,13 @@
  */
 
 import { mapValues } from '../runtime';
-import type { OperationTarget } from './OperationTarget';
+import type { OperationRetargetPageReferenceAllOfTarget } from './OperationRetargetPageReferenceAllOfTarget';
 import {
-    OperationTargetFromJSON,
-    OperationTargetFromJSONTyped,
-    OperationTargetToJSON,
-    OperationTargetToJSONTyped,
-} from './OperationTarget';
+    OperationRetargetPageReferenceAllOfTargetFromJSON,
+    OperationRetargetPageReferenceAllOfTargetFromJSONTyped,
+    OperationRetargetPageReferenceAllOfTargetToJSON,
+    OperationRetargetPageReferenceAllOfTargetToJSONTyped,
+} from './OperationRetargetPageReferenceAllOfTarget';
 import type { OperationBase } from './OperationBase';
 import {
     OperationBaseFromJSON,
@@ -68,10 +68,10 @@ export interface OperationRetargetPageReference {
     base: OperationBase;
     /**
      *
-     * @type {OperationTarget}
+     * @type {OperationRetargetPageReferenceAllOfTarget}
      * @memberof OperationRetargetPageReference
      */
-    target: OperationTarget;
+    target: OperationRetargetPageReferenceAllOfTarget;
     /**
      *
      * @type {string}
@@ -148,7 +148,7 @@ export function OperationRetargetPageReferenceFromJSONTyped(json: any, ignoreDis
         'schemaVersion': json['schema_version'],
         'operationType': json['operation_type'],
         'base': OperationBaseFromJSON(json['base']),
-        'target': OperationTargetFromJSON(json['target']),
+        'target': OperationRetargetPageReferenceAllOfTargetFromJSON(json['target']),
         'expectedHash': json['expected_hash'],
         'evidence': ((json['evidence'] as Array<any>).map(OperationEvidenceFromJSON)),
         'risk': OperationRiskFromJSON(json['risk']),
@@ -170,7 +170,7 @@ export function OperationRetargetPageReferenceToJSONTyped(value?: OperationRetar
         'schema_version': value['schemaVersion'],
         'operation_type': value['operationType'],
         'base': OperationBaseToJSON(value['base']),
-        'target': OperationTargetToJSON(value['target']),
+        'target': OperationRetargetPageReferenceAllOfTargetToJSON(value['target']),
         'expected_hash': value['expectedHash'],
         'evidence': ((value['evidence'] as Array<any>).map(OperationEvidenceToJSON)),
         'risk': OperationRiskToJSON(value['risk']),

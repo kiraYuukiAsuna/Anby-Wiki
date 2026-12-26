@@ -200,6 +200,16 @@ func (a *KnowledgeReadAPI) listPageEntityBindings(
 	if !ok {
 		return
 	}
+	if a.authorization != nil {
+		actorID, ok := actorIDFrom(w, r)
+		if !ok {
+			return
+		}
+		if err := a.authorization.CheckReadPage(r.Context(), actorID, wikiIDFromRequest(r), pageID); err != nil {
+			a.writeError(w, r, err)
+			return
+		}
+	}
 	items, err := a.knowledge.ListPageBindings(
 		r.Context(), wikiIDFromRequest(r), pageID,
 	)

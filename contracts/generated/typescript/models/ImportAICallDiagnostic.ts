@@ -30,7 +30,7 @@ export interface ImportAICallDiagnostic {
      * @type {string}
      * @memberof ImportAICallDiagnostic
      */
-    importRunId?: string;
+    importRunId?: string | null;
     /**
      *
      * @type {string}
@@ -90,7 +90,7 @@ export interface ImportAICallDiagnostic {
      * @type {string}
      * @memberof ImportAICallDiagnostic
      */
-    errorCode?: string;
+    errorCode?: string | null;
     /**
      *
      * @type {Date}
@@ -141,7 +141,7 @@ export function ImportAICallDiagnosticFromJSONTyped(json: any, ignoreDiscriminat
     return {
 
         'id': json['id'],
-        'importRunId': json['import_run_id'] == null ? undefined : json['import_run_id'],
+        'importRunId': json['import_run_id'] === undefined ? undefined : json['import_run_id'] === null ? null : json['import_run_id'],
         'provider': json['provider'],
         'model': json['model'],
         'promptKey': json['prompt_key'],
@@ -151,7 +151,7 @@ export function ImportAICallDiagnosticFromJSONTyped(json: any, ignoreDiscriminat
         'outputTokens': json['output_tokens'],
         'latencyMs': json['latency_ms'],
         'status': json['status'],
-        'errorCode': json['error_code'] == null ? undefined : json['error_code'],
+        'errorCode': json['error_code'] === undefined ? undefined : json['error_code'] === null ? null : json['error_code'],
         'createdAt': (new Date(json['created_at'])),
     };
 }

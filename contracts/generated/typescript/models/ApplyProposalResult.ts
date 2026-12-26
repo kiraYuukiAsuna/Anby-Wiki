@@ -36,7 +36,7 @@ export interface ApplyProposalResult {
      * @type {string}
      * @memberof ApplyProposalResult
      */
-    revisionId?: string;
+    revisionId?: string | null;
     /**
      *
      * @type {Array<string>}
@@ -109,7 +109,7 @@ export function ApplyProposalResultFromJSONTyped(json: any, ignoreDiscriminator:
 
         'proposalId': json['proposal_id'],
         'changeBatchId': json['change_batch_id'],
-        'revisionId': json['revision_id'] == null ? undefined : json['revision_id'],
+        'revisionId': json['revision_id'] === undefined ? undefined : json['revision_id'] === null ? null : json['revision_id'],
         'revisionIds': json['revision_ids'],
         'pageIds': json['page_ids'],
         'entityIds': json['entity_ids'],

@@ -54,13 +54,13 @@ export interface ReferenceUsage {
      * @type {string}
      * @memberof ReferenceUsage
      */
-    mentionText: string;
+    mentionText: string | null;
     /**
      * Citation 的可选 Claim 上下文；直接 CitationReference 为 null
      * @type {string}
      * @memberof ReferenceUsage
      */
-    claimId: string;
+    claimId: string | null;
 }
 
 /**

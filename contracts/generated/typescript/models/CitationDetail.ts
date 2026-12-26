@@ -65,25 +65,25 @@ export interface CitationDetail {
      * @type {string}
      * @memberof CitationDetail
      */
-    sourceChunkId: string;
+    sourceChunkId: string | null;
     /**
      *
      * @type {{ [key: string]: any; }}
      * @memberof CitationDetail
      */
-    locator: { [key: string]: any; };
+    locator: { [key: string]: any; } | null;
     /**
      *
      * @type {string}
      * @memberof CitationDetail
      */
-    quotation: string;
+    quotation: string | null;
     /**
      *
      * @type {string}
      * @memberof CitationDetail
      */
-    quotationHash: string;
+    quotationHash: string | null;
     /**
      *
      * @type {string}
@@ -113,13 +113,13 @@ export interface CitationDetail {
      * @type {SourceChunk}
      * @memberof CitationDetail
      */
-    sourceChunk: SourceChunk;
+    sourceChunk: SourceChunk | null;
     /**
      *
      * @type {ExternalResourceSummary}
      * @memberof CitationDetail
      */
-    externalResource: ExternalResourceSummary;
+    externalResource: ExternalResourceSummary | null;
 }
 
 /**

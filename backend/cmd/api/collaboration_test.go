@@ -15,7 +15,7 @@ func TestPresenceMessageAddsAuthenticatedActor(t *testing.T) {
 
 	actorID := uuid.New()
 	raw, err := presenceMessage(
-		[]byte(`{"type":"presence","actor_id":"spoofed","actor_username":"mallory","actor_display_name":"Mallory","actor_email":"spoofed@example.com","cursor":{"block_id":"block-1"}}`),
+		[]byte(`{"type":"presence","actor_id":"spoofed","actor_username":"mallory","actor_display_name":"Mallory","actor_email":"spoofed@example.com","cursor":{"version":1,"anchor":{"block_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01","offset":2},"head":{"block_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01","offset":2}}}`),
 		authdomain.Principal{
 			ActorID:     actorID,
 			Username:    "alice",
@@ -44,7 +44,7 @@ func TestPresenceMessageAddsAuthenticatedActor(t *testing.T) {
 	if message.ActorUsername != "alice" || message.ActorDisplayName != "Alice Chen" || message.ActorEmail != "alice@example.com" {
 		t.Fatalf("unexpected actor label: %#v", message)
 	}
-	if message.Cursor["block_id"] != "block-1" {
+	if message.Cursor["version"] != float64(1) {
 		t.Fatalf("unexpected cursor: %#v", message.Cursor)
 	}
 }
@@ -82,7 +82,8 @@ func TestPresenceMessageRejectsInvalidShape(t *testing.T) {
 func TestPresenceMessageRejectsInvalidCharacterPosition(t *testing.T) {
 	t.Parallel()
 	for _, cursor := range []string{
-		`null`, `[]`, `"text"`,
+		`null`, `[]`, `"text"`, `{"block_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01"}`,
+		`{"version":null}`, `{"version":1,"anchor":{"block_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01","offset":2},"head":{"block_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01","offset":2},"selection":"text"}`,
 		`{"version":2,"anchor":{},"head":{}}`,
 		`{"version":1,"anchor":{"block_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01","offset":-1},"head":{}}`,
 		`{"version":1,"anchor":{"block_id":"0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01","offset":0,"relative_position":"***"},"head":{}}`,

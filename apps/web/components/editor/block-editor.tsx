@@ -22,7 +22,7 @@ import { MediaBlockInsertDialog } from "@/components/editor/media-block-insert-d
 import { ComponentInsertDialog } from "@/components/editor/component-insert-button";
 import { PageReferencePicker } from "@/components/editor/page-reference-picker";
 import { PageButtonInsertDialog } from "@/components/editor/page-button-insert-dialog";
-import { clientUUID } from "@/lib/client-uuid";
+import { newBlockId } from "@/lib/editor/ids";
 import type { Block, Document } from "@/lib/ast/schema";
 import { insertColumns } from "@/lib/editor/columns";
 import { insertCodeBlock } from "@/lib/editor/code";
@@ -379,7 +379,7 @@ export function BlockEditor({
             onInsert={(selection) => {
               insertAstBlock(editor, {
                 type: "component",
-                id: clientUUID(),
+                id: newBlockId(),
                 component_id: selection.componentId,
                 component_version: selection.componentVersion,
                 entity_id: selection.entityId,

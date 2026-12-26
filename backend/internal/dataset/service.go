@@ -73,6 +73,7 @@ func compileRecordSchema(raw json.RawMessage) (*jsonschema.Schema, map[string]fi
 		return nil, nil, nil, ErrInvalidDefinition
 	}
 	compiler := jsonschema.NewCompiler()
+	compiler.AssertFormat()
 	const schemaURL = "https://anby.wiki/datasets/record.schema.json"
 	if err := compiler.AddResource(schemaURL, document); err != nil {
 		return nil, nil, nil, ErrInvalidDefinition
@@ -340,26 +341,6 @@ func validateViewFilter(
 	return nil
 }
 
-func effectiveViewSorts(config ViewConfig) []ViewSort {
-	if len(config.Sorts) > 0 {
-		return config.Sorts
-	}
-	if config.Sort != nil {
-		return []ViewSort{*config.Sort}
-	}
-	return nil
-}
-
-func effectiveViewGroups(config ViewConfig) []ViewGroup {
-	if len(config.Groups) > 0 {
-		return config.Groups
-	}
-	if config.GroupBy != "" {
-		return []ViewGroup{{Field: config.GroupBy, Display: "expanded", SortDirection: "asc"}}
-	}
-	return nil
-}
-
 func validViewType(value string) bool {
 	switch value {
 	case ViewTable, ViewCards, ViewChart, ViewBoard, ViewTimeline, ViewCalendar,
@@ -382,16 +363,6 @@ func parseViewConfig(
 	if err := decoder.Decode(&config); err != nil {
 		return config, nil, ErrInvalidView
 	}
-	if databaseViewType(viewType) == viewType {
-		if config.ViewMode != "" {
-			return config, nil, ErrInvalidView
-		}
-	} else {
-		if config.ViewMode != "" && config.ViewMode != viewType {
-			return config, nil, ErrInvalidView
-		}
-		config.ViewMode = viewType
-	}
 	validField := func(field string) bool {
 		_, ok := fields[field]
 		return field != "" && ok
@@ -406,10 +377,7 @@ func parseViewConfig(
 	if err := validateViewFilter(config.Filter, fields, 0); err != nil {
 		return config, nil, err
 	}
-	if config.Sort != nil && len(config.Sorts) > 0 {
-		return config, nil, ErrInvalidView
-	}
-	sorts := effectiveViewSorts(config)
+	sorts := config.Sorts
 	if len(sorts) > 5 {
 		return config, nil, ErrInvalidView
 	}
@@ -423,15 +391,7 @@ func parseViewConfig(
 		}
 		seen[sort.Field] = true
 	}
-	if config.Sort != nil {
-		config.Sort = &sorts[0]
-	} else {
-		config.Sorts = sorts
-	}
-	if config.GroupBy != "" && len(config.Groups) > 0 {
-		return config, nil, ErrInvalidView
-	}
-	groups := effectiveViewGroups(config)
+	groups := config.Groups
 	if len(groups) > 2 {
 		return config, nil, ErrInvalidView
 	}
@@ -460,11 +420,6 @@ func parseViewConfig(
 				return config, nil, ErrInvalidView
 			}
 		}
-	}
-	if config.GroupBy != "" {
-		config.GroupBy = groups[0].Field
-	} else {
-		config.Groups = groups
 	}
 	for _, field := range []string{
 		config.TitleField, config.DescriptionField, config.CoverField,
@@ -682,7 +637,7 @@ func (s *Service) QueryView(
 			}
 		}
 	}
-	sorts := effectiveViewSorts(config)
+	sorts := config.Sorts
 	querySorts := make([]querySort, 0, len(sorts))
 	for _, sort := range sorts {
 		field := fields[sort.Field]
@@ -696,7 +651,7 @@ func (s *Service) QueryView(
 		return nil, err
 	}
 	return s.repo.QueryRecords(ctx, view.DatasetID, querySpec{
-		Filter: filter, Sorts: querySorts, Groups: effectiveViewGroups(config),
+		Filter: filter, Sorts: querySorts, Groups: config.Groups,
 		Offset: offset, Limit: normalizeLimit(limit),
 	})
 }

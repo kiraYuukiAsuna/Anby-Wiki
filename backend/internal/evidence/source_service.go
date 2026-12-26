@@ -189,13 +189,13 @@ func (s *Service) AddSourceVersion(ctx context.Context, params AddSourceVersionP
 		return nil, err
 	}
 	if params.RawAssetID != nil {
-		if _, err := s.repo.GetAssetRevisionByID(ctx, nil, *params.RawAssetID); err != nil {
+		if _, err := s.repo.GetAssetRevisionForWiki(ctx, params.WikiID, *params.RawAssetID); err != nil {
 			return nil, err
 		}
 	}
 	if params.ExtractedAssetID != nil &&
 		(params.RawAssetID == nil || *params.ExtractedAssetID != *params.RawAssetID) {
-		if _, err := s.repo.GetAssetRevisionByID(ctx, nil, *params.ExtractedAssetID); err != nil {
+		if _, err := s.repo.GetAssetRevisionForWiki(ctx, params.WikiID, *params.ExtractedAssetID); err != nil {
 			return nil, err
 		}
 	}
@@ -421,7 +421,16 @@ func (s *Service) CreateCitation(ctx context.Context, params CreateCitationParam
 		if err := params.Locator.Validate(); err != nil {
 			return nil, err
 		}
-		locatorJSON = params.Locator.toJSON()
+		if chunk != nil && params.Locator.CharStart != nil && params.Locator.CharEnd != nil {
+			chunkRunes := int32(len([]rune(chunk.TextContent)))
+			if *params.Locator.CharEnd > chunkRunes {
+				return nil, fmt.Errorf("%w: locator 字符区间超出 Chunk 长度", ErrInvalidLocator)
+			}
+		}
+		raw := params.Locator.toJSON()
+		if len(raw) > 0 && string(raw) != "{}" {
+			locatorJSON = raw
+		}
 	}
 
 	citationID, err := s.ids.New()

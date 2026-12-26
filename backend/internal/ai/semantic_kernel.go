@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -148,6 +149,9 @@ func (p *SemanticKernelProvider) Generate(ctx context.Context, request ProviderR
 	req.Header.Set("X-Anby-Internal-Token", p.token)
 	response, err := p.client.Do(req)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+			return nil, context.Canceled
+		}
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, ErrTimeout
 		}
@@ -175,13 +179,6 @@ func (p *SemanticKernelProvider) Generate(ctx context.Context, request ProviderR
 		if response.StatusCode == http.StatusGatewayTimeout || kernelErr.Code == "timeout" {
 			return nil, ErrTimeout
 		}
-		if kernelErr.Code == "invalid_schema" || kernelErr.Code == "invalid_structured_output" ||
-			kernelErr.Code == "output_truncated" {
-			return nil, &ProviderError{
-				Code: kernelErr.Code,
-				Err:  fmt.Errorf("%w: %s", ErrInvalidOutput, kernelErr.Message),
-			}
-		}
 		return nil, &ProviderError{
 			Code: kernelErr.Code, Temporary: kernelErr.Temporary,
 			Err: fmt.Errorf("%w: %s", ErrProvider, kernelErr.Message),
@@ -193,19 +190,20 @@ func (p *SemanticKernelProvider) Generate(ctx context.Context, request ProviderR
 func readKernelStream(ctx context.Context, body io.Reader) (*ProviderResponse, error) {
 	result := &ProviderResponse{}
 	finished := make(map[uuid.UUID]bool)
-	decoder := json.NewDecoder(io.LimitReader(body, 4<<20))
-	for {
+	// Consume complete NDJSON lines before the next network read. A canceled
+	// read must not discard a receipt that has already arrived.
+	const maxStreamBytes = 4 << 20
+	scanner := bufio.NewScanner(io.LimitReader(body, maxStreamBytes+1))
+	scanner.Buffer(nil, maxStreamBytes+1)
+	for scanner.Scan() {
 		var event struct {
 			Type    string          `json:"type"`
 			Attempt ProviderAttempt `json:"attempt"`
 			Status  int             `json:"status"`
 			Body    json.RawMessage `json:"body"`
 		}
-		if err := decoder.Decode(&event); err != nil {
-			if ctx.Err() != nil {
-				return result, ctx.Err()
-			}
-			return result, &ProviderError{Code: "kernel_response_read", Err: ErrProvider}
+		if err := json.Unmarshal(scanner.Bytes(), &event); err != nil {
+			return result, &ProviderError{Code: kernelCodeInvalidEvent, Err: ErrInvalidOutput}
 		}
 		switch event.Type {
 		case kernelEventAttemptStarted, kernelEventAttemptFinished:
@@ -260,12 +258,13 @@ func readKernelStream(ctx context.Context, body io.Reader) (*ProviderResponse, e
 				} else if e.Code == "invalid_schema" || e.Code == "invalid_structured_output" || e.Code == "output_truncated" {
 					cause = ErrInvalidOutput
 				}
-				// Kernel already exhausted the configured physical attempt
-				// budget. Do not multiply it with an outer gateway retry.
+				// Preserve Temporary so downstream callers (such as Outbox translation
+				// retries) know whether the upstream error is transient; Gateway never
+				// multiplies retries when physical attempt receipts are returned.
 				if e.Message != "" {
 					cause = fmt.Errorf("%w: %s", cause, e.Message)
 				}
-				return result, &ProviderError{Code: e.Code, Err: cause}
+				return result, &ProviderError{Code: e.Code, Temporary: e.Temporary, Err: cause}
 			}
 			var value semanticKernelGenerateResponse
 			if json.Unmarshal(event.Body, &value) != nil ||
@@ -278,4 +277,14 @@ func readKernelStream(ctx context.Context, body io.Reader) (*ProviderResponse, e
 			return result, &ProviderError{Code: kernelCodeInvalidEvent, Err: ErrInvalidOutput}
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		if ctx.Err() != nil {
+			return result, ctx.Err()
+		}
+		return result, &ProviderError{Code: "kernel_response_read", Temporary: true, Err: fmt.Errorf("%w: %v", ErrProvider, err)}
+	}
+	if ctx.Err() != nil {
+		return result, ctx.Err()
+	}
+	return result, &ProviderError{Code: "kernel_response_read", Temporary: true, Err: ErrProvider}
 }

@@ -2,8 +2,8 @@
 
 import { WorkspaceLink } from "@/components/workspace-link";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { useSWRConfig } from "swr";
 import { z } from "zod";
 import type { MergeConflict, Proposal } from "../../../../contracts/generated/typescript";
 
@@ -12,7 +12,7 @@ import { governanceApi } from "@/lib/api";
 import { CONFLICT_STATUS_LABELS, CONFLICT_TYPE_LABELS } from "@/lib/display-labels";
 
 export function MergeConflictPanel({ proposal }: { proposal: Proposal }) {
-  const router = useRouter();
+  const { mutate } = useSWRConfig();
   const [resolving, setResolving] = useState<string | null>(null);
   const conflicts = proposal.conflicts;
   if (conflicts.length === 0) return null;
@@ -33,7 +33,7 @@ export function MergeConflictPanel({ proposal }: { proposal: Proposal }) {
         },
       });
       toast.success("冲突处理结果已保存");
-      router.refresh();
+      await mutate(["proposal-workspace", proposal.id]);
     } catch {
       toast.error("冲突处理失败", {
         description: "页面可能又有更新，请刷新后重新检查。",

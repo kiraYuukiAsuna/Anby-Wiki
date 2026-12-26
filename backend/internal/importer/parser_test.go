@@ -540,7 +540,6 @@ func TestMarkdownAcquisitionPreservesFormat(t *testing.T) {
 		{"plain uppercase extension", "DOCUMENT.MD", "text/plain; charset=utf-8", markdown, MIMEMarkdown},
 		{"octet stream", "document.markdown", "application/octet-stream", markdown, MIMEMarkdown},
 		{"declared Markdown", "source", "text/markdown; charset=UTF-8", markdown, MIMEMarkdown},
-		{"legacy MIME", "source.txt", "text/x-markdown", markdown, MIMEMarkdown},
 		{"JSON in Markdown", "snippet.md", "text/plain", jsonText, MIMEMarkdown},
 		{"HTML in Markdown", "snippet.md", "", "<p>Embedded HTML</p>", MIMEMarkdown},
 		{"JSON still detected", "data.json", "text/plain", jsonText, "application/json"},

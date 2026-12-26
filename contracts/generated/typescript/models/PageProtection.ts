@@ -30,31 +30,31 @@ export interface PageProtection {
      * @type {string}
      * @memberof PageProtection
      */
-    pageId?: string;
+    pageId?: string | null;
     /**
      *
      * @type {string}
      * @memberof PageProtection
      */
-    pageTitle?: string;
+    pageTitle?: string | null;
     /**
      *
      * @type {string}
      * @memberof PageProtection
      */
-    namespaceId?: string;
+    namespaceId?: string | null;
     /**
      *
      * @type {string}
      * @memberof PageProtection
      */
-    namespaceKey?: string;
+    namespaceKey?: string | null;
     /**
      *
      * @type {string}
      * @memberof PageProtection
      */
-    normalizedTitle?: string;
+    normalizedTitle?: string | null;
     /**
      *
      * @type {PageProtectionActionTypeEnum}
@@ -84,7 +84,7 @@ export interface PageProtection {
      * @type {Date}
      * @memberof PageProtection
      */
-    expiresAt?: Date;
+    expiresAt?: Date | null;
     /**
      *
      * @type {string}
@@ -102,13 +102,13 @@ export interface PageProtection {
      * @type {Date}
      * @memberof PageProtection
      */
-    revokedAt?: Date;
+    revokedAt?: Date | null;
     /**
      *
      * @type {string}
      * @memberof PageProtection
      */
-    revokedBy?: string;
+    revokedBy?: string | null;
 }
 
 
@@ -151,20 +151,20 @@ export function PageProtectionFromJSONTyped(json: any, ignoreDiscriminator: bool
     return {
 
         'id': json['id'],
-        'pageId': json['page_id'] == null ? undefined : json['page_id'],
-        'pageTitle': json['page_title'] == null ? undefined : json['page_title'],
-        'namespaceId': json['namespace_id'] == null ? undefined : json['namespace_id'],
-        'namespaceKey': json['namespace_key'] == null ? undefined : json['namespace_key'],
-        'normalizedTitle': json['normalized_title'] == null ? undefined : json['normalized_title'],
+        'pageId': json['page_id'] === undefined ? undefined : json['page_id'] === null ? null : json['page_id'],
+        'pageTitle': json['page_title'] === undefined ? undefined : json['page_title'] === null ? null : json['page_title'],
+        'namespaceId': json['namespace_id'] === undefined ? undefined : json['namespace_id'] === null ? null : json['namespace_id'],
+        'namespaceKey': json['namespace_key'] === undefined ? undefined : json['namespace_key'] === null ? null : json['namespace_key'],
+        'normalizedTitle': json['normalized_title'] === undefined ? undefined : json['normalized_title'] === null ? null : json['normalized_title'],
         'actionType': json['action_type'],
         'requiredRoleId': json['required_role_id'],
         'requiredRoleKey': json['required_role_key'],
         'requiredRoleName': json['required_role_name'],
-        'expiresAt': json['expires_at'] == null ? undefined : (new Date(json['expires_at'])),
+        'expiresAt': json['expires_at'] === undefined ? undefined : json['expires_at'] === null ? null : (new Date(json['expires_at'])),
         'createdBy': json['created_by'],
         'createdAt': (new Date(json['created_at'])),
-        'revokedAt': json['revoked_at'] == null ? undefined : (new Date(json['revoked_at'])),
-        'revokedBy': json['revoked_by'] == null ? undefined : json['revoked_by'],
+        'revokedAt': json['revoked_at'] === undefined ? undefined : json['revoked_at'] === null ? null : (new Date(json['revoked_at'])),
+        'revokedBy': json['revoked_by'] === undefined ? undefined : json['revoked_by'] === null ? null : json['revoked_by'],
     };
 }
 

@@ -466,7 +466,7 @@ func TestAPIGovernanceKnowledgeE2E(t *testing.T) {
 	}
 
 	users := requestE2EMap(t, admin, http.MethodGet,
-		baseURL+"/api/v1/admin/users?search=gov_editor_"+runID,
+		baseURL+"/api/v1/wiki/members?search=gov_editor_"+runID,
 		nil, http.StatusOK)
 	items, ok := users["items"].([]any)
 	if !ok || len(items) != 0 {
@@ -747,7 +747,7 @@ func TestAPIImportAndAIConfigE2E(t *testing.T) {
 	admin, _ := apiE2EAdmin(t, baseURL, password)
 
 	requestE2EMap(t, admin, http.MethodGet,
-		baseURL+"/api/v1/admin/ai-config", nil, http.StatusOK)
+		baseURL+"/api/v1/account/ai-config", nil, http.StatusOK)
 	configBody := map[string]any{
 		"enabled": true, "provider": "openai-compatible",
 		"base_url": "https://api-e2e.invalid/v1", "model": "api-e2e-model",
@@ -756,7 +756,7 @@ func TestAPIImportAndAIConfigE2E(t *testing.T) {
 		"max_attempts": 1, "api_key": "api-e2e-not-a-real-key",
 	}
 	config := requestE2EMap(t, admin, http.MethodPut,
-		baseURL+"/api/v1/admin/ai-config", configBody, http.StatusOK)
+		baseURL+"/api/v1/account/ai-config", configBody, http.StatusOK)
 	if config["api_key_configured"] != true {
 		t.Fatalf("AI config did not report an encrypted credential: %#v", config)
 	}
@@ -766,12 +766,12 @@ func TestAPIImportAndAIConfigE2E(t *testing.T) {
 	delete(configBody, "api_key")
 	configBody["api_key"] = ""
 	config = requestE2EMap(t, admin, http.MethodPut,
-		baseURL+"/api/v1/admin/ai-config", configBody, http.StatusOK)
+		baseURL+"/api/v1/account/ai-config", configBody, http.StatusOK)
 	if config["api_key_configured"] != true {
 		t.Fatal("blank AI config update did not preserve the credential")
 	}
 	response := doE2ERequest(t, admin, http.MethodPost,
-		baseURL+"/api/v1/admin/ai-config/test", map[string]any{}, nil)
+		baseURL+"/api/v1/account/ai-config/test", map[string]any{}, nil)
 	testBody := readE2EBody(response.Body)
 	response.Body.Close()
 	if response.StatusCode != http.StatusBadGateway &&
@@ -781,7 +781,7 @@ func TestAPIImportAndAIConfigE2E(t *testing.T) {
 	}
 	configBody["enabled"] = false
 	requestE2EMap(t, admin, http.MethodPut,
-		baseURL+"/api/v1/admin/ai-config", configBody, http.StatusOK)
+		baseURL+"/api/v1/account/ai-config", configBody, http.StatusOK)
 
 	cancelled := requestE2EMapHeaders(t, admin, http.MethodPost,
 		baseURL+"/api/v1/import-jobs", map[string]any{
@@ -813,7 +813,7 @@ func TestAPIImportAndAIConfigE2E(t *testing.T) {
 
 	configBody["enabled"] = true
 	requestE2EMap(t, admin, http.MethodPut,
-		baseURL+"/api/v1/admin/ai-config", configBody, http.StatusOK)
+		baseURL+"/api/v1/account/ai-config", configBody, http.StatusOK)
 	title := "API E2E Upload " + runID
 	filename := "api-e2e-" + runID + ".txt"
 	content := []byte("Anby Wiki API E2E evidence text.\nThis source validates immutable chunks.\n")

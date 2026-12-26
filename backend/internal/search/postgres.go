@@ -179,6 +179,9 @@ func (a *PostgresAdapter) Search(ctx context.Context, query Query) (Result, erro
 	if query.Mode != ModeKeyword {
 		return Result{}, ErrSemanticUnavailable
 	}
+	if query.WikiID == uuid.Nil {
+		return Result{}, ErrInvalidQuery
+	}
 	if query.Namespace != "" {
 		var exists bool
 		if err := a.pool.QueryRow(ctx, `
@@ -192,15 +195,19 @@ func (a *PostgresAdapter) Search(ctx context.Context, query Query) (Result, erro
 			return Result{}, ErrNamespaceNotFound
 		}
 	}
-	if query.Text == "" {
+	if query.Text == "" || (query.AllowedPageIDs != nil && len(query.AllowedPageIDs) == 0) {
 		return emptyResult(query.Mode), nil
 	}
 	title, alias, body, entity := selectedFields(query.Fields)
 	pattern := "%" + escapeLike(query.Text) + "%"
 	prefix := escapeLike(query.Text) + "%"
+	var allowedPages any
+	if query.AllowedPageIDs != nil {
+		allowedPages = query.AllowedPageIDs
+	}
 	args := []any{
 		query.Text, query.WikiID, query.Namespace, query.Language, query.EntityType,
-		title, alias, body, entity, pattern, prefix,
+		title, alias, body, entity, pattern, prefix, allowedPages,
 	}
 
 	var total int
@@ -270,12 +277,57 @@ func escapeLike(value string) string {
 }
 
 func markLiteral(value, query string) string {
-	index := strings.Index(strings.ToLower(value), strings.ToLower(query))
-	if index < 0 {
+	if query == "" {
 		return value
 	}
-	end := index + len(query)
-	return value[:index] + "[[" + value[index:end] + "]]" + value[end:]
+	needle := []rune(strings.ToLower(query))
+	if len(needle) == 0 {
+		return value
+	}
+	// Map each rune of value to its original byte range so case-folding
+	// expansions (e.g. 'İ' 2->3 bytes, 'K' 3->1 bytes) never slice out of bounds.
+	type runeSpan struct {
+		r          rune
+		start, end int
+	}
+	spans := make([]runeSpan, 0, len(value))
+	for idx, r := range value {
+		spans = append(spans, runeSpan{
+			r:     r,
+			start: idx,
+			end:   idx + len(string(r)),
+		})
+	}
+	for i := 0; i < len(spans); i++ {
+		matched := 0
+		endIdx := i
+		for endIdx < len(spans) && matched < len(needle) {
+			folded := []rune(strings.ToLower(string(spans[endIdx].r)))
+			if matched+len(folded) > len(needle) {
+				matched = -1
+				break
+			}
+			ok := true
+			for k, fr := range folded {
+				if needle[matched+k] != fr {
+					ok = false
+					break
+				}
+			}
+			if !ok {
+				matched = -1
+				break
+			}
+			matched += len(folded)
+			endIdx++
+		}
+		if matched == len(needle) && endIdx > i {
+			byteStart := spans[i].start
+			byteEnd := spans[endIdx-1].end
+			return value[:byteStart] + "[[" + value[byteStart:byteEnd] + "]]" + value[byteEnd:]
+		}
+	}
+	return value
 }
 
 const searchBaseSQL = `
@@ -297,23 +349,22 @@ const searchBaseSQL = `
 			END AS match_rank
 		FROM search_document d
 		CROSS JOIN input i
-		WHERE ($2::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR d.wiki_id = $2)
+		WHERE d.wiki_id = $2
+		  AND ($12::uuid[] IS NULL OR d.page_id = ANY($12::uuid[]))
 		  AND ($3 = '' OR d.namespace_key = $3)
 		  AND ($4 = '' OR d.language = $4)
 		  AND ($5 = '' OR d.entity_type = $5)
 		  AND (
-			($6 AND (
-				to_tsvector('simple', d.display_title || ' ' || d.normalized_title) @@ i.tsq OR
-				d.normalized_title ILIKE $10 ESCAPE '\' OR d.display_title ILIKE $10 ESCAPE '\'))
-			OR ($7 AND (
-				to_tsvector('simple', array_to_string(d.aliases, ' ')) @@ i.tsq OR
-				EXISTS (SELECT 1 FROM unnest(d.aliases) a WHERE a ILIKE $10 ESCAPE '\')))
-			OR ($8 AND (
-				to_tsvector('simple', d.body_text) @@ i.tsq OR
-				d.body_text ILIKE $10 ESCAPE '\'))
-			OR ($9 AND (
-				to_tsvector('simple', array_to_string(d.entity_terms, ' ')) @@ i.tsq OR
-				EXISTS (SELECT 1 FROM unnest(d.entity_terms) e WHERE e ILIKE $10 ESCAPE '\')))
+			(d.search_vector @@ i.tsq AND (
+				($6 AND to_tsvector('simple', d.display_title || ' ' || d.normalized_title) @@ i.tsq)
+				OR ($7 AND to_tsvector('simple', array_to_string(d.aliases, ' ')) @@ i.tsq)
+				OR ($8 AND to_tsvector('simple', d.body_text) @@ i.tsq)
+				OR ($9 AND to_tsvector('simple', array_to_string(d.entity_terms, ' ')) @@ i.tsq)
+			))
+			OR ($6 AND (d.normalized_title ILIKE $10 ESCAPE '\' OR d.display_title ILIKE $10 ESCAPE '\'))
+			OR ($7 AND EXISTS (SELECT 1 FROM unnest(d.aliases) a WHERE a ILIKE $10 ESCAPE '\'))
+			OR ($8 AND d.body_text ILIKE $10 ESCAPE '\')
+			OR ($9 AND EXISTS (SELECT 1 FROM unnest(d.entity_terms) e WHERE e ILIKE $10 ESCAPE '\'))
 		  )
 	)`
 
@@ -347,7 +398,7 @@ const searchHitsSQL = searchBaseSQL + `
 		(ts_rank_cd(search_vector, tsq) + (5 - match_rank)::real) AS score
 	FROM matched
 	ORDER BY match_rank, score DESC, display_title, page_id
-	LIMIT $12 OFFSET $13`
+	LIMIT $13 OFFSET $14`
 
 const searchFacetsSQL = searchBaseSQL + `
 	SELECT facet_key, facet_value, bucket_count

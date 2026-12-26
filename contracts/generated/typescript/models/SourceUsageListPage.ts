@@ -38,7 +38,7 @@ export interface SourceUsageListPage {
      * @type {string}
      * @memberof SourceUsageListPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
     /**
      *
      * @type {number}

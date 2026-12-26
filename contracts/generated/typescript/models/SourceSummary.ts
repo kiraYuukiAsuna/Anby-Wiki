@@ -42,19 +42,19 @@ export interface SourceSummary {
      * @type {string}
      * @memberof SourceSummary
      */
-    author: string;
+    author: string | null;
     /**
      *
      * @type {string}
      * @memberof SourceSummary
      */
-    publisher: string;
+    publisher: string | null;
     /**
      *
      * @type {Date}
      * @memberof SourceSummary
      */
-    publishedAt: Date;
+    publishedAt: Date | null;
     /**
      *
      * @type {{ [key: string]: any; }}
@@ -92,7 +92,7 @@ export function SourceSummaryFromJSONTyped(json: any, ignoreDiscriminator: boole
         'title': json['title'],
         'author': json['author'],
         'publisher': json['publisher'],
-        'publishedAt': (new Date(json['published_at'])),
+        'publishedAt': (json['published_at'] == null ? null : new Date(json['published_at'])),
         'metadata': json['metadata'],
     };
 }
@@ -113,7 +113,7 @@ export function SourceSummaryToJSONTyped(value?: SourceSummary | null, ignoreDis
         'title': value['title'],
         'author': value['author'],
         'publisher': value['publisher'],
-        'published_at': value['publishedAt'].toISOString(),
+        'published_at': value['publishedAt'] == null ? value['publishedAt'] : value['publishedAt'].toISOString(),
         'metadata': value['metadata'],
     };
 }

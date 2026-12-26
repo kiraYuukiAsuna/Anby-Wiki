@@ -150,7 +150,6 @@ func (h *RelatedPagesInvalidator) HandleBindingEvent(
 	var payload struct {
 		PageID           uuid.UUID  `json:"page_id"`
 		EntityID         uuid.UUID  `json:"entity_id"`
-		PreviousEntityID *uuid.UUID `json:"previous_entity_id"`
 		RestoredEntityID *uuid.UUID `json:"restored_entity_id"`
 		PreviousBinding  *struct {
 			EntityID uuid.UUID `json:"entity_id"`
@@ -163,9 +162,6 @@ func (h *RelatedPagesInvalidator) HandleBindingEvent(
 		payload.PageID = event.AggregateID
 	}
 	entityIDs := []uuid.UUID{payload.EntityID}
-	if payload.PreviousEntityID != nil {
-		entityIDs = append(entityIDs, *payload.PreviousEntityID)
-	}
 	if payload.RestoredEntityID != nil {
 		entityIDs = append(entityIDs, *payload.RestoredEntityID)
 	}

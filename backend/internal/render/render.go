@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"html"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/anby/wiki/backend/internal/ast"
@@ -519,7 +520,7 @@ func renderBlockContent(b *strings.Builder, blk *ast.Block, ctx *renderContext) 
 			return nil
 		}
 		if !isSafeExternalURL(blk.URL) {
-			b.WriteString(html.EscapeString(title))
+			fmt.Fprintf(b, `<span class="unsafe-link">%s</span>`, html.EscapeString(title))
 			return nil
 		}
 		fmt.Fprintf(b,
@@ -538,7 +539,7 @@ func renderBlockContent(b *strings.Builder, blk *ast.Block, ctx *renderContext) 
 
 func renderExternalCard(b *strings.Builder, blk *ast.Block, className string) error {
 	if !isSafeExternalURL(blk.URL) {
-		b.WriteString(html.EscapeString(blk.Title))
+		fmt.Fprintf(b, `<span class="unsafe-link">%s</span>`, html.EscapeString(blk.Title))
 		return nil
 	}
 	siteName := blk.SiteName
@@ -631,12 +632,15 @@ func formatDurationSeconds(value float64) string {
 	return fmt.Sprintf("%d:%02d", total/60, total%60)
 }
 
+var metaRefreshPattern = regexp.MustCompile(`(?is)<meta\b[^>]*\bhttp-equiv\s*=\s*(?:"[^"]*refresh[^"]*"|'[^']*refresh[^']*'|[^\s>]*refresh[^\s>]*)[^>]*>`)
+
 func isolatedHTMLDocument(content string) string {
+	sanitized := metaRefreshPattern.ReplaceAllString(content, "")
 	const policy = "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
 	return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="` +
 		policy +
 		`"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html{color-scheme:light}body{margin:0;padding:12px;font:14px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}img,video,canvas,svg{max-width:100%;height:auto}table{max-width:100%;border-collapse:collapse}pre{max-width:100%;overflow:auto}</style></head><body>` +
-		content + `</body></html>`
+		sanitized + `</body></html>`
 }
 
 func renderTable(b *strings.Builder, table *ast.Block, ctx *renderContext) error {

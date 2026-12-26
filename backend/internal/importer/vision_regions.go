@@ -370,7 +370,7 @@ func (a *visionImageAdapter) Parse(ctx context.Context, request ParseRequest) (*
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, ErrVisionPageAnalysisFailed
+		return nil, &visionPageError{page: 1, cause: err}
 	}
 	return &adapterResult{
 		Track: evidence.ParseTrackVision,

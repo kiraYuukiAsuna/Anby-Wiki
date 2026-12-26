@@ -42,7 +42,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { importsApi } from "@/lib/api";
 import { isUnauthorized, LOGIN_PATH, useSession } from "@/lib/auth";
-import { clientUUID } from "@/lib/client-uuid";
+import { v4 as uuidv4 } from "uuid";
 import { importRequestError } from "@/lib/import-error";
 import { cn } from "@/lib/utils";
 
@@ -271,7 +271,7 @@ function ReplanPanel({
     try {
       await importsApi().replanImportJob({
         id,
-        idempotencyKey: clientUUID(),
+        idempotencyKey: uuidv4(),
         replanImportJobRequest: {
           title: title.trim(),
           instructions: instructions.trim(),

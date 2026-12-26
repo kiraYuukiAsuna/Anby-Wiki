@@ -38,7 +38,7 @@ export interface ImportJobListPage {
      * @type {string}
      * @memberof ImportJobListPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
 }
 
 /**

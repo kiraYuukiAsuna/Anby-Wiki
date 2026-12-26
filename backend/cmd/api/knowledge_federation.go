@@ -104,6 +104,9 @@ func (a *KnowledgeReadAPI) listFederatedWikis(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	includeDisabled := r.URL.Query().Get("include_disabled") == "true"
 	items, err := a.knowledge.ListFederatedWikis(
 		r.Context(), wikiIDFromRequest(r), includeDisabled,
@@ -185,6 +188,9 @@ func (a *KnowledgeReadAPI) listFederationLinks(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	limit, ok := pageSizeFrom(w, r)
 	if !ok {
 		return
@@ -219,6 +225,9 @@ func (a *KnowledgeReadAPI) listEntityFederationLinks(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	if !a.requireWikiAccess(w, r) {
+		return
+	}
 	entityID, ok := pageIDFrom(w, r)
 	if !ok {
 		return

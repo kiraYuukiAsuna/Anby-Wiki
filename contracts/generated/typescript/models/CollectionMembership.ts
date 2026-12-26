@@ -30,13 +30,13 @@ export interface CollectionMembership {
      * @type {string}
      * @memberof CollectionMembership
      */
-    pageId?: string;
+    pageId?: string | null;
     /**
      *
      * @type {string}
      * @memberof CollectionMembership
      */
-    entityId?: string;
+    entityId?: string | null;
     /**
      *
      * @type {string}
@@ -60,7 +60,7 @@ export interface CollectionMembership {
      * @type {string}
      * @memberof CollectionMembership
      */
-    sourceRevisionId?: string;
+    sourceRevisionId?: string | null;
     /**
      *
      * @type {Date}
@@ -113,12 +113,12 @@ export function CollectionMembershipFromJSONTyped(json: any, ignoreDiscriminator
     return {
 
         'memberType': json['member_type'],
-        'pageId': json['page_id'] == null ? undefined : json['page_id'],
-        'entityId': json['entity_id'] == null ? undefined : json['entity_id'],
+        'pageId': json['page_id'] === undefined ? undefined : json['page_id'] === null ? null : json['page_id'],
+        'entityId': json['entity_id'] === undefined ? undefined : json['entity_id'] === null ? null : json['entity_id'],
         'displayTitle': json['display_title'],
         'sourceType': json['source_type'],
         'sortKey': json['sort_key'],
-        'sourceRevisionId': json['source_revision_id'] == null ? undefined : json['source_revision_id'],
+        'sourceRevisionId': json['source_revision_id'] === undefined ? undefined : json['source_revision_id'] === null ? null : json['source_revision_id'],
         'createdAt': (new Date(json['created_at'])),
     };
 }

@@ -166,82 +166,103 @@ function parseJSON(value: string): unknown {
   try { return JSON.parse(value); } catch { throw new UnsupportedEditorFeatureError("属性必须是有效的 JSON，已保留原内容"); }
 }
 
-function singleBlock(node: PMBlock, where: string, state: AdapterState): AstBlock | null {
+function singleBlock(node: PMBlock, where: string, state: AdapterState): AstBlock[] {
   const id = blockId(node, state, where);
   switch (node.type) {
     case "paragraph":
-      return { id, type: "paragraph", content: inlineContent(node.content, where) };
+      return [{ id, type: "paragraph", content: inlineContent(node.content, where) }];
     case "heading":
-      return { id, type: "heading", level: num(node, "level", 1), content: inlineContent(node.content, where) };
+      return [{ id, type: "heading", level: num(node, "level", 1), content: inlineContent(node.content, where) }];
     case "sectionHeading": {
       const lifted = firstParagraphContent(node, where, state);
-      return { id, type: "heading", level: num(node, "level", 1), content: lifted.content,
-        ...(typeof node.attrs?.isToggleable === "boolean" ? { is_toggleable: bool(node, "isToggleable") } : {}),
+      const isToggleable = typeof node.attrs?.isToggleable === "boolean" ? bool(node, "isToggleable") : undefined;
+      if (isToggleable !== true) {
+        return [
+          {
+            id,
+            type: "heading",
+            level: num(node, "level", 1),
+            content: lifted.content,
+            ...(isToggleable !== undefined ? { is_toggleable: isToggleable } : {}),
+          },
+          ...lifted.rest,
+        ];
+      }
+      return [{
+        id,
+        type: "heading",
+        level: num(node, "level", 1),
+        content: lifted.content,
+        is_toggleable: true,
         ...(lifted.rest.length || bool(node, "hasChildren") ? { children: lifted.rest } : {}),
-      };
+      }];
     }
     case "blockquote":
-      return { id, type: "quote", children: childBlocks(node, where, state) };
+      return [{ id, type: "quote", children: childBlocks(node, where, state) }];
     case "bulletList":
-      return { id, type: "bullet_list", children: (node.content ?? []).filter((child) => child.type === "listItem").map((child, index) => singleBlock(child, `${where}.content[${index}]`, state)!).filter(Boolean) as Extract<AstBlock, { type: "list_item" }>[] };
+      return [{ id, type: "bullet_list", children: (node.content ?? []).filter((child) => child.type === "listItem").flatMap((child, index) => singleBlock(child, `${where}.content[${index}]`, state)) as Extract<AstBlock, { type: "list_item" }>[] }];
     case "orderedList":
-      return { id, type: "ordered_list", children: (node.content ?? []).filter((child) => child.type === "listItem").map((child, index) => singleBlock(child, `${where}.content[${index}]`, state)!).filter(Boolean) as Extract<AstBlock, { type: "list_item" }>[] };
+      return [{ id, type: "ordered_list", children: (node.content ?? []).filter((child) => child.type === "listItem").flatMap((child, index) => singleBlock(child, `${where}.content[${index}]`, state)) as Extract<AstBlock, { type: "list_item" }>[] }];
     case "listItem":
-      return { id, type: "list_item", children: childBlocks(node, where, state) };
+      return [{ id, type: "list_item", children: childBlocks(node, where, state) }];
     case "todoBlock": {
       const lifted = firstParagraphContent(node, where, state);
       const out: AstBlock = { id, type: "todo", checked: bool(node, "checked"), content: lifted.content };
       if (lifted.rest.length > 0) out.children = lifted.rest;
-      return out;
+      return [out];
     }
     case "toggleBlock": {
       const lifted = firstParagraphContent(node, where, state);
-      return { id, type: "toggle", content: lifted.content, ...(lifted.rest.length || bool(node, "hasChildren") ? { children: lifted.rest } : {}) };
+      return [{ id, type: "toggle", content: lifted.content, ...(lifted.rest.length || bool(node, "hasChildren") ? { children: lifted.rest } : {}) }];
     }
     case "callout":
-      return { id, type: "callout", kind: str(node, "kind") as CalloutKind, ...(str(node, "icon") ? { icon: str(node, "icon") } : {}), ...(str(node, "color") && str(node, "color") !== "default" ? { color: str(node, "color") as CalloutColor } : {}), children: childBlocks(node, where, state) };
+      return [{ id, type: "callout", kind: str(node, "kind") as CalloutKind, ...(str(node, "icon") ? { icon: str(node, "icon") } : {}), ...(str(node, "color") ? { color: str(node, "color") as CalloutColor } : {}), children: childBlocks(node, where, state) }];
     case "codeBlock":
-      return { id, type: "code", content: textOf(node), ...(str(node, "language") ? { language: str(node, "language") } : {}), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) };
+      return [{ id, type: "code", content: textOf(node), ...(str(node, "language") ? { language: str(node, "language") } : {}), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) }];
     case "preformatted":
-      return { id, type: "preformatted", kind: str(node, "kind") as PreformattedKind, content: str(node, "text"), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) };
+      return [{ id, type: "preformatted", kind: str(node, "kind") as PreformattedKind, content: str(node, "text"), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) }];
     case "equation":
-      return { id, type: "equation", expression: str(node, "expression"), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) };
+      return [{ id, type: "equation", expression: str(node, "expression"), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) }];
     case "breadcrumb":
-      return { id, type: "breadcrumb", items: breadcrumbItemSchema.array().parse(parseJSON(str(node, "itemsJson"))) };
+      return [{ id, type: "breadcrumb", items: breadcrumbItemSchema.array().parse(parseJSON(str(node, "itemsJson"))) }];
     case "columnList":
-      return { id, type: "column_list", children: childBlocks(node, where, state) as Extract<AstBlock, { type: "column" }>[] };
+      return [{ id, type: "column_list", children: childBlocks(node, where, state) as Extract<AstBlock, { type: "column" }>[] }];
     case "column":
-      return { id, type: "column", width_ratio: num(node, "widthRatio", 1), children: childBlocks(node, where, state) };
+      return [{ id, type: "column", width_ratio: num(node, "widthRatio", 1), children: childBlocks(node, where, state) }];
     case "pageButton":
-      return { id, type: "button", label: str(node, "label"), ...(str(node, "confirmation") ? { confirmation: str(node, "confirmation") } : {}), actions: buttonActionSchema.array().parse(parseJSON(str(node, "actionsJson"))) as ButtonAction[] };
+      return [{ id, type: "button", label: str(node, "label"), ...(str(node, "confirmation") ? { confirmation: str(node, "confirmation") } : {}), actions: buttonActionSchema.array().parse(parseJSON(str(node, "actionsJson"))) as ButtonAction[] }];
     case "htmlBlock":
-      return { id, type: "html", html: str(node, "html"), height: num(node, "height", 240), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) };
+      return [{ id, type: "html", html: str(node, "html"), height: num(node, "height", 240), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) }];
     case "componentBlock":
-      return { id, type: "component", component_id: str(node, "componentId"), component_version: num(node, "componentVersion", 1), entity_id: str(node, "entityId"), display_config: parseJSON(str(node, "displayConfig")) as Record<string, unknown> };
+      return [{ id, type: "component", component_id: str(node, "componentId"), component_version: num(node, "componentVersion", 1), entity_id: str(node, "entityId"), display_config: parseJSON(str(node, "displayConfig")) as Record<string, unknown> }];
     case "imageAsset":
-      return { id, type: "image", asset_revision_id: str(node, "assetRevisionId"), alt_text: str(node, "altText"), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) };
+      return [{ id, type: "image", asset_revision_id: str(node, "assetRevisionId"), alt_text: str(node, "altText"), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) }];
     case "videoAsset":
-      return { id, type: "video", asset_revision_id: str(node, "assetRevisionId"), ...(str(node, "posterAssetRevisionId") ? { poster_asset_revision_id: str(node, "posterAssetRevisionId") } : {}), ...(str(node, "title") ? { title: str(node, "title") } : {}), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) };
-    case "audioAsset":
-      return { id, type: "audio", asset_revision_id: str(node, "assetRevisionId"), title: str(node, "title"), ...(str(node, "artist") ? { artist: str(node, "artist") } : {}), ...(str(node, "album") ? { album: str(node, "album") } : {}), ...(num(node, "durationSeconds", 0) > 0 ? { duration_seconds: num(node, "durationSeconds", 0) } : {}), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) };
+      return [{ id, type: "video", asset_revision_id: str(node, "assetRevisionId"), ...(str(node, "posterAssetRevisionId") ? { poster_asset_revision_id: str(node, "posterAssetRevisionId") } : {}), ...(str(node, "title") ? { title: str(node, "title") } : {}), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) }];
+    case "audioAsset": {
+      const duration = node.attrs?.durationSeconds;
+      return [{ id, type: "audio", asset_revision_id: str(node, "assetRevisionId"), title: str(node, "title"), ...(str(node, "artist") ? { artist: str(node, "artist") } : {}), ...(str(node, "album") ? { album: str(node, "album") } : {}), ...(typeof duration === "number" && Number.isFinite(duration) && duration >= 0 ? { duration_seconds: duration } : {}), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) }];
+    }
     case "fileAsset":
-      return { id, type: "file", asset_revision_id: str(node, "assetRevisionId"), name: str(node, "name"), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) };
-    case "pdfAsset":
-      return { id, type: "pdf", asset_revision_id: str(node, "assetRevisionId"), ...(str(node, "title") ? { title: str(node, "title") } : {}), ...(num(node, "startPage", 1) !== 1 ? { start_page: num(node, "startPage", 1) } : {}), height: num(node, "height", 640), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) };
+      return [{ id, type: "file", asset_revision_id: str(node, "assetRevisionId"), name: str(node, "name"), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) }];
+    case "pdfAsset": {
+      const startPage = node.attrs?.startPage;
+      return [{ id, type: "pdf", asset_revision_id: str(node, "assetRevisionId"), ...(str(node, "title") ? { title: str(node, "title") } : {}), ...(typeof startPage === "number" && Number.isFinite(startPage) && startPage >= 1 ? { start_page: startPage } : {}), height: num(node, "height", 640), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) }];
+    }
     case "bookmark":
-      return { id, type: "bookmark", url: str(node, "url"), title: str(node, "title"), ...(str(node, "description") ? { description: str(node, "description") } : {}), ...(str(node, "siteName") ? { site_name: str(node, "siteName") } : {}), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) };
+      return [{ id, type: "bookmark", url: str(node, "url"), title: str(node, "title"), ...(str(node, "description") ? { description: str(node, "description") } : {}), ...(str(node, "siteName") ? { site_name: str(node, "siteName") } : {}), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) }];
     case "linkPreview":
-      return { id, type: "link_preview", url: str(node, "url"), title: str(node, "title"), ...(str(node, "description") ? { description: str(node, "description") } : {}), ...(str(node, "siteName") ? { site_name: str(node, "siteName") } : {}) };
+      return [{ id, type: "link_preview", url: str(node, "url"), title: str(node, "title"), ...(str(node, "description") ? { description: str(node, "description") } : {}), ...(str(node, "siteName") ? { site_name: str(node, "siteName") } : {}) }];
     case "embedBlock":
-      return { id, type: "embed", url: str(node, "url"), ...(str(node, "title") ? { title: str(node, "title") } : {}), ...(str(node, "provider") && str(node, "provider") !== "none" ? { provider: str(node, "provider") as "youtube" | "vimeo" | "figma" } : {}), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) };
+      return [{ id, type: "embed", url: str(node, "url"), ...(str(node, "title") ? { title: str(node, "title") } : {}), ...(str(node, "provider") && str(node, "provider") !== "none" ? { provider: str(node, "provider") as "youtube" | "vimeo" | "figma" } : {}), ...(str(node, "caption") ? { caption: str(node, "caption") } : {}) }];
     case "astTable":
-      return { id, type: "table", ...(str(node, "caption") ? { caption: str(node, "caption") } : {}), ...(bool(node, "hasColumnHeader") ? { has_column_header: true } : {}), ...(bool(node, "hasRowHeader") ? { has_row_header: true } : {}), children: childBlocks(node, where, state) as Extract<AstBlock, { type: "table_row" }>[] };
+      return [{ id, type: "table", ...(str(node, "caption") ? { caption: str(node, "caption") } : {}), ...(bool(node, "hasColumnHeader") ? { has_column_header: true } : {}), ...(bool(node, "hasRowHeader") ? { has_row_header: true } : {}), children: childBlocks(node, where, state) as Extract<AstBlock, { type: "table_row" }>[] }];
     case "astTableRow":
-      return { id, type: "table_row", children: childBlocks(node, where, state) as Extract<AstBlock, { type: "table_cell" }>[] };
+      return [{ id, type: "table_row", children: childBlocks(node, where, state) as Extract<AstBlock, { type: "table_cell" }>[] }];
     case "astTableCell":
-      return { id, type: "table_cell", children: childBlocks(node, where, state) };
+      return [{ id, type: "table_cell", children: childBlocks(node, where, state) }];
     case "horizontalRule":
-      return { id, type: "divider" };
+      return [{ id, type: "divider" }];
     default:
       throw new UnsupportedEditorFeatureError(`未知块类型 ${String(node.type)}`);
   }
@@ -250,8 +271,7 @@ function singleBlock(node: PMBlock, where: string, state: AdapterState): AstBloc
 function blocksToAst(nodes: PMBlock[], where: string, state: AdapterState): AstBlock[] {
   const out: AstBlock[] = [];
   for (let index = 0; index < nodes.length; index += 1) {
-    const block = singleBlock(nodes[index], `${where}[${index}]`, state);
-    if (block) out.push(block);
+    out.push(...singleBlock(nodes[index], `${where}[${index}]`, state));
   }
   return out;
 }

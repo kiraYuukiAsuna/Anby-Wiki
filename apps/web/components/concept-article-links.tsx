@@ -68,11 +68,7 @@ export function ConceptArticleLinks({
     if (!(target instanceof Element)) return;
     const anchor = target.closest<HTMLAnchorElement>("a[data-entity-ref]");
     if (!anchor || anchor.target === "_blank" || anchor.hasAttribute("download")) return;
-    // The href fallback also supports projections built before data-entity-ref
-    // carried its stable ID.
-    const parsed = entityIDSchema.safeParse(
-      anchor.dataset.entityRef || anchor.pathname.split("/").at(-1),
-    );
+    const parsed = entityIDSchema.safeParse(anchor.dataset.entityRef);
     if (!parsed.success) return;
     event.preventDefault();
     anchorRef.current = anchor;

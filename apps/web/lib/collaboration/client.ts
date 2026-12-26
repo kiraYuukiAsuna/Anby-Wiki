@@ -1,9 +1,9 @@
 import * as Y from "yjs";
 
 import { ResponseError } from "../../../../contracts/generated/typescript";
-import { pagesApi, readingApi } from "@/lib/api";
+import { getBaseUrl, pagesApi, readingApi } from "@/lib/api";
 import type { Document } from "@/lib/ast/schema";
-import { clientUUID } from "@/lib/client-uuid";
+import { v4 as uuidv4 } from "uuid";
 import { OfflineStore, newOfflineRecord, type PendingUpdate } from "@/lib/collaboration/offline-store";
 import { encodePresencePosition, resolvePresencePosition, type EditorCursor, type PresenceCursor } from "@/lib/collaboration/presence";
 import {
@@ -31,6 +31,7 @@ export interface CollaborationClientOptions {
   pageId: string;
   actorId: string;
   initialAst: Document;
+  readOnly?: boolean;
   onAst: (ast: Document, cursor?: EditorCursor) => void;
   onStatus?: (status: CollaborationStatus) => void;
   onPresence?: (presence: CollaborationPresence) => void;
@@ -154,7 +155,7 @@ export class CollaborationClient {
         })
         .catch(() => {
           if (this.socket === socket) {
-            socket.close(1002, "invalid collaboration message");
+            socket.close(4002, "invalid collaboration message");
           }
         });
     };
@@ -217,7 +218,7 @@ export class CollaborationClient {
     if (this.closed) return;
     this.ready = false;
     if (this.socket) {
-      this.socket.close(1012, "refresh collaboration state");
+      this.socket.close(4000, "refresh collaboration state");
       return;
     }
     this.connect();
@@ -282,7 +283,7 @@ export class CollaborationClient {
   ): void => {
     if (origin === REMOTE_ORIGIN) return;
     const pending = {
-      id: uuidBytes(clientUUID()),
+      id: uuidBytes(uuidv4()),
       update: update.slice(),
     };
     this.pendingUpdates.push(pending);
@@ -376,11 +377,13 @@ export class CollaborationClient {
     this.pendingAst = null;
     this.flushPendingUpdates();
     if (!hasRecoveredState) {
-      syncYjsAst(
-        this.ydoc,
-        pendingAst ?? this.options.initialAst,
-        pendingAst ? "editor" : "initial",
-      );
+      if (!this.options.readOnly) {
+        syncYjsAst(
+          this.ydoc,
+          pendingAst ?? this.options.initialAst,
+          pendingAst ? "editor" : "initial",
+        );
+      }
     } else if (pendingAst && !this.recoveredOffline) {
       syncYjsAst(this.ydoc, pendingAst, "editor");
     }
@@ -486,8 +489,6 @@ export class CollaborationClient {
   private presenceCursor(cursor: EditorCursor): PresenceCursor {
     return {
       version: 1,
-      block_id: cursor.head.blockId,
-      selection: "text",
       anchor: encodePresencePosition(this.ydoc, cursor.anchor),
       head: encodePresencePosition(this.ydoc, cursor.head),
     };
@@ -553,7 +554,6 @@ export class CollaborationClient {
       } finally {
         validation.destroy();
       }
-      this.clientId = record.clientId;
       this.documentId = record.documentId;
       this.latestSequence = record.sequence;
       Y.applyUpdate(this.ydoc, record.state, REMOTE_ORIGIN);
@@ -561,6 +561,7 @@ export class CollaborationClient {
       this.recoveredOffline = getYjsAstRoot(this.ydoc).size > 0;
       if (this.recoveredOffline) this.emitAstIfChanged();
     } catch {
+      await this.offline.clear().catch(() => {});
       this.reportStorageError();
     }
   }
@@ -591,17 +592,18 @@ function collaborationURL(
   lastSequence: number,
   ticket?: string,
 ): string {
-  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const url = new URL(
-    `/api/v1/pages/${encodeURIComponent(pageId)}/collaboration`,
-    `${protocol}//${window.location.host}`,
-  );
-  url.searchParams.set("client_id", clientId);
-  url.searchParams.set("last_sequence", String(lastSequence));
+  const base = new URL(getBaseUrl(), window.location.origin);
+  base.protocol = base.protocol === "https:" ? "wss:" : "ws:";
+  const basePath = base.pathname.replace(/\/+$/, "");
+  base.pathname = `${basePath}/api/v1/pages/${encodeURIComponent(pageId)}/collaboration`;
+  base.search = "";
+  base.hash = "";
+  base.searchParams.set("client_id", clientId);
+  base.searchParams.set("last_sequence", String(lastSequence));
   if (ticket) {
-    url.searchParams.set("ticket", ticket);
+    base.searchParams.set("ticket", ticket);
   }
-  return url.toString();
+  return base.toString();
 }
 
 function cleanPresenceLabel(value: unknown): string | undefined {

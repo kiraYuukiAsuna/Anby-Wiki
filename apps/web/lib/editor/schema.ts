@@ -162,6 +162,14 @@ function TextInput(props: ReactNodeViewProps & { attrName: string; label: string
 }
 
 function BlockShell(props: ReactNodeViewProps & { title: string; summary?: string; className?: string; children?: React.ReactNode; content?: boolean }) {
+  let previewBlock: AstBlock | null = null;
+  if (props.node.isAtom) {
+    try {
+      previewBlock = toAst({ type: "doc", content: [props.node.toJSON()] }).children[0] ?? null;
+    } catch {
+      previewBlock = null;
+    }
+  }
   return React.createElement(NodeViewWrapper, {
     as: "section",
     className: ["ast-editable-block", props.className].filter(Boolean).join(" "),
@@ -175,7 +183,7 @@ function BlockShell(props: ReactNodeViewProps & { title: string; summary?: strin
       onClickCapture: (event: React.MouseEvent) => {
         if ((event.target as Element).closest("a,button")) { event.preventDefault(); event.stopPropagation(); }
       },
-    }, React.createElement(BlockView, { block: toAst({ type: "doc", content: [props.node.toJSON()] }).children[0] })) : null,
+    }, previewBlock ? React.createElement(BlockView, { block: previewBlock }) : React.createElement("p", { className: "text-xs text-muted-foreground" }, "块属性无效，请点击编辑修正。")) : null,
     props.editor.isEditable && React.Children.count(props.children) > 0 ? React.createElement("details", null,
       React.createElement("summary", { className: "ast-editable-block__summary-trigger", contentEditable: false },
         React.createElement("div", { className: "ast-editable-block__header" },
@@ -357,12 +365,66 @@ function TodoView(props: ReactNodeViewProps) {
 
 function BreadcrumbView(props: ReactNodeViewProps) {
   const editable = useEditorState({ editor: props.editor, selector: ({ editor }) => editor.isEditable });
+  let items = [];
+  try {
+    const parsed = JSON.parse(props.node.attrs.itemsJson);
+    if (Array.isArray(parsed)) items = parsed;
+  } catch {
+    items = [];
+  }
   return React.createElement(NodeViewWrapper, { contentEditable: false, "data-editor-block-type": "breadcrumb", "data-id": props.node.attrs.id },
-    React.createElement(BreadcrumbFields, { value: JSON.parse(props.node.attrs.itemsJson), editable, onChange: items => {
+    React.createElement(BreadcrumbFields, { value: items, editable, onChange: nextItems => {
       props.editor.view.dispatch(closeHistory(props.editor.state.tr));
-      return updateAttr(props, "itemsJson", JSON.stringify(items));
+      return updateAttr(props, "itemsJson", JSON.stringify(nextItems));
     } }),
   );
+}
+
+function boolAttr(name: string, defaultValue: boolean) {
+  return {
+    default: defaultValue,
+    parseHTML: (el: HTMLElement) => {
+      const raw = el.getAttribute(name);
+      if (raw === null) return defaultValue;
+      return raw === "true" || raw === "";
+    },
+  };
+}
+
+function nullableBoolAttr(name: string) {
+  return {
+    default: null,
+    parseHTML: (el: HTMLElement) => {
+      const raw = el.getAttribute(name);
+      if (raw === "true") return true;
+      if (raw === "false") return false;
+      return null;
+    },
+  };
+}
+
+function numberAttr(name: string, defaultValue: number) {
+  return {
+    default: defaultValue,
+    parseHTML: (el: HTMLElement) => {
+      const raw = el.getAttribute(name);
+      if (raw === null || raw === "") return defaultValue;
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) ? parsed : defaultValue;
+    },
+  };
+}
+
+function nullableNumberAttr(name: string) {
+  return {
+    default: null,
+    parseHTML: (el: HTMLElement) => {
+      const raw = el.getAttribute(name);
+      if (raw === null || raw === "") return null;
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) ? parsed : null;
+    },
+  };
 }
 
 function idAttrs(extra: Record<string, unknown> = {}) {
@@ -486,26 +548,26 @@ export const editorExtensions = [
   InlineCode,
   TextColor,
   BackgroundColor,
-  containerNode("callout", "block*", (props) => React.createElement(CalloutView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) }), { kind: { default: "info" }, icon: { default: "" }, color: { default: "default" } }),
+  containerNode("callout", "block*", (props) => React.createElement(CalloutView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) }), { kind: { default: "info" }, icon: { default: "" }, color: { default: "" } }),
   atomNode("preformatted", { kind: { default: "plain" }, caption: { default: "" }, text: { default: "" } }, PreformattedView),
   atomNode("equation", { expression: { default: "" }, caption: { default: "" } }, EquationView),
-  containerNode("todoBlock", "paragraph block*", TodoView, { checked: { default: false } }),
-  containerNode("toggleBlock", "paragraph block*", OutlineView, { hasChildren: { default: true } }),
-  containerNode("sectionHeading", "paragraph block*", OutlineView, { level: { default: 1 }, isToggleable: { default: null }, hasChildren: { default: false } }),
+  containerNode("todoBlock", "paragraph block*", TodoView, { checked: boolAttr("checked", false) }),
+  containerNode("toggleBlock", "paragraph block*", OutlineView, { hasChildren: boolAttr("haschildren", true) }),
+  containerNode("sectionHeading", "paragraph block*", OutlineView, { level: numberAttr("level", 1), isToggleable: nullableBoolAttr("istoggleable"), hasChildren: boolAttr("haschildren", false) }),
   atomNode("breadcrumb", { itemsJson: { default: "[]" } }, BreadcrumbView),
   containerNode("columnList", "column{2,5}", ColumnsView),
-  containerNode("column", "block*", ColumnView, { widthRatio: { default: 1 } }),
+  containerNode("column", "block*", ColumnView, { widthRatio: numberAttr("widthratio", 1) }),
   atomNode("pageButton", { label: { default: "运行操作" }, confirmation: { default: "" }, actionsJson: { default: "[]" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),
-  atomNode("htmlBlock", { html: { default: "" }, height: { default: 240 }, caption: { default: "" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),
-  containerNode("astTable", "astTableRow+", (props) => React.createElement(TableView, { ...props, onUpdateAttrs: (attrs) => updateAttrs(props, attrs) }), { caption: { default: "" }, hasColumnHeader: { default: false }, hasRowHeader: { default: false } }),
+  atomNode("htmlBlock", { html: { default: "" }, height: numberAttr("height", 240), caption: { default: "" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),
+  containerNode("astTable", "astTableRow+", (props) => React.createElement(TableView, { ...props, onUpdateAttrs: (attrs) => updateAttrs(props, attrs) }), { caption: { default: "" }, hasColumnHeader: boolAttr("hascolumnheader", false), hasRowHeader: boolAttr("hasrowheader", false) }),
   containerNode("astTableRow", "astTableCell+", () => React.createElement(NodeViewWrapper, { as: "div", className: "ast-table-row" }, React.createElement(NodeViewContent, null))),
   containerNode("astTableCell", "block*", (props) => React.createElement(NodeViewWrapper, { as: "div", className: "ast-table-cell", "data-id": props.node.attrs.id }, React.createElement(NodeViewContent, null))),
-  atomNode("componentBlock", { componentId: { default: "" }, componentVersion: { default: 1 }, entityId: { default: "" }, displayConfig: { default: "{}" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),
+  atomNode("componentBlock", { componentId: { default: "" }, componentVersion: numberAttr("componentversion", 1), entityId: { default: "" }, displayConfig: { default: "{}" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),
   atomNode("imageAsset", { assetRevisionId: { default: "" }, altText: { default: "" }, caption: { default: "" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),
   atomNode("videoAsset", { assetRevisionId: { default: "" }, posterAssetRevisionId: { default: "" }, title: { default: "" }, caption: { default: "" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),
-  atomNode("audioAsset", { assetRevisionId: { default: "" }, title: { default: "" }, artist: { default: "" }, album: { default: "" }, durationSeconds: { default: 0 }, caption: { default: "" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),
+  atomNode("audioAsset", { assetRevisionId: { default: "" }, title: { default: "" }, artist: { default: "" }, album: { default: "" }, durationSeconds: nullableNumberAttr("durationseconds"), caption: { default: "" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),
   atomNode("fileAsset", { assetRevisionId: { default: "" }, name: { default: "" }, caption: { default: "" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),
-  atomNode("pdfAsset", { assetRevisionId: { default: "" }, title: { default: "" }, startPage: { default: 1 }, height: { default: 640 }, caption: { default: "" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),
+  atomNode("pdfAsset", { assetRevisionId: { default: "" }, title: { default: "" }, startPage: nullableNumberAttr("startpage"), height: numberAttr("height", 640), caption: { default: "" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),
   atomNode("bookmark", { url: { default: "" }, title: { default: "" }, description: { default: "" }, siteName: { default: "" }, caption: { default: "" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),
   atomNode("linkPreview", { url: { default: "" }, title: { default: "" }, description: { default: "" }, siteName: { default: "" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),
   atomNode("embedBlock", { url: { default: "" }, title: { default: "" }, provider: { default: "none" }, caption: { default: "" } }, (props) => React.createElement(EditableAtomView, { ...props, onUpdateAttrs: attrs => updateAttrs(props, attrs) })),

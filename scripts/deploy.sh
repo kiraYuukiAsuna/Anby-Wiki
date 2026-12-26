@@ -55,7 +55,7 @@ check_schema_version() {
 check_release_id() {
   release=${RELEASE_ID:-}
   case "$release" in
-    "" | *[!a-zA-Z0-9._-]* | .* | -.* | _.*)
+    "" | *[!a-zA-Z0-9._-]* | .* | -* | _*)
       fail "RELEASE_ID must be a Docker-tag-safe version identifier"
       ;;
   esac
@@ -118,7 +118,7 @@ check_existing_schema() {
 # Production secrets live in DEPLOY_ENV_FILE. Refuse missing values before any
 # container is started.
 check_sensitive_env() {
-  for name in POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY
+  for name in POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD S3_BUCKET S3_ACCESS_KEY S3_SECRET_KEY MEILI_MASTER_KEY
   do
     eval "value=\${$name:-}"
     [ -n "$value" ] || fail "$name must be set in DEPLOY_ENV_FILE"

@@ -149,7 +149,7 @@ func (p *HTTPProber) validateURL(ctx context.Context, target *url.URL) error {
 	}
 	addresses, err := p.resolver.LookupIPAddr(ctx, host)
 	if err != nil || len(addresses) == 0 {
-		return fmt.Errorf("%w: DNS", ErrUnsafeURL)
+		return fmt.Errorf("%w: DNS", ErrProbe)
 	}
 	for _, address := range addresses {
 		if !publicIP(address.IP) {

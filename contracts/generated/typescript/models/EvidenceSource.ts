@@ -42,19 +42,19 @@ export interface EvidenceSource {
      * @type {string}
      * @memberof EvidenceSource
      */
-    author?: string;
+    author?: string | null;
     /**
      *
      * @type {string}
      * @memberof EvidenceSource
      */
-    publisher?: string;
+    publisher?: string | null;
     /**
      *
      * @type {Date}
      * @memberof EvidenceSource
      */
-    publishedAt?: Date;
+    publishedAt?: Date | null;
     /**
      *
      * @type {{ [key: string]: any; }}
@@ -103,9 +103,9 @@ export function EvidenceSourceFromJSONTyped(json: any, ignoreDiscriminator: bool
         'id': json['id'],
         'sourceType': json['source_type'],
         'title': json['title'],
-        'author': json['author'] == null ? undefined : json['author'],
-        'publisher': json['publisher'] == null ? undefined : json['publisher'],
-        'publishedAt': json['published_at'] == null ? undefined : (new Date(json['published_at'])),
+        'author': json['author'] === undefined ? undefined : json['author'] === null ? null : json['author'],
+        'publisher': json['publisher'] === undefined ? undefined : json['publisher'] === null ? null : json['publisher'],
+        'publishedAt': json['published_at'] === undefined ? undefined : json['published_at'] === null ? null : (new Date(json['published_at'])),
         'metadata': json['metadata'],
     };
 }

@@ -13,13 +13,13 @@
  */
 
 import { mapValues } from '../runtime';
-import type { OperationTarget } from './OperationTarget';
+import type { OperationInsertClaimReferenceAllOfTarget } from './OperationInsertClaimReferenceAllOfTarget';
 import {
-    OperationTargetFromJSON,
-    OperationTargetFromJSONTyped,
-    OperationTargetToJSON,
-    OperationTargetToJSONTyped,
-} from './OperationTarget';
+    OperationInsertClaimReferenceAllOfTargetFromJSON,
+    OperationInsertClaimReferenceAllOfTargetFromJSONTyped,
+    OperationInsertClaimReferenceAllOfTargetToJSON,
+    OperationInsertClaimReferenceAllOfTargetToJSONTyped,
+} from './OperationInsertClaimReferenceAllOfTarget';
 import type { OperationBase } from './OperationBase';
 import {
     OperationBaseFromJSON,
@@ -68,10 +68,10 @@ export interface OperationInsertClaimReference {
     base: OperationBase;
     /**
      *
-     * @type {OperationTarget}
+     * @type {OperationInsertClaimReferenceAllOfTarget}
      * @memberof OperationInsertClaimReference
      */
-    target: OperationTarget;
+    target: OperationInsertClaimReferenceAllOfTarget;
     /**
      *
      * @type {string}
@@ -148,7 +148,7 @@ export function OperationInsertClaimReferenceFromJSONTyped(json: any, ignoreDisc
         'schemaVersion': json['schema_version'],
         'operationType': json['operation_type'],
         'base': OperationBaseFromJSON(json['base']),
-        'target': OperationTargetFromJSON(json['target']),
+        'target': OperationInsertClaimReferenceAllOfTargetFromJSON(json['target']),
         'expectedHash': json['expected_hash'],
         'evidence': ((json['evidence'] as Array<any>).map(OperationEvidenceFromJSON)),
         'risk': OperationRiskFromJSON(json['risk']),
@@ -170,7 +170,7 @@ export function OperationInsertClaimReferenceToJSONTyped(value?: OperationInsert
         'schema_version': value['schemaVersion'],
         'operation_type': value['operationType'],
         'base': OperationBaseToJSON(value['base']),
-        'target': OperationTargetToJSON(value['target']),
+        'target': OperationInsertClaimReferenceAllOfTargetToJSON(value['target']),
         'expected_hash': value['expectedHash'],
         'evidence': ((value['evidence'] as Array<any>).map(OperationEvidenceToJSON)),
         'risk': OperationRiskToJSON(value['risk']),

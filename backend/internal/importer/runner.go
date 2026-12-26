@@ -44,7 +44,6 @@ type SourceImportConfig struct {
 
 type RunnerConfig struct {
 	Provider     string
-	Model        string
 	Runtime      func(context.Context, uuid.UUID) (RunnerRuntime, error)
 	PollInterval time.Duration
 	JobTimeout   time.Duration
@@ -108,9 +107,7 @@ func (r *Runner) Run(ctx context.Context) error {
 func (r *Runner) ProcessOne(ctx context.Context) (bool, error) {
 	ctx, span := otel.Tracer("github.com/anby/wiki/backend/importer").Start(ctx, "import.process")
 	defer span.End()
-	maxInputTokens := DefaultModelMaxInputTokens
-	chunkCharacters := 0
-	model := r.config.Model
+	var runtime RunnerRuntime
 	recovered, err := r.jobs.RecoverStale(ctx, time.Now().Add(-r.config.JobTimeout))
 	if err != nil {
 		span.RecordError(err)
@@ -120,7 +117,7 @@ func (r *Runner) ProcessOne(ctx context.Context) (bool, error) {
 	span.SetAttributes(attribute.Bool("import.stale_job_recovered", recovered))
 	job, run, err := r.jobs.ClaimNextSourceOnly(ctx)
 	if errors.Is(err, ErrNoQueuedJob) && r.config.Runtime != nil {
-		wikiIDs, wikiErr := r.jobs.QueuedAIWikiIDs(ctx, 16)
+		wikiIDs, wikiErr := r.jobs.QueuedAIWikiIDs(ctx)
 		if errors.Is(wikiErr, ErrNoQueuedJob) {
 			span.SetAttributes(attribute.Bool("import.job_claimed", false))
 			return false, nil
@@ -130,37 +127,36 @@ func (r *Runner) ProcessOne(ctx context.Context) (bool, error) {
 			span.SetStatus(codes.Error, "queue_inspection_failed")
 			return false, wikiErr
 		}
+		// An unavailable Wiki must not block runnable work behind it.
+		var configErr error
 		for _, wikiID := range wikiIDs {
-			runtime, runtimeErr := r.config.Runtime(ctx, wikiID)
-			if runtimeErr != nil {
-				span.RecordError(runtimeErr)
-				span.SetStatus(codes.Error, "ai_configuration_unavailable")
-				return false, runtimeErr
-			}
-			if !runtime.Available {
+			candidate, loadErr := r.config.Runtime(ctx, wikiID)
+			if loadErr != nil {
+				if ctx.Err() != nil {
+					return false, ctx.Err()
+				}
+				configErr = loadErr
 				continue
 			}
-			if runtime.MaxInputTokens > 0 {
-				maxInputTokens = runtime.MaxInputTokens
+			if !candidate.Available {
+				continue
 			}
-			if strings.TrimSpace(runtime.Model) != "" {
-				model = strings.TrimSpace(runtime.Model)
-			}
-			if runtime.ChunkCharacters > 0 {
-				chunkCharacters = runtime.ChunkCharacters
+			if candidate.MaxInputTokens <= 0 || strings.TrimSpace(candidate.Model) == "" {
+				configErr = errors.New("importer: invalid model runtime")
+				continue
 			}
 			job, run, err = r.jobs.ClaimNextForWiki(ctx, wikiID)
 			if errors.Is(err, ErrNoQueuedJob) {
 				continue
 			}
+			runtime = candidate
 			break
 		}
-		if job == nil && err == nil {
-			span.SetAttributes(attribute.Bool("import.ai_available", false))
-			return false, nil
+		if errors.Is(err, ErrNoQueuedJob) && configErr != nil {
+			span.RecordError(configErr)
+			span.SetStatus(codes.Error, "ai_configuration_unavailable")
+			return false, configErr
 		}
-	} else if errors.Is(err, ErrNoQueuedJob) {
-		job, run, err = r.jobs.ClaimNext(ctx)
 	}
 	if errors.Is(err, ErrNoQueuedJob) {
 		span.SetAttributes(attribute.Bool("import.job_claimed", false))
@@ -194,9 +190,9 @@ func (r *Runner) ProcessOne(ctx context.Context) (bool, error) {
 		RouteMode: planning.RouteMode, PlanningInput: job.PlanningInput,
 		SourceOnly:      config.IngestionMode == IngestionModeSourceOnly,
 		ConfirmedPlanID: job.ConfirmedPlanID,
-		Provider:        r.config.Provider, Model: model,
-		MaxInputTokens:   maxInputTokens,
-		ChunkCharacters:  chunkCharacters,
+		Provider:        r.config.Provider, Model: runtime.Model,
+		MaxInputTokens:   runtime.MaxInputTokens,
+		ChunkCharacters:  runtime.ChunkCharacters,
 		QualityThreshold: planning.QualityThreshold,
 	}
 	switch config.Source.Kind {

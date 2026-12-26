@@ -38,7 +38,7 @@ export interface BulkReviewBatchListPage {
      * @type {string}
      * @memberof BulkReviewBatchListPage
      */
-    nextCursor?: string;
+    nextCursor?: string | null;
 }
 
 /**
@@ -60,7 +60,7 @@ export function BulkReviewBatchListPageFromJSONTyped(json: any, ignoreDiscrimina
     return {
 
         'items': ((json['items'] as Array<any>).map(BulkReviewBatchSummaryFromJSON)),
-        'nextCursor': json['next_cursor'] == null ? undefined : json['next_cursor'],
+        'nextCursor': json['next_cursor'] === undefined ? undefined : json['next_cursor'] === null ? null : json['next_cursor'],
     };
 }
 

@@ -14,7 +14,7 @@ import { newBlockId } from "@/lib/editor/ids";
 
 const BlockEditor = dynamic(() => import("@/components/editor/block-editor").then(module => module.BlockEditor), { ssr: false });
 type ButtonValue = { label: string; confirmation?: string; actions: ButtonAction[] };
-const actionNames = { notification: "显示通知", insert_blocks: "插入内容", webhook: "发送 Webhook", update_dataset_record: "旧版数据集动作" };
+const actionNames = { notification: "显示通知", insert_blocks: "插入内容", webhook: "发送 Webhook" };
 const actionRow = (action: ButtonAction) => ({ key: newBlockId(), action, payload: action.type === "webhook" ? JSON.stringify(action.payload, null, 2) : "" });
 
 export function PageButtonInsertDialog({ open, onOpenChange, currentPageId, initialValue, onInsert }: {
@@ -52,10 +52,10 @@ export function PageButtonInsertDialog({ open, onOpenChange, currentPageId, init
         </> : action.type === "notification" ? <>
           <Label className="grid gap-2">通知内容<Input maxLength={500} value={action.message} onChange={event => update(key, { ...action, message: event.target.value })} /></Label>
           <Label className="grid gap-2">通知级别<select className="h-9 w-full rounded-lg border bg-background px-2" value={action.tone ?? "default"} onChange={event => update(key, { ...action, tone: event.target.value as typeof action.tone })}>{["default", "success", "info", "warning", "error"].map((tone, i) => <option key={tone} value={tone}>{["默认", "成功", "信息", "警告", "错误"][i]}</option>)}</select></Label>
-        </> : action.type === "webhook" ? <>
+        </> : <>
           <Label className="grid gap-2">公网 HTTPS URL<Input type="url" value={action.url} onChange={event => update(key, { ...action, url: event.target.value })} /></Label>
           <Label className="grid gap-2">请求内容（JSON）<Textarea className="min-h-32 font-mono" spellCheck={false} value={payload} onChange={event => { const value = event.target.value; setRows(current => current.map(row => row.key === key ? { ...row, payload: value } : row)); }} /></Label>
-        </> : <p className="text-sm text-muted-foreground">此旧版数据集动作已停用，原配置保留。</p>}
+        </>}
       </section>)}
       <div className="flex flex-wrap gap-2">{(["notification", "insert_blocks", "webhook"] as const).map(type => <Button key={type} type="button" variant="outline" size="sm" disabled={rows.length >= 10} onClick={() => add(type)}>{type === "notification" ? "添加通知" : type === "insert_blocks" ? "添加内容操作" : "添加 Webhook"}</Button>)}</div>
       <DialogFooter><Button type="button" variant="outline" onClick={() => onOpenChange(false)}>取消</Button><Button type="button" onClick={submit}>{initialValue ? "保存按钮" : "插入按钮"}</Button></DialogFooter>

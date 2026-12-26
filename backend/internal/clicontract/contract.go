@@ -42,7 +42,6 @@ type Descriptor struct {
 	Path        string       `json:"path"`
 	Summary     string       `json:"summary"`
 	Tags        []string     `json:"tags"`
-	CLIOnly     bool         `json:"cli_only"`
 	Parameters  []Parameter  `json:"parameters"`
 	RequestBody *RequestBody `json:"request_body"`
 	Responses   []Response   `json:"responses"`
@@ -100,7 +99,6 @@ func parseContract() (*Contract, error) {
 	}
 	components, _ := root["components"].(map[string]any)
 	schemas, _ := components["schemas"].(map[string]any)
-	normalizedSchemas := normalizeSchema(schemas)
 
 	result := &Contract{operations: map[string]*compiledOperation{}}
 	for path, rawPathItem := range paths {
@@ -119,7 +117,7 @@ func parseContract() (*Contract, error) {
 				return nil, fmt.Errorf("CLI contract: %s %s is not an object", method, path)
 			}
 			operation, err := compileOperation(
-				root, normalizedSchemas, strings.ToUpper(method), path,
+				root, schemas, strings.ToUpper(method), path,
 				pathParameters, operationMap,
 			)
 			if err != nil {
@@ -300,7 +298,6 @@ func compileOperation(
 			ID: id, Method: method, Path: path,
 			Summary: stringValue(raw["summary"]),
 			Tags:    stringSlice(raw["tags"]),
-			CLIOnly: boolValue(raw["x-anby-cli-only"]),
 		},
 		schemaDefs:      schemas,
 		rawBodySchemas:  map[string]any{},
@@ -323,7 +320,7 @@ func compileOperation(
 		}
 		for contentType, rawMedia := range content {
 			media, _ := rawMedia.(map[string]any)
-			schema := normalizeSchema(media["schema"])
+			schema := media["schema"]
 			descriptor.ContentTypes = append(descriptor.ContentTypes, contentType)
 			descriptor.Schemas[contentType] = resolveSchemaForDisplay(root, schema, map[string]bool{})
 			operation.rawBodySchemas[baseContentType(contentType)] = schema
@@ -345,7 +342,7 @@ func compileOperation(
 		operation.rawResponses[status] = map[string]any{}
 		for contentType, rawMedia := range content {
 			media, _ := rawMedia.(map[string]any)
-			schema := normalizeSchema(media["schema"])
+			schema := media["schema"]
 			response.ContentTypes = append(response.ContentTypes, contentType)
 			response.Schemas[contentType] = resolveSchemaForDisplay(root, schema, map[string]bool{})
 			operation.rawResponses[status][baseContentType(contentType)] = schema
@@ -366,7 +363,7 @@ func parameterSchema(
 		if parameter.In != location {
 			continue
 		}
-		properties[parameter.Name] = normalizeSchema(parameter.Schema)
+		properties[parameter.Name] = parameter.Schema
 		if parameter.Required {
 			required = append(required, parameter.Name)
 		}
@@ -389,8 +386,8 @@ func compileJSONSchema(
 ) (*jsonschema.Schema, error) {
 	document := map[string]any{
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$defs":   rewriteSchemaRefs(normalizeSchema(schemas)),
-		"allOf":   []any{rewriteSchemaRefs(normalizeSchema(raw))},
+		"$defs":   rewriteSchemaRefs(schemas),
+		"allOf":   []any{rewriteSchemaRefs(raw)},
 	}
 	encoded, err := json.Marshal(document)
 	if err != nil {
@@ -426,7 +423,7 @@ func parameterList(root map[string]any, raw any) []Parameter {
 		result = append(result, Parameter{
 			Name: name, In: location,
 			Required: boolValue(value["required"]),
-			Schema:   normalizeSchema(value["schema"]),
+			Schema:   value["schema"],
 		})
 	}
 	return result
@@ -492,7 +489,7 @@ func resolveSchemaForDisplay(
 			}
 			stack[reference] = true
 			resolved := resolveSchemaForDisplay(
-				root, normalizeSchema(resolveJSONPointer(root, reference)), stack,
+				root, resolveJSONPointer(root, reference), stack,
 			)
 			delete(stack, reference)
 			return resolved
@@ -527,53 +524,6 @@ func resolveJSONPointer(root map[string]any, reference string) any {
 		current = object[part]
 	}
 	return current
-}
-
-func normalizeSchema(raw any) any {
-	switch value := raw.(type) {
-	case map[string]any:
-		result := make(map[string]any, len(value))
-		for key, child := range value {
-			if key == "nullable" {
-				continue
-			}
-			result[key] = normalizeSchema(child)
-		}
-		if boolValue(value["nullable"]) {
-			if currentType, ok := result["type"].(string); ok {
-				result["type"] = []any{currentType, "null"}
-				if enum, ok := result["enum"].([]any); ok {
-					hasNull := false
-					for _, item := range enum {
-						if item == nil {
-							hasNull = true
-							break
-						}
-					}
-					if !hasNull {
-						result["enum"] = append(enum, nil)
-					}
-				}
-			} else {
-				copy := make(map[string]any, len(result))
-				for key, child := range result {
-					copy[key] = child
-				}
-				result = map[string]any{
-					"anyOf": []any{copy, map[string]any{"type": "null"}},
-				}
-			}
-		}
-		return result
-	case []any:
-		result := make([]any, len(value))
-		for index := range value {
-			result[index] = normalizeSchema(value[index])
-		}
-		return result
-	default:
-		return value
-	}
 }
 
 func rewriteSchemaRefs(raw any) any {

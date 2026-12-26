@@ -24,9 +24,11 @@ API 的 `POST /api/v1/import-jobs` 只创建队列项。Provider、API 根地址
 模型最大输入 Token、来源 Chunk 字符数、超时、尝试次数和密钥由当前账号在
 `/account#document-understanding-model` 配置；默认
 上下文上限为 128000 Token，默认持久 Chunk 上限为 32000 Unicode 字符。API Key 使用部署主密钥加密写入
-`wiki_site.settings_json`，不再通过 Worker 环境变量注入。配置缺失、禁用或不可解密时，
+`wiki_site.settings_json`。配置缺失、禁用或不可解密时，
 Worker 不领取该 Wiki 中需要模型的 `source_import`，已有任务保持 queued；Runner 会按
-最早任务顺序扫描最多 16 个不同 Wiki，跳过不可用配置并继续处理其他 Wiki。
+最早入队时间依次检查所有待处理 Wiki，跳过不可用配置并继续处理其他 Wiki。输入预算来自当前模型配置。
+完成或暂停任务要求对应的 Run 仍在该 Job 下运行，过期 Run 不能覆盖重试结果。
+规划集合字段在写入前规范为数组，读取时由 `current_plan_id` 确定当前版本。
 
 `ingestion_mode=source_only` 用于大规模 Markdown、HTML、纯文本、JSON 或 CSV 来源归档：仍执行
 受控获取、MIME/magic 与恶意内容检查、原始资产和解析 manifest 存储，并通过 Evidence
@@ -90,7 +92,7 @@ Worker 被强制终止或部署替换后，超过完整任务超时仍处于 run
 `prompt_injection_detected`；不能仅依据质量分数推断原因。疑似提示注入可能误判，
 模型提示明确区分角色自述、对提示词的讨论及引用示例与针对导入器的控制指令。
 确定性检查不再因 `system prompt` 等名词出现而拒绝来源；明确的忽略规则、泄露信息、
-伪造安全标记或跳过审核指令仍直接拒绝，并在不可变 Extraction/ImportPlan 复用时重查。
+伪造安全标记或跳过审核指令仍直接拒绝，并在不可变 Extraction/ImportPlan 复用时重查。并发规划时，以先保存的计划为准，取回该计划时同样检查风险标记和人工复核状态。
 
 仅模型标记的疑似风险进入 `action_required / quality_gate / extract`。Web 提供
 原文片段、页码、完整来源链接和“人工复核”入口；任务发起者必须为具 reviewer/admin
@@ -111,7 +113,7 @@ JSON、CSV、PDF、PNG 与 JPEG：公网 JSON 作为 API 快照，上传的 JSON
 服务写入私有对象存储，Job config 只保存对象键与内容哈希、不保存正文；Worker 读取后
 再次校验。两条路径共享 MIME/magic、300 MiB、恶意签名、哈希和证据固化门禁。
 
-Markdown 接受 `text/markdown`、`text/x-markdown`，以及 MIME 缺失或为
+Markdown 接受 `text/markdown`，以及 MIME 缺失或为
 `text/plain`/`application/octet-stream` 的 `.md`/`.markdown` 文件；扩展名识别优先于
 JSON 内容探测。确定性解析保留标题、列表、任务、引用、代码块、表格和公式结构，
 不执行来源中的 HTML 或脚本，后续仍按既有流程生成计划并交由人工审核。
@@ -121,9 +123,9 @@ JSON 常用字段、Markdown front matter 与 RFC 头可提供标题、作者、
 DOI/标识符和语言；URL host、文件名与 MIME 作为补充。只把这些短字段写入 Source
 metadata，不记录正文、Prompt 或密钥；请求显式标题优先于自动推导结果。
 
-Worker 使用 Poppler 从标准输入读取 PDF：`pdftotext` 保留每页原生 UTF-8 文本，
-`pdftoppm` 逐页生成最长边 4000 像素的临时 JPEG。PDF 最多 500 页，最多并行分析
-3 页；页内区域串行识别，子进程不继承 Worker 环境变量。布局请求缩到最长边 1600，
+Worker 使用 Poppler 读取 PDF：`pdftotext` 保留每页原生 UTF-8 文本，
+`pdftoppm -png` 逐页渲染最长边 4000 像素的临时 PNG，并由 Go 编码为规范 JPEG（生产环境使用盘载 `TMPDIR`）。PDF 最多 500 页，最多并行分析
+3 页；页内区域串行识别，子进程使用最小化受限环境变量（隔离 Worker 机密）。布局请求缩到最长边 1600，
 识别请求从原始渲染裁图并限制最长边 2000。当前账号配置的多模态模型先输出有序区域，
 再逐区域识别正文、表格、图表、图片和结构化数据。原生 PDF 的区域文字仅在唯一匹配
 原文或纯空白差异可回填时固化为精确正文；重复/改写/未匹配的视觉正文不替代原文，
@@ -148,7 +150,7 @@ Gateway 相同的权威 JSON Schema 预校验并纠正失败输出；OpenAI comp
 原生 strict JSON Schema。抽取固定 `temperature=0`，DeepSeek 同时关闭 thinking，避免
 推理正文污染 JSON 结果。
 
-`source-extraction-v10` Prompt 同时提供当前固定 Entity type 与 26 项通用百科 Claim property 词表，
+`source-extraction-v11` Prompt 同时提供当前固定 Entity type 与 26 项通用百科 Claim property 词表，
 明确要求模型生成临时 `candidate_id`、简洁来源支撑的实体 `description` 与中英/缩写别名、
 用 `entity_candidate_id` 表达同批 Entity 值、禁止猜测持久化 Entity ID，并为 Entity 关系规定严格的
 subject/value 类型和方向；覆盖作品/规范属性（`issued_by`、`document_identifier`、`document_category`、
@@ -237,13 +239,12 @@ Grounding 只评价正文块；标题不会抬高平均分，任一正文块低�
 章节，目标页面语言也不得用于翻译 evidence 引文。单个保真分窗经过三次纠正仍含坏修复时，
 只丢弃无法核验的修复并撤销其覆盖率增益，已经独立核验的页面计划和同窗修复不会被连带丢弃；
 仅 `complete/coverage` 元数据自相矛盾时也按同一原则保守归一化；
-回退后的覆盖率仍必须通过质量门槛。最终 `quality_score` 不再采用模型自评分，而由服务端按原文保真度 35%、证据支撑 25%、
+回退后的覆盖率仍必须通过质量门槛。最终 `quality_score` 由服务端按原文保真度 35%、证据支撑 25%、
 文章结构 20%、去重精炼 10% 和路由置信度 10% 计算。保真度低于 0.70、证据或结构存在硬伤，
 或综合分低于账号级阈值（默认 0.70）时，计划停在 Plan 阶段，不生成 Proposal；达到门槛才进入
 匹配和审核。通过质量门禁且未经过安全复核的中间计划始终自动确认；安全复核后的重新规划仍需
 发起者确认精确的 Plan 版本。计划确认本身不会自动批准或应用最终 Proposal；最终写入由治理策略控制。
-这借鉴了 VeronicaWIKI 的生成后保真审计，但修复仍遵守 Anby 的不可变证据模型，
-不会把无法定位的“遗漏原句”作为兜底正文堆入页面。
+所有保真修复都严格遵守不可变证据模型，无法定位的文本不会作为兜底正文写入页面。
 
 Composer 把页面路由与 Entity/Claim 决策合成为一个以 Wiki 为目标的复合 Proposal。编译正文时，
 服务端先将行内 `` `code` ``、`**加粗**` 与 `$公式$` 解析为原生 AST 行内节点（排除货币金额误判），

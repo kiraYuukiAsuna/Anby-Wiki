@@ -47,7 +47,7 @@ PROVIDER_QUOTA_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reac
 
 app = FastAPI(
     title="Anby Wiki AI Kernel",
-    version="1",
+    version="2",
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
@@ -176,7 +176,11 @@ class OpenAICompatibleChatCompletion(ChatCompletionClientBase):
 
         response = await self.client.chat.completions.create(**request)
         choice = response.choices[0] if response.choices else None
-        content = choice.message.content if choice is not None else None
+        content = (
+            choice.message.content
+            if (choice is not None and choice.message is not None)
+            else None
+        )
         finish_reason = getattr(choice, "finish_reason", None)
         return [
             ChatMessageContent(
@@ -303,6 +307,49 @@ def decoded_base64_size(data: str) -> int:
     return total
 
 
+def is_openai_strict_schema(schema: Any) -> bool:
+    """Check whether a JSON Schema satisfies OpenAI Structured Outputs strict rules.
+
+    OpenAI strict mode rejects schemas with oneOf/not/patternProperties, objects
+    whose additionalProperties is not False, or objects with optional properties
+    missing from `required`.
+    """
+    if not isinstance(schema, dict):
+        return False
+    for unsupported in ("oneOf", "not", "patternProperties", "dependentRequired", "if", "then", "else"):
+        if unsupported in schema:
+            return False
+    if schema.get("type") == "object" or "properties" in schema:
+        if schema.get("additionalProperties") is not False:
+            return False
+        properties = schema.get("properties")
+        if isinstance(properties, dict):
+            required = schema.get("required")
+            if not isinstance(required, list) or set(required) != set(properties.keys()):
+                return False
+            for prop_schema in properties.values():
+                if not is_openai_strict_schema(prop_schema):
+                    return False
+    if "items" in schema:
+        items = schema["items"]
+        if isinstance(items, dict) and not is_openai_strict_schema(items):
+            return False
+    for composite in ("anyOf", "allOf"):
+        if composite in schema:
+            branches = schema[composite]
+            if not isinstance(branches, list) or not all(
+                is_openai_strict_schema(branch) for branch in branches
+            ):
+                return False
+    for defs_key in ("$defs", "definitions"):
+        defs = schema.get(defs_key)
+        if isinstance(defs, dict):
+            for def_schema in defs.values():
+                if not is_openai_strict_schema(def_schema):
+                    return False
+    return True
+
+
 async def generate_result(payload: GenerateRequest, attempts: list[dict[str, Any]], emit: Any) -> JSONResponse:
     config = payload.config
     try:
@@ -343,7 +390,7 @@ async def generate_result(payload: GenerateRequest, attempts: list[dict[str, Any
             "type": "json_schema",
             "json_schema": {
                 "name": "anby_structured_output",
-                "strict": True,
+                "strict": is_openai_strict_schema(payload.json_schema),
                 "schema": payload.json_schema,
             },
         }
@@ -396,7 +443,11 @@ async def generate_result(payload: GenerateRequest, attempts: list[dict[str, Any
                 document = json.loads(message.content)
                 if not isinstance(document, dict):
                     raise ValueError("JSON root is not an object")
-                jsonschema.validate(instance=document, schema=payload.json_schema)
+                jsonschema.validate(
+                    instance=document,
+                    schema=payload.json_schema,
+                    format_checker=jsonschema.Draft202012Validator.FORMAT_CHECKER,
+                )
                 receipt.update(status="succeeded", error_code="")
                 return JSONResponse(
                     status_code=200,
@@ -416,6 +467,7 @@ async def generate_result(payload: GenerateRequest, attempts: list[dict[str, Any
                 receipt.update(status="invalid_output", error_code="output_truncated")
                 if attempt + 1 >= config.max_attempts:
                     return error_response(502, "output_truncated", "model output reached token limit", False)
+                history.add_assistant_message("[truncated output]")
                 history.add_user_message(
                     "The previous JSON was truncated. Return a complete but concise replacement JSON object. "
                     "Avoid duplicate candidates and use the shortest exact evidence quotations."
@@ -436,6 +488,12 @@ async def generate_result(payload: GenerateRequest, attempts: list[dict[str, Any
                 receipt.update(status="invalid_output", error_code="invalid_structured_output")
                 if attempt + 1 >= config.max_attempts:
                     return error_response(502, "invalid_structured_output", "model output failed schema validation", False)
+                assistant_reply = (
+                    message.content[:2000]
+                    if (message is not None and message.content)
+                    else "[empty output]"
+                )
+                history.add_assistant_message(assistant_reply)
                 history.add_user_message(
                     "The previous response was not a complete JSON object. Return a complete replacement JSON object "
                     "that conforms exactly to the supplied schema; do not include Markdown or explanations."

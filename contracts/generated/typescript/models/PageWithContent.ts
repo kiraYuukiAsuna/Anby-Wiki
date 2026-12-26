@@ -52,7 +52,7 @@ export interface PageWithContent {
      * @type {PageContent}
      * @memberof PageWithContent
      */
-    content: PageContent;
+    content: PageContent | null;
     /**
      * 是否经由 page_alias（旧标题别名）解析命中
      * @type {boolean}
@@ -76,7 +76,7 @@ export interface PageWithContent {
      * @type {PageWithContentRedirect}
      * @memberof PageWithContent
      */
-    redirect?: PageWithContentRedirect;
+    redirect?: PageWithContentRedirect | null;
 }
 
 /**
@@ -105,7 +105,7 @@ export function PageWithContentFromJSONTyped(json: any, ignoreDiscriminator: boo
         'viaAlias': json['via_alias'],
         'canEdit': json['can_edit'],
         'aliasTitle': json['alias_title'] == null ? undefined : json['alias_title'],
-        'redirect': json['redirect'] == null ? undefined : PageWithContentRedirectFromJSON(json['redirect']),
+        'redirect': json['redirect'] === undefined ? undefined : json['redirect'] === null ? null : PageWithContentRedirectFromJSON(json['redirect']),
     };
 }
 

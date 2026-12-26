@@ -54,13 +54,13 @@ export interface AssetRevision {
      * @type {number}
      * @memberof AssetRevision
      */
-    width: number;
+    width: number | null;
     /**
      *
      * @type {number}
      * @memberof AssetRevision
      */
-    height: number;
+    height: number | null;
     /**
      *
      * @type {Date}

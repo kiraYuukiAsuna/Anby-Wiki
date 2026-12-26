@@ -24,7 +24,7 @@ export interface WriteDatasetRecordRequest {
      * @type {string}
      * @memberof WriteDatasetRecordRequest
      */
-    entityId?: string;
+    entityId?: string | null;
     /**
      *
      * @type {{ [key: string]: any; }}
@@ -51,7 +51,7 @@ export function WriteDatasetRecordRequestFromJSONTyped(json: any, ignoreDiscrimi
     }
     return {
 
-        'entityId': json['entity_id'] == null ? undefined : json['entity_id'],
+        'entityId': json['entity_id'] === undefined ? undefined : json['entity_id'] === null ? null : json['entity_id'],
         'values': json['values'],
     };
 }

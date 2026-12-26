@@ -96,7 +96,6 @@ func TestAPIAccountAIConfigIsolationE2E(t *testing.T) {
 	}
 
 	checkConfig(first, selected, "", false, 128000, 32000)
-	requestE2EMapHeaders(t, first, http.MethodGet, baseURL+"/api/v1/admin/ai-config", nil, selected, http.StatusForbidden)
 	// An empty own configuration must not borrow the selected Wiki's key.
 	body["model"], body["enabled"], body["api_key"] = "own-account", false, ""
 	body["max_input_tokens"], body["chunk_characters"] = 12800, 12800

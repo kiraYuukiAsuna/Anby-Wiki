@@ -105,13 +105,13 @@ export interface ImportJobDetail {
      * @type {string}
      * @memberof ImportJobDetail
      */
-    sourceId?: string;
+    sourceId?: string | null;
     /**
      *
      * @type {ImportPlan}
      * @memberof ImportJobDetail
      */
-    plan: ImportPlan;
+    plan: ImportPlan | null;
     /**
      *
      * @type {Array<ImportPlanVersion>}
@@ -123,7 +123,7 @@ export interface ImportJobDetail {
      * @type {ImportMatchReview}
      * @memberof ImportJobDetail
      */
-    matchReview?: ImportMatchReview;
+    matchReview?: ImportMatchReview | null;
     /**
      *
      * @type {ImportSafetyReview}
@@ -159,10 +159,10 @@ export function ImportJobDetailFromJSONTyped(json: any, ignoreDiscriminator: boo
         'runs': ((json['runs'] as Array<any>).map(ImportRunFromJSON)),
         'stages': ((json['stages'] as Array<any>).map(ImportStageRunFromJSON)),
         'aiCalls': ((json['ai_calls'] as Array<any>).map(ImportAICallDiagnosticFromJSON)),
-        'sourceId': json['source_id'] == null ? undefined : json['source_id'],
+        'sourceId': json['source_id'] === undefined ? undefined : json['source_id'] === null ? null : json['source_id'],
         'plan': ImportPlanFromJSON(json['plan']),
         'plans': ((json['plans'] as Array<any>).map(ImportPlanVersionFromJSON)),
-        'matchReview': json['match_review'] == null ? undefined : ImportMatchReviewFromJSON(json['match_review']),
+        'matchReview': json['match_review'] === undefined ? undefined : json['match_review'] === null ? null : ImportMatchReviewFromJSON(json['match_review']),
         'safetyReview': json['safety_review'] == null ? undefined : ImportSafetyReviewFromJSON(json['safety_review']),
     };
 }

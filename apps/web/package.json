@@ -7,8 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit",
-    "test": "node --test lib/reading-language.test.mjs lib/asset-html.test.mjs",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "node --test lib/reading-language.test.mjs lib/asset-html.test.mjs lib/oauth-tokens.test.mjs",
     "gen:client": "openapi-generator-cli generate -i ../../contracts/openapi/openapi.yaml -g typescript-fetch -o ../../contracts/generated/typescript && node scripts/normalize-generated-client.mjs"
   },
   "dependencies": {
@@ -22,7 +22,7 @@
     "clsx": "2.1.1",
     "cmdk": "1.1.1",
     "lucide-react": "1.25.0",
-    "next": "16.4.3",
+    "next": "16.4.6",
     "radix-ui": "1.6.4",
     "react": "19.2.4",
     "react-dom": "19.2.4",
@@ -41,9 +41,8 @@
     "@types/node": "20.19.43",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
-    "@types/uuid": "10.0.0",
     "eslint": "9.39.5",
-    "eslint-config-next": "16.4.3",
+    "eslint-config-next": "16.4.6",
     "shadcn": "4.16.0",
     "tailwindcss": "4.3.3",
     "typescript": "5.9.3"

@@ -135,7 +135,7 @@ func TestAllOperationsAgainstAPI(t *testing.T) {
 			}
 			statuses[result.Meta.HTTPStatus]++
 			if result.Meta.HTTPStatus >= 500 &&
-				!(operation.ID == "testAIConfig" &&
+				!(operation.ID == "testAccountAIConfig" &&
 					(result.Meta.HTTPStatus == http.StatusBadGateway ||
 						result.Meta.HTTPStatus == http.StatusGatewayTimeout)) {
 				t.Fatalf("unexpected server failure: status=%d error=%#v",
@@ -374,8 +374,8 @@ func probeString(schema map[string]any) string {
 	}
 	pattern, _ := schema["pattern"].(string)
 	switch {
-	case strings.Contains(pattern, "anby_code_"):
-		return "anby_code_probe"
+	case strings.Contains(pattern, "anby_ac_"):
+		return "anby_ac_probe"
 	case strings.Contains(pattern, "anby_token_"):
 		return "anby_token_probe"
 	case strings.Contains(pattern, "0-9a-f") &&

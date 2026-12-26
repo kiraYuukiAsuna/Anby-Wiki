@@ -46,7 +46,12 @@ export function OAuthAuthorizeView() {
   const [oobResult, setOobResult] = useState<OAuthAuthorizeResult | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const validBasicParams = Boolean(clientId && redirectUri && responseType === "code");
+  const validBasicParams = Boolean(
+    clientId &&
+      redirectUri &&
+      responseType === "code" &&
+      (!codeChallengeMethod || codeChallengeMethod === "S256"),
+  );
   const prompt = useSWR(
     session && validBasicParams
       ? [
@@ -94,7 +99,7 @@ export function OAuthAuthorizeView() {
               ? OAuthAuthorizeDecisionRequestCodeChallengeMethodEnum.S256
               : OAuthAuthorizeDecisionRequestCodeChallengeMethodEnum.Empty,
           decision,
-          actorId: actorId || undefined,
+          actorId: actorId || prompt.data.actorOptions[0]?.actorId || undefined,
           label: label.trim() || undefined,
         },
       };
@@ -249,7 +254,7 @@ export function OAuthAuthorizeView() {
             <select
               id="oauth-actor-select"
               className="mt-2 h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm"
-              value={actorId}
+              value={actorId || data.actorOptions[0]?.actorId || ""}
               onChange={(event) => setActorId(event.target.value)}
             >
               {data.actorOptions.map((option) => (

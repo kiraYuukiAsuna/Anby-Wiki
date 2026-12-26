@@ -36,18 +36,35 @@ func (a *PageAdapter) Search(ctx context.Context, query Query) (Result, error) {
 	if query.Mode != ModeKeyword {
 		return Result{}, ErrSemanticUnavailable
 	}
-	if query.Text == "" {
+	if query.WikiID == uuid.Nil {
+		return Result{}, ErrInvalidQuery
+	}
+	if query.Text == "" || (query.AllowedPageIDs != nil && len(query.AllowedPageIDs) == 0) {
 		return emptyResult(query.Mode), nil
 	}
-	hits, err := a.pages.SearchPages(ctx, query.WikiID, query.Namespace, query.Text, query.Limit)
+	fetchLimit := query.Limit
+	if query.AllowedPageIDs != nil || query.Offset > 0 {
+		fetchLimit = MaxLimit
+	}
+	hits, err := a.pages.SearchPages(ctx, query.WikiID, query.Namespace, query.Text, fetchLimit)
 	if err != nil {
 		if errors.Is(err, page.ErrNamespaceNotFound) {
 			return Result{}, ErrNamespaceNotFound
 		}
 		return Result{}, err
 	}
+	var allowed map[uuid.UUID]bool
+	if query.AllowedPageIDs != nil {
+		allowed = make(map[uuid.UUID]bool, len(query.AllowedPageIDs))
+		for _, id := range query.AllowedPageIDs {
+			allowed[id] = true
+		}
+	}
 	result := make([]Hit, 0, len(hits))
 	for _, hit := range hits {
+		if allowed != nil && !allowed[hit.ID] {
+			continue
+		}
 		result = append(result, Hit{
 			PageID:       hit.ID,
 			DisplayTitle: hit.DisplayTitle,
@@ -56,9 +73,16 @@ func (a *PageAdapter) Search(ctx context.Context, query Query) (Result, error) {
 			Highlight:    hit.DisplayTitle,
 		})
 	}
+	total := len(result)
+	if query.Offset >= len(result) {
+		result = []Hit{}
+	} else {
+		end := min(query.Offset+query.Limit, len(result))
+		result = result[query.Offset:end]
+	}
 	response := emptyResult(query.Mode)
 	response.Hits = result
-	response.Total = len(result)
+	response.Total = total
 	return response, nil
 }
 

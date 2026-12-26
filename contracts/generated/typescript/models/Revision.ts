@@ -36,7 +36,7 @@ export interface Revision {
      * @type {string}
      * @memberof Revision
      */
-    parentRevisionId: string;
+    parentRevisionId: string | null;
     /**
      *
      * @type {string}
@@ -108,7 +108,7 @@ export interface Revision {
      * @type {Date}
      * @memberof Revision
      */
-    archivedAt?: Date;
+    archivedAt?: Date | null;
     /**
      *
      * @type {Date}
@@ -171,7 +171,7 @@ export function RevisionFromJSONTyped(json: any, ignoreDiscriminator: boolean): 
         'contentHash': json['content_hash'],
         'schemaVersion': json['schema_version'],
         'storageTier': json['storage_tier'],
-        'archivedAt': json['archived_at'] == null ? undefined : (new Date(json['archived_at'])),
+        'archivedAt': json['archived_at'] === undefined ? undefined : json['archived_at'] === null ? null : (new Date(json['archived_at'])),
         'createdAt': (new Date(json['created_at'])),
     };
 }

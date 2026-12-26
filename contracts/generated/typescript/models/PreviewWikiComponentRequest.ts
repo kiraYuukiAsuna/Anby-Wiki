@@ -30,7 +30,7 @@ export interface PreviewWikiComponentRequest {
      * @type {string}
      * @memberof PreviewWikiComponentRequest
      */
-    entityId?: string;
+    entityId?: string | null;
 }
 
 /**
@@ -52,7 +52,7 @@ export function PreviewWikiComponentRequestFromJSONTyped(json: any, ignoreDiscri
     return {
 
         'props': json['props'],
-        'entityId': json['entity_id'] == null ? undefined : json['entity_id'],
+        'entityId': json['entity_id'] === undefined ? undefined : json['entity_id'] === null ? null : json['entity_id'],
     };
 }
 

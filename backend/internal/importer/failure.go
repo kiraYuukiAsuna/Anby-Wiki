@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -182,21 +181,15 @@ func newFailure(stage, code string, cause error) Failure {
 		// A provider may return an arbitrary error code. Only locally understood
 		// codes are public; even syntactically valid unknown strings can be secrets.
 		switch provider.Code {
-		case "transport", "invalid_request", "encode_request", "build_request",
-			"response_too_large", "invalid_response", "invalid_json", "output_truncated",
+		case "invalid_request", "output_truncated",
 			"configuration_unavailable", "kernel_unavailable", "kernel_response_read",
-			"kernel_http_error", "kernel_invalid_response", "invalid_schema",
+			"kernel_http_error", "kernel_invalid_response", "kernel_invalid_receipt",
+			"kernel_incomplete_receipt", "kernel_invalid_event", "invalid_schema",
 			"invalid_structured_output", "provider_error", "timeout",
 			"authentication_failed", "rate_limited", "provider_unavailable",
-			"unauthorized", "invalid_image", ai.ProviderCodeQuotaExhausted:
+			"unauthorized", "invalid_image", "internal_error", "semantic_kernel_error",
+			ai.ProviderCodeQuotaExhausted:
 			details.ProviderCode = provider.Code
-		default:
-			if strings.HasPrefix(provider.Code, "http_") {
-				status, err := strconv.Atoi(strings.TrimPrefix(provider.Code, "http_"))
-				if err == nil && status >= 400 && status <= 599 && provider.Code == "http_"+strconv.Itoa(status) {
-					details.ProviderCode, details.HTTPStatus = provider.Code, status
-				}
-			}
 		}
 		failure.Details = details
 		switch details.ProviderCode {
@@ -222,24 +215,6 @@ func newFailure(stage, code string, cause error) Failure {
 			failure.Message = "模型配置无法读取或不完整。"
 			failure.Suggestion = "请检查个人中心的模型配置；持续失败时请联系管理员。"
 			failure.Retryable = false
-		}
-		switch details.HTTPStatus {
-		case 401, 403:
-			failure.Message = "模型服务拒绝认证或当前账号没有模型访问权限。"
-			failure.Suggestion = "请在个人中心检查模型 API Key 和访问权限，修复后重试。"
-			failure.Retryable = false
-		case 404:
-			failure.Message = "模型服务地址或模型名称不存在。"
-			failure.Suggestion = "请在个人中心检查模型名称和服务地址，修复后重试。"
-			failure.Retryable = false
-		case 429:
-			failure.Message = "模型服务限流或额度不足。"
-			failure.Suggestion = "请检查模型额度，或等待限流解除后重试。"
-		default:
-			if details.HTTPStatus >= 500 {
-				failure.Message = "模型服务暂时不可用。"
-				failure.Suggestion = "请稍后重试，或更换模型服务。"
-			}
 		}
 	}
 	var sourceHTTP *sourceHTTPError

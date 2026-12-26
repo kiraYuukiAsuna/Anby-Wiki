@@ -17,7 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { authApi, importsApi, searchApi } from "@/lib/api";
 import { isUnauthorized, LOGIN_PATH, useSession } from "@/lib/auth";
-import { clientUUID } from "@/lib/client-uuid";
+import { v4 as uuidv4 } from "uuid";
 import { httpUrlSchema, safeHttpUrl } from "@/lib/http-url";
 import { importRequestError } from "@/lib/import-error";
 import { cn } from "@/lib/utils";
@@ -55,7 +55,6 @@ const sourceSchema = z.object({
 
 const UPLOAD_MIME_TYPES = [
   "text/markdown",
-  "text/x-markdown",
   "text/html",
   "text/plain",
   "text/csv",
@@ -239,7 +238,7 @@ export function ImportJobForm() {
     }
     setSubmitting(true);
     try {
-      const common = { idempotencyKey: clientUUID() };
+      const common = { idempotencyKey: uuidv4() };
       const job = sourceKind === "url"
         ? await importsApi().createImportJob({
             ...common,

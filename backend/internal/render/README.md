@@ -1,6 +1,6 @@
-# render — Typed Block AST v1 → 安全 HTML（M1-T06）
+# render — Typed Block AST v1 → 安全 HTML
 
-`RenderHTML(doc *ast.Document) (string, error)` 将 AST v1 文档渲染为安全 HTML 片段（不含 `<html>`/`<head>`），供阅读 API（`GET /api/v1/pages/by-title`、`GET /api/v1/pages/{id}`）通过 `PageWithContent.content.html` 返回。当前路径直连 `ContentSnapshot`；M3 引入 `RenderedPage` 投影与缓存后复用本包，并以 `RendererVersion` 标记渲染器版本。
+`RenderHTML(doc *ast.Document) (string, error)` 将 AST v1 文档渲染为安全 HTML 片段（不含 `<html>`/`<head>`），供 `RenderedPage` / `RenderedSection` 投影构建与阅读 API（`GET /api/v1/pages/by-title`、`GET /api/v1/pages/{id}`）在投影未命中时实时回源使用，并以 `RendererVersion` 标记渲染器版本。
 
 查看历史版本时调用的 `RenderHistoryHTML` 复用同一渲染核心，仅在既有块根元素上附加 `data-history-block-id`（表格行与单元格同样保留独立定位），既不包裹额外布局元素，也不写入投影。需注意动态引用会读取当前最新知识数据，调用方应向用户说明其不代表发布时刻的依赖快照。
 
@@ -54,29 +54,16 @@
 2. `external_link` 仅放行 `http` / `https` scheme（经 `net/url` 解析并大小写不敏感判定）；其余协议（如 `javascript:`、`data:`、`vbscript:`）**一律降级为纯文本渲染，不生成 `<a>`**。
 3. 严禁输出任何事件属性（`on*`）或可执行 `<script>` 标签；未解析页面引用不生成 `href`。
 4. `html` Block 是唯一的自定义 HTML `iframe` 输出面：强制空 `sandbox`，内嵌 CSP 固定为 `default-src 'none'`，仅放行内联样式及 `data:` 图片/字体，彻底剥夺脚本、网络、表单、同源与弹窗权限。
-5. `button` 仅输出经 base64url 编码的已校验动作描述。交互层经二次确认后，插块走 Proposal、记录更新走 Dataset 服务、Webhook 仅经公网 HTTPS 受控出口发出。
+5. `button` 仅输出经 base64url 编码的已校验动作描述。交互层经二次确认后，通知在前端展示、插块走 Proposal、Webhook 仅经公网 HTTPS 受控出口发出。
 6. `bookmark` 与 `link_preview` 只渲染 Revision 中冻结的纯文本元数据，不注入远端 HTML、脚本或图片。交互式 `embed` 须同时命中 provider 与 URL 结构白名单，其 `iframe` 强制启用跨源 sandbox 及 CSP `frame-src` 白名单。
 
 ## 版本策略
 
-当前 `RendererVersion` 为 `"v13"`，旧投影会因版本号不匹配自动失效。升版规则如下：
+当前 `RendererVersion` 为 `"v13"`，投影记录中的版本号与当前值不匹配时会自动降级实时渲染并等待重建。升版规则如下：
 
-- 凡影响输出字节流的改动（标签结构、属性、转义逻辑、URL 策略等）均须递增版本号（`v2`、`v3`…），并在下方版本记录中追加说明；
+- 凡影响输出字节流的改动（标签结构、属性、转义逻辑、URL 策略等）均须递增版本号（`v14`、`v15`…）；
 - 不改变输出结果的内部重构（性能优化、代码整理）无需升版；
-- M3 的 `RenderedPage` 投影依赖 `RendererVersion` 判断缓存有效性，升版意味着触发全量重建，因此升版必须是显式决策，不可随手改动；
+- `RenderedPage` 与 `RenderedSection` 投影依赖 `RendererVersion` 判断缓存有效性，升版意味着触发全量重建，因此升版必须是显式决策；
 - 当 AST `schema_version` 升级（如升至 v2）时，渲染器必须同步升版。
 
-版本记录：
-
-- `v13`：正文 `EntityReference` 保留实体 ID，链接指向条目解析路径（命中唯一条目时直跳，多条目时供读者选择）。
-- `v12`：新增 Underline、受限文本/背景颜色、`DateMention` 与 `DatabaseMention`。
-- `v11`：新增 `Audio`、`File`、`PDF`、`Bookmark`、`LinkPreview`，并将 `Embed` 升级为 YouTube / Vimeo / Figma 白名单交互式 `iframe`。
-- `v10`：新增 `Breadcrumb`、多列布局、受治理页面按钮及 sandbox `HTML` Block。
-- `v9`：新增可折叠标题、`Todo`、`Toggle`、`Callout` 自定义样式、语义表格、代码标题、固定宽度原文与块级公式。
-- `v8`：Entity 标签按「目标语言 → `und` → 其他主标签」依次回退；多值 Claim 按 Property 合并并链接目标 Entity，同时过滤历史自环 Claim，展示类型与待核验摘要。
-- `v7`：Citation 采用全文稳定编号，正文角标跳转文末 References 并为每次引用生成独立回链锚点；章节懒加载显式携带全文 Citation 序号。
-- `v6`：补齐媒体、数据视图、Embed、页内锚点、数学公式与 Mention，并由动态 resolver 渲染 Claim 当前值。
-- `v4`：`ComponentBlock` 经受信任 Registry 渲染，缺少 resolver 时安全降级。
-- `v3`（M4-T08）：为 `ClaimReference`、`CitationReference` 增加指向只读详情页的站内链接。
-- `v2`（M4-T06）：新增 `EntityReference`、`ClaimReference`、`CitationReference` 的 HTML 渲染及 Citation 文档内编号。
-- `v1`：AST v1 基础 Block、页面引用与外链渲染。
+当前 `"v13"` 能力摘要：覆盖上表全部 Block 与 Inline 节点；`EntityReference` 保留实体 ID 并指向条目解析路径（唯一绑定直跳，多绑定供读者选择）；`CitationReference` 采用全文稳定编号并支持按章节懒加载传递序号与文末双向回链；`ComponentBlock` 经冻结版本与受信任 Registry 渲染，Entity 标签按「目标语言 → `und` → 其他主标签」回退并聚合多值 Claim。

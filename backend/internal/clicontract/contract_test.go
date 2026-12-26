@@ -79,10 +79,10 @@ func TestAllOperationSchemasCompile(t *testing.T) {
 func TestNullableEnumAcceptsNull(t *testing.T) {
 	schema, err := compileJSONSchema(
 		map[string]any{},
-		normalizeSchema(map[string]any{
-			"type": "string", "enum": []any{"active", "revoked"},
-			"nullable": true,
-		}),
+		map[string]any{
+			"type": []any{"string", "null"},
+			"enum": []any{"active", "revoked", nil},
+		},
 		"nullable-enum",
 	)
 	if err != nil {

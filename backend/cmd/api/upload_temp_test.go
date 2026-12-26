@@ -10,10 +10,11 @@ import (
 
 func TestUploadTempCrashRecoveryPreservesOtherProcess(t *testing.T) {
 	if parent := os.Getenv("ANBY_UPLOAD_TEMP_TEST_PARENT"); parent != "" {
-		path, _, err := prepareUploadTemp(parent)
+		path, cleanup, err := prepareUploadTemp(parent)
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer cleanup()
 		if err := os.WriteFile(filepath.Join(path, "multipart-active"), []byte("active"), 0600); err != nil {
 			t.Fatal(err)
 		}

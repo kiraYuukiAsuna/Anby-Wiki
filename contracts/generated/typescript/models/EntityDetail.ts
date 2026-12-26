@@ -70,7 +70,7 @@ export interface EntityDetail {
      * @type {string}
      * @memberof EntityDetail
      */
-    mergedIntoEntityId?: string;
+    mergedIntoEntityId?: string | null;
     /**
      *
      * @type {EntityTypeSummary}
@@ -145,7 +145,7 @@ export function EntityDetailFromJSONTyped(json: any, ignoreDiscriminator: boolea
         'wikiId': json['wiki_id'],
         'canonicalKey': json['canonical_key'],
         'status': json['status'],
-        'mergedIntoEntityId': json['merged_into_entity_id'] == null ? undefined : json['merged_into_entity_id'],
+        'mergedIntoEntityId': json['merged_into_entity_id'] === undefined ? undefined : json['merged_into_entity_id'] === null ? null : json['merged_into_entity_id'],
         'entityType': EntityTypeSummaryFromJSON(json['entity_type']),
         'labels': ((json['labels'] as Array<any>).map(EntityLabelFromJSON)),
         'aliases': ((json['aliases'] as Array<any>).map(EntityAliasFromJSON)),

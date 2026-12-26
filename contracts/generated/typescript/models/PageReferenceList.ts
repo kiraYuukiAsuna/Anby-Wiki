@@ -38,7 +38,7 @@ export interface PageReferenceList {
      * @type {string}
      * @memberof PageReferenceList
      */
-    revisionId: string;
+    revisionId: string | null;
     /**
      *
      * @type {Array<PageReference>}

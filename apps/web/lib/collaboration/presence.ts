@@ -14,24 +14,18 @@ export interface EditorCursor {
   head: EditorPosition;
 }
 
-const positionSchema = z.object({
+const positionSchema = z.strictObject({
   block_id: z.string().uuid(),
   offset: z.number().int().min(0).max(1 << 20),
   relative_position: z.string().max(344).optional(),
 });
-const cursorSchema = z.object({
+const cursorSchema = z.strictObject({
   version: z.literal(1),
   anchor: positionSchema,
   head: positionSchema,
 });
 
-export interface PresenceCursor {
-  version: 1;
-  block_id: string;
-  selection: "text";
-  anchor: z.infer<typeof positionSchema>;
-  head: z.infer<typeof positionSchema>;
-}
+export type PresenceCursor = z.infer<typeof cursorSchema>;
 
 /** Resolve stable business blocks recursively, including table cells/lists. */
 function findBlock(value: unknown, blockId: string): Y.Map<unknown> | null {
@@ -71,7 +65,7 @@ export function encodePresencePosition(ydoc: Y.Doc, position: EditorPosition): z
   let offset = position.offset;
   for (const run of runs(block)) {
     const length = typeof run === "number" ? run : run.length;
-    if (run instanceof Y.Text && offset <= length) {
+    if (run instanceof Y.Text && offset >= 0 && offset <= length) {
       const bytes = Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(run, offset));
       result.relative_position = btoa(String.fromCharCode(...bytes));
       break;

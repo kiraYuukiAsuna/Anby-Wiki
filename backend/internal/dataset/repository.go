@@ -189,19 +189,6 @@ func scanView(row pgx.Row) (*View, error) {
 		&value.Config, &value.CreatedBy, &value.CreatedAt); err != nil {
 		return nil, err
 	}
-	var config struct {
-		ViewMode string `json:"view_mode"`
-	}
-	if err := json.Unmarshal(value.Config, &config); err != nil {
-		return nil, ErrInvalidView
-	}
-	if config.ViewMode != "" {
-		if !validViewType(config.ViewMode) ||
-			databaseViewType(config.ViewMode) != value.ViewType {
-			return nil, ErrInvalidView
-		}
-		value.ViewType = config.ViewMode
-	}
 	return &value, nil
 }
 
@@ -209,7 +196,7 @@ func (r *Repository) InsertView(ctx context.Context, tx pgx.Tx, value *View) err
 	return r.q(tx).QueryRow(ctx, `INSERT INTO dataset_view
 		(id,dataset_id,view_type,name,config_json,created_by)
 		VALUES ($1,$2,$3,$4,$5::jsonb,$6) RETURNING created_at`,
-		value.ID, value.DatasetID, databaseViewType(value.ViewType), value.Name, value.Config,
+		value.ID, value.DatasetID, value.ViewType, value.Name, value.Config,
 		value.CreatedBy).Scan(&value.CreatedAt)
 }
 
@@ -389,9 +376,10 @@ func recordFilterSQL(filter *ViewFilter, args *[]any) (string, error) {
 		if err := json.Unmarshal(filter.Value, &text); err != nil {
 			return "", ErrInvalidView
 		}
-		*args = append(*args, text)
+		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text)
+		*args = append(*args, escaped)
 		valueArg := "$" + strconv.Itoa(len(*args))
-		expression := "COALESCE(values_json->>" + fieldArg + ",'') ILIKE '%'||" + valueArg + "||'%'"
+		expression := "COALESCE(values_json->>" + fieldArg + ",'') ILIKE '%'||" + valueArg + "||'%' ESCAPE '\\'"
 		if filter.Operator == "not_contains" {
 			expression = "NOT (" + expression + ")"
 		}
@@ -418,6 +406,9 @@ func recordFilterSQL(filter *ViewFilter, args *[]any) (string, error) {
 			"before": "<", "after": ">",
 			"on_or_before": "<=", "on_or_after": ">=",
 		}[filter.Operator]
+		if strings.Contains(value, "T") {
+			return "CASE WHEN COALESCE(values_json->>" + fieldArg + ",'')<>'' THEN (values_json->>" + fieldArg + ")::timestamptz END " + operator + " " + valueArg + "::timestamptz", nil
+		}
 		return "values_json->>" + fieldArg + " " + operator + " " + valueArg, nil
 	default:
 		return "", ErrInvalidView

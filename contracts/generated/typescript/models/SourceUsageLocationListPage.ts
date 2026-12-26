@@ -38,7 +38,7 @@ export interface SourceUsageLocationListPage {
      * @type {string}
      * @memberof SourceUsageLocationListPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
 }
 
 /**

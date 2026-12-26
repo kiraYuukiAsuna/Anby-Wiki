@@ -1,7 +1,8 @@
+*.go text eol=lf
 *.sh text eol=lf
 Dockerfile text eol=lf
 Makefile text eol=lf
 .env.example text eol=lf
 infra/deploy/.env.example text eol=lf
 infra/deploy/*.yml text eol=lf
-contracts/generated/typescript/** whitespace=-blank-at-eof
+contracts/generated/typescript/** text eol=lf whitespace=-blank-at-eof

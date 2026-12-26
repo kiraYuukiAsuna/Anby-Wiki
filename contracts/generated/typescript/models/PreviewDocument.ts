@@ -24,7 +24,7 @@ export interface PreviewDocument {
      * @type {string}
      * @memberof PreviewDocument
      */
-    revisionId: string;
+    revisionId: string | null;
     /**
      *
      * @type {string}

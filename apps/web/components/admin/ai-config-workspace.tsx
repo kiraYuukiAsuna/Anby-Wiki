@@ -348,7 +348,7 @@ export function AIConfigWorkspace() {
   const actorId = session.session?.actorId;
   const config = useSWR(
     session.isAuthenticated && actorId
-      ? ["account:ai-config", actorId, null]
+      ? ["account:ai-config", actorId]
       : null,
     () => accountApi().getAccountAIConfig(),
     {

@@ -1,5 +1,7 @@
 # Typed Block AST v1
 
+> 2026-12-26 同步升级例外见 [ADR-0028](../../../../Docs/adr/0028-current-contracts-and-outbox-leases.md)。提交的按钮动作仅允许 `notification`、`insert_blocks` 和 `webhook`。
+
 Wiki 页面正文的权威格式（设计依据：`Docs/WikiDesignOnePage.md` §4.9、§5、§5.1-5.2）。本目录是 AST 的语言无关公共契约，编辑器、Renderer、Patch Engine 与 Proposal 均以此为准。
 
 - 权威 Schema：`ast.schema.json`（JSON Schema draft 2020-12，`$id: https://anby.wiki/schemas/ast/v1/ast.schema.json`）
@@ -23,7 +25,7 @@ Wiki 页面正文的权威格式（设计依据：`Docs/WikiDesignOnePage.md` §
   - 已解析：`target_page_id`（UUID）+ `display_text`，可选 `target_heading_block_id`（章节锚点，见设计 §9）；
   - 未解析：`resolution_status: "unresolved"` + `target_namespace` + `normalized_title`，可选 `expected_entity_type`。
   - 页面改名不会修改正文中的引用（设计 §5.1）；未解析引用会在目标页面创建后由后台 Resolver 自动回填（设计 §5.2）。
-- **`external_link`**：直接保存 `url` 与 `display_text`；`external_resource_id` 规范化属于 M3，不纳入 v1。
+- **`external_link`**：直接保存 `url` 与 `display_text`；URL 规范化与 `external_resource` 映射由 `evidence` 与 `projection` 模块负责。
 - **知识引用（M4-T06）**：仅保存稳定 ID 与展示兜底文本，不将领域对象快照内嵌进正文：
   - `entity_reference`：`entity_id` + `display_text`；
   - `claim_reference`：`claim_id` + `display_text`；
@@ -32,7 +34,7 @@ Wiki 页面正文的权威格式（设计依据：`Docs/WikiDesignOnePage.md` §
 - **`bookmark` 与 `link_preview`**：保存作者解析时经服务端净化并冻结的标题、描述与站点名；阅读链路绝不实时回源第三方站点。
 - **`embed`**：仅允许 `http`/`https` URL，`provider` 仅限 YouTube、Vimeo、Figma。当 `provider` 与 URL 严格匹配时，Renderer 输出受限 sandbox `iframe`，否则降级为安全链接卡片。
 - **`breadcrumb`**：保存稳定 Page ID 与展示文本；当前页条目可省略 Page ID，已解析的祖先项会写入页面链接投影。
-- **`button`**：支持 `insert_blocks`、`update_dataset_record`、`notification`、`webhook` 四类动作。渲染本身无副作用：插块仅提交 Proposal，数据更新走 Dataset 服务，Webhook 仅在显式确认后通过公网 HTTPS 出口发出。
+- **`button`**：支持 `insert_blocks`、`notification`、`webhook` 三类动作。渲染本身无副作用：插块仅提交 Proposal，Webhook 仅在显式确认后通过公网 HTTPS 出口发出。
 - **`html`**：最多保存 200 KB 原文与固定展示高度；仅允许在空 `sandbox` 且 `default-src 'none'` 的 `srcdoc` `iframe` 中渲染，禁止执行脚本、加载外部资源或提交表单。
 - **其他内联语义**：`math` 保存 LaTeX 源文本；`mention` 保存稳定 Actor ID 与展示文本；`date_mention` 保存 ISO 日期或日期区间。
 - 所有对象均强制 `additionalProperties: false`，执行严格校验。
@@ -66,18 +68,13 @@ Wiki 页面正文的权威格式（设计依据：`Docs/WikiDesignOnePage.md` §
 ## 扩展指南（以新增 Inline 节点为例）
 
 1. 在 `ast.schema.json` 的 `$defs` 中新增节点定义（`type` const 判别 + `additionalProperties: false`），并将其加入 `inlineNode` 的 `oneOf`。
-2. `backend/internal/ast`：补充对应的 Go 常量与结构体字段，并将最新 Schema 同步至 `backend/internal/ast/schema/ast.schema.json`（见下文）。
+2. `backend/internal/ast`：补充对应的 Go 常量与结构体字段（Schema 经 `github.com/anby/wiki/contracts` 直接编译期嵌入）。
 3. `apps/web/lib/ast/schema.ts`：新增等价的 Zod Schema 并加入 `inlineNodeSchema` union。
-4. 运行 `make contracts-check`、`make typecheck` 与 `make build` 验证。
+4. 运行 `make check` 与 `make test` 验证。
 
-## Schema 同源与漂移防护
+## Schema 嵌入与单一事实源
 
-由于 `go:embed` 无法跨 Go module 边界引用 `../../contracts`，仓库采用「本地副本 + 自动化比对」方案：
-
-- `backend/internal/ast/schema/ast.schema.json` 为 `ast.schema.json` 的字节级副本（供 Go 侧 `go:embed` 使用）。
-- `scripts/check-contracts.sh` 负责校验所有权威 Schema 与 Go 内嵌副本逐字节一致。
-
-修改 Schema 时，务必先修改 `contracts/schemas/ast/v1/ast.schema.json`，再同步副本。
+`contracts/` 作为独立 Go 模块（`github.com/anby/wiki/contracts`），在 `contracts/embed.go` 中直接通过 `go:embed` 导出 `ast.schema.json` 等权威 Schema 字节，Go 运行时直接引用该模块，不维护本地副本。
 
 ## 已知实现差异
 

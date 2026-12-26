@@ -60,19 +60,19 @@ export interface BulkReviewItem {
      * @type {string}
      * @memberof BulkReviewItem
      */
-    decisionReason?: string;
+    decisionReason?: string | null;
     /**
      *
      * @type {string}
      * @memberof BulkReviewItem
      */
-    reviewedBy?: string;
+    reviewedBy?: string | null;
     /**
      *
      * @type {Date}
      * @memberof BulkReviewItem
      */
-    reviewedAt?: Date;
+    reviewedAt?: Date | null;
     /**
      *
      * @type {BulkReviewItemApplyStatusEnum}
@@ -84,19 +84,19 @@ export interface BulkReviewItem {
      * @type {string}
      * @memberof BulkReviewItem
      */
-    changeBatchId?: string;
+    changeBatchId?: string | null;
     /**
      *
      * @type {string}
      * @memberof BulkReviewItem
      */
-    applyErrorCode?: string;
+    applyErrorCode?: string | null;
     /**
      *
      * @type {Date}
      * @memberof BulkReviewItem
      */
-    appliedAt?: Date;
+    appliedAt?: Date | null;
 }
 
 
@@ -152,13 +152,13 @@ export function BulkReviewItemFromJSONTyped(json: any, ignoreDiscriminator: bool
         'wave': json['wave'],
         'selectedForReview': json['selected_for_review'],
         'decision': json['decision'],
-        'decisionReason': json['decision_reason'] == null ? undefined : json['decision_reason'],
-        'reviewedBy': json['reviewed_by'] == null ? undefined : json['reviewed_by'],
-        'reviewedAt': json['reviewed_at'] == null ? undefined : (new Date(json['reviewed_at'])),
+        'decisionReason': json['decision_reason'] === undefined ? undefined : json['decision_reason'] === null ? null : json['decision_reason'],
+        'reviewedBy': json['reviewed_by'] === undefined ? undefined : json['reviewed_by'] === null ? null : json['reviewed_by'],
+        'reviewedAt': json['reviewed_at'] === undefined ? undefined : json['reviewed_at'] === null ? null : (new Date(json['reviewed_at'])),
         'applyStatus': json['apply_status'],
-        'changeBatchId': json['change_batch_id'] == null ? undefined : json['change_batch_id'],
-        'applyErrorCode': json['apply_error_code'] == null ? undefined : json['apply_error_code'],
-        'appliedAt': json['applied_at'] == null ? undefined : (new Date(json['applied_at'])),
+        'changeBatchId': json['change_batch_id'] === undefined ? undefined : json['change_batch_id'] === null ? null : json['change_batch_id'],
+        'applyErrorCode': json['apply_error_code'] === undefined ? undefined : json['apply_error_code'] === null ? null : json['apply_error_code'],
+        'appliedAt': json['applied_at'] === undefined ? undefined : json['applied_at'] === null ? null : (new Date(json['applied_at'])),
     };
 }
 

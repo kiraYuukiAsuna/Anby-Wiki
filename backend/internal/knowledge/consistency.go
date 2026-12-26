@@ -119,14 +119,25 @@ func (s *FactConsistencyService) RebuildSubject(
 			return err
 		}
 		var wikiID uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT wiki_id FROM entity
-			WHERE id=$1 AND status IN ('active','merged')`,
+		var entityStatus string
+		if err := tx.QueryRow(ctx, `SELECT wiki_id,status FROM entity
+			WHERE id=$1`,
 			subjectID,
-		).Scan(&wikiID); err != nil {
+		).Scan(&wikiID, &entityStatus); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrEntityNotFound
+				return nil
 			}
 			return err
+		}
+		if entityStatus == StatusDeleted {
+			tag, err := tx.Exec(ctx, `UPDATE fact_consistency_issue
+				SET status='resolved',resolved_at=now(),updated_at=now()
+				WHERE subject_entity_id=$1 AND status='open'`, subjectID)
+			if err != nil {
+				return err
+			}
+			resolved = int(tag.RowsAffected())
+			return nil
 		}
 		candidates, err := s.detect(ctx, tx, subjectID)
 		if err != nil {
@@ -249,27 +260,25 @@ func (s *FactConsistencyService) detect(
 	rows.Close()
 
 	rows, err = tx.Query(ctx, `SELECT c.id,c.property_id,
-		CASE
-		  WHEN c.verification_status='human_verified'
-		       AND NOT EXISTS (
-		         SELECT 1 FROM claim_source cs
-		         WHERE cs.claim_id=c.id AND cs.support_type='supports'
-		       ) THEN $2
-		  WHEN c.target_entity_id IS NOT NULL
-		       AND EXISTS (
-		         SELECT 1 FROM entity target
-		         WHERE target.id=c.target_entity_id AND target.status='merged'
-		       ) THEN $3
-		  WHEN c.verification_status<>'disputed'
-		       AND EXISTS (
-		         SELECT 1 FROM claim_source cs
-		         WHERE cs.claim_id=c.id AND cs.support_type='supports'
-		       )
-		       AND EXISTS (
-		         SELECT 1 FROM claim_source cs
-		         WHERE cs.claim_id=c.id AND cs.support_type='contradicts'
-		       ) THEN $4
-		END AS issue_type
+		(c.verification_status='human_verified'
+		 AND NOT EXISTS (
+		   SELECT 1 FROM claim_source cs
+		   WHERE cs.claim_id=c.id AND cs.support_type='supports'
+		 )) AS verified_no_support,
+		(c.target_entity_id IS NOT NULL
+		 AND EXISTS (
+		   SELECT 1 FROM entity target
+		   WHERE target.id=c.target_entity_id AND target.status='merged'
+		 )) AS merged_target,
+		(c.verification_status<>'disputed'
+		 AND EXISTS (
+		   SELECT 1 FROM claim_source cs
+		   WHERE cs.claim_id=c.id AND cs.support_type='supports'
+		 )
+		 AND EXISTS (
+		   SELECT 1 FROM claim_source cs
+		   WHERE cs.claim_id=c.id AND cs.support_type='contradicts'
+		 )) AS evidence_disagree
 		FROM claim c
 		WHERE c.subject_entity_id=$1 AND c.status='published'
 		  AND (
@@ -291,33 +300,40 @@ func (s *FactConsistencyService) detect(
 		          WHERE cs.claim_id=c.id AND cs.support_type='contradicts'
 		        ))
 		  )
-		ORDER BY c.id`,
-		subjectID, ConsistencyVerifiedNoSupport,
-		ConsistencyMergedTarget, ConsistencyEvidenceDisagree,
-	)
+		ORDER BY c.id`, subjectID)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var claimID, propertyID uuid.UUID
-		var issueType string
-		if err := rows.Scan(&claimID, &propertyID, &issueType); err != nil {
+		var verifiedNoSupport, mergedTarget, evidenceDisagree bool
+		if err := rows.Scan(&claimID, &propertyID, &verifiedNoSupport, &mergedTarget, &evidenceDisagree); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		severity := ConsistencyWarning
-		if issueType == ConsistencyMergedTarget {
-			severity = ConsistencyError
+		for _, item := range []struct {
+			present   bool
+			issueType string
+			severity  string
+		}{
+			{verifiedNoSupport, ConsistencyVerifiedNoSupport, ConsistencyWarning},
+			{mergedTarget, ConsistencyMergedTarget, ConsistencyError},
+			{evidenceDisagree, ConsistencyEvidenceDisagree, ConsistencyWarning},
+		} {
+			if !item.present {
+				continue
+			}
+			pid := propertyID
+			candidates = append(candidates, consistencyCandidate{
+				PropertyID: &pid,
+				IssueKey:   fmt.Sprintf("%s:%s", item.issueType, claimID),
+				IssueType:  item.issueType, Severity: item.severity,
+				ClaimIDs: []uuid.UUID{claimID},
+				Details: mustConsistencyDetails(map[string]any{
+					"claim_id": claimID,
+				}),
+			})
 		}
-		candidates = append(candidates, consistencyCandidate{
-			PropertyID: &propertyID,
-			IssueKey:   fmt.Sprintf("%s:%s", issueType, claimID),
-			IssueType:  issueType, Severity: severity,
-			ClaimIDs: []uuid.UUID{claimID},
-			Details: mustConsistencyDetails(map[string]any{
-				"claim_id": claimID,
-			}),
-		})
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()

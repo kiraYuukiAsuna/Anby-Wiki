@@ -74,7 +74,7 @@ export interface EvidenceSourceDetail {
      * @type {ExternalResourceDetail}
      * @memberof EvidenceSourceDetail
      */
-    externalResource?: ExternalResourceDetail;
+    externalResource?: ExternalResourceDetail | null;
 }
 
 
@@ -121,7 +121,7 @@ export function EvidenceSourceDetailFromJSONTyped(json: any, ignoreDiscriminator
         'publisher': json['publisher'] == null ? undefined : json['publisher'],
         'publishedAt': json['published_at'] == null ? undefined : (new Date(json['published_at'])),
         'metadata': json['metadata'],
-        'externalResource': json['external_resource'] == null ? undefined : ExternalResourceDetailFromJSON(json['external_resource']),
+        'externalResource': json['external_resource'] === undefined ? undefined : json['external_resource'] === null ? null : ExternalResourceDetailFromJSON(json['external_resource']),
     };
 }
 

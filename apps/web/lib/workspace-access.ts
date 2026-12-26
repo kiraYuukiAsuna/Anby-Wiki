@@ -22,7 +22,6 @@ const WORKSPACES = [
   { path: "/governance/protections", title: "页面保护策略", roles: ["admin"], permission: "管理员" },
   { path: "/governance/ai-trust", title: "AI 审核设置", roles: ["admin"], permission: "管理员" },
   { path: "/admin/members", title: "成员与角色", roles: ["admin"], permission: "管理员" },
-  { path: "/admin/users", title: "成员与角色", roles: ["admin"], permission: "管理员" },
   { path: "/governance/revision-storage", title: "历史版本存储", homeOnly: true, roles: ["admin"], permission: "管理员", accountScope: true },
 ] as const;
 

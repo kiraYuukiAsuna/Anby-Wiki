@@ -15,10 +15,10 @@
 | `deploy.sh` | 生产部署、迁移、诊断和回滚入口 |
 | `deploy-production.sh` | Linux/root 一键拉取、初始化、构建、部署、TLS 配置与验收；支持 `--no-pull` |
 | `cleanup-production.sh` | 成功部署后清理旧业务镜像、退出容器、构建缓存与遗留部署备份 |
-| `prepare-production.py` | 生成根 `.env`、随机机密与 `data/`、`Secret/` 目录；保留已有配置，发布标识取 Git SHA |
+| `prepare-production.py` | 生成根 `.env`、随机机密与 `data/{postgres,rustfs,meilisearch,upload-tmp,worker-tmp}`、`Secret/` 目录；保留已有配置，发布标识取 Git SHA |
 | `production_environment.py` | dotenv 文件读取、公开配置校验、进程环境注入及宿主机 Nginx 精确代理 IP 刷新；不执行环境文件内容 |
 | `production-common.sh` | 宿主机脚本共用的域名读取与 Compose 调用；不可单独执行 |
-| `bootstrap-administrator.py` | 通过回环 API 初始化首个管理员并关闭公开注册；生产入口随后授予该账号系统管理员权限，并将凭据写入 `Secret/` |
+| `bootstrap-administrator.py` | 通过回环 API（`127.0.0.1:API_HOST_PORT`）初始化首个管理员并经 `/api/v1/wiki/members` 校验后关闭公开注册；生产入口随后授予该账号系统管理员权限，并将凭据写入 `Secret/` |
 | `install-nginx.sh` | 安装 `bootstrap`/`production` 站点配置，失败自动恢复；`--render` 仅预览输出 |
 | `enable-tls.sh` | 通过 Certbot 签发或复用证书、安装续期 hook 并启用 `certbot.timer` |
 | `reload-nginx.sh` | 证书续期成功后校验配置并重载 Nginx，不申请证书 |
@@ -39,7 +39,7 @@ python3 scripts/search-acceptance.py \
 
 如需认证，请通过环境变量传入 `MEILI_API_KEY`。脚本会拒绝覆盖已有索引，并仅清理自身创建的临时索引；每轮、每类查询均要求语义 Recall@5 不低于 `0.90`、MRR 不低于 `0.75`。默认语料清单包含 24 篇合成技术短文与 48 条预设目标查询，未经独立人工复核，仅作固定回归基准，不能替代真实生产语料验收。
 
-`import-acceptance.py` 从环境变量读取 `ANBY_ACCEPTANCE_IDENTIFIER` 与 `ANBY_ACCEPTANCE_PASSWORD`，凭据不会落入输出报告。清单中的文件路径均相对清单文件所在目录解析：
+`import-acceptance.py` 从环境变量读取 `ANBY_ACCEPTANCE_IDENTIFIER` 与 `ANBY_ACCEPTANCE_PASSWORD`，通过 `/api/v1/auth/login` 获取 OAuth 2.0 Bearer Access Token 访问导入与治理接口，凭据不会落入输出报告。清单中的文件路径均相对清单文件所在目录解析：
 
 ```json
 {

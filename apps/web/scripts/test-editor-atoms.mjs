@@ -42,14 +42,14 @@ try {
     for(const label of ['编辑按钮','编辑 HTML','编辑图片','编辑视频','编辑音频','编辑文件','编辑 PDF'])assert(await root.getByRole('button',{name:label,exact:true}).isVisible());
     assert.equal(await root.locator('details').count(),0);
   });
-  await check('button editing is atomic, cancelable, reversible and preserves nested and legacy actions',async()=>{
-    const actions=[{type:'insert_blocks',target_page_id:id(71),blocks:[p]},{type:'notification',message:'原通知'},{type:'webhook',url:'https://example.com/hook',payload:{old:true}},{type:'update_dataset_record',record_id:id(91),values:{old:1}}];
+  await check('button editing is atomic, cancelable, reversible and preserves nested actions',async()=>{
+    const actions=[{type:'insert_blocks',target_page_id:id(71),blocks:[p]},{type:'notification',message:'原通知'},{type:'webhook',url:'https://example.com/hook',payload:{old:true}}];
     await set([button(actions)]);const before=await ast();await open('编辑按钮');
     await dialog().getByLabel('按钮名称',{exact:true}).fill('新按钮');await dialog().getByLabel('确认提示（可选）').fill('新确认');await dialog().getByLabel('通知内容').fill('新通知');
     assert.deepEqual(await ast(),before);await cancel();assert.deepEqual(await ast(),before);
     await open('编辑按钮');assert.equal(await dialog().getByLabel('按钮名称',{exact:true}).inputValue(),'原按钮');
     await dialog().getByLabel('按钮名称',{exact:true}).fill('新按钮');await dialog().getByLabel('通知内容').fill('新通知');await dialog().getByRole('button',{name:'保存按钮',exact:true}).click();
-    const after=await ast();assert.equal(after.children[0].label,'新按钮');assert.deepEqual(after.children[0].actions[0],actions[0]);assert.deepEqual(after.children[0].actions[3],actions[3]);assert.equal(after.children[0].id,id(100));
+    const after=await ast();assert.equal(after.children[0].label,'新按钮');assert.deepEqual(after.children[0].actions[0],actions[0]);assert.deepEqual(after.children[0].actions[2],actions[2]);assert.equal(after.children[0].id,id(100));
     await undo();assert.deepEqual(await ast(),before);await redo();assert.deepEqual(await ast(),after);
   });
   await check('button action JSON validation keeps the draft and does not silently save old payload',async()=>{

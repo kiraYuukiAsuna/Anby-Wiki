@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { TextCursorInput } from "lucide-react";
 import { toast } from "sonner";
+import { useSWRConfig } from "swr";
 import { ResponseError } from "../../../contracts/generated/typescript";
 
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,7 @@ export function RenamePageButton({
   currentTitle: string;
 }) {
   const router = useRouter();
+  const { mutate } = useSWRConfig();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(currentTitle);
   const [submitting, setSubmitting] = useState(false);
@@ -52,9 +54,9 @@ export function RenamePageButton({
         renamePageRequest: { title: nextTitle },
       });
       setOpen(false);
+      await mutate(["reading-id", pageId]);
       toast.success(`页面已改名为「${page.displayTitle}」`);
       router.push(`/wiki/${encodeURIComponent(page.displayTitle)}`);
-      router.refresh();
     } catch (error) {
       if (isUnauthorized(error)) {
         toast.error("请先登录后再改名");

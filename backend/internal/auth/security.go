@@ -221,7 +221,7 @@ func (s *Service) securityAccountForPrincipal(ctx context.Context, tx pgx.Tx, pr
 	return account, nil
 }
 
-// Failed proofs are committed so rotating cookies cannot bypass account limits.
+// Failed proofs are committed so rotating tokens cannot bypass account limits.
 func (s *Service) securityTx(ctx context.Context, work func(pgx.Tx) error) error {
 	var proofError error
 	err := s.txm.InTx(ctx, func(tx pgx.Tx) error {
@@ -238,7 +238,7 @@ func (s *Service) securityTx(ctx context.Context, work func(pgx.Tx) error) error
 	return proofError
 }
 
-func (s *Service) securityProof(ctx context.Context, tx pgx.Tx, account securityAccount, password, code string, checkPassword bool) error {
+func (s *Service) securityProof(ctx context.Context, tx pgx.Tx, account *securityAccount, password, code string, checkPassword bool) error {
 	now := s.now()
 	if account.LockedUntil != nil && account.LockedUntil.After(now) {
 		return &SecurityCooldownError{RetryAfter: account.LockedUntil.Sub(now)}
@@ -257,7 +257,7 @@ func (s *Service) securityProof(ctx context.Context, tx pgx.Tx, account security
 	}
 	if valid && account.TOTP != "" {
 		var err error
-		valid, err = s.consumeSecondFactor(ctx, tx, account, code)
+		valid, err = s.consumeSecondFactor(ctx, tx, *account, code)
 		if err != nil {
 			return err
 		}
@@ -277,10 +277,16 @@ func (s *Service) securityProof(ctx context.Context, tx pgx.Tx, account security
 		if err != nil {
 			return err
 		}
+		account.Failures = failures
+		account.LockedUntil = deadline
 		return ErrInvalidCredentials
 	}
 	_, err := tx.Exec(ctx, `UPDATE local_account SET security_failures=0,
 		security_locked_until=NULL WHERE actor_id=$1`, account.ActorID)
+	if err == nil {
+		account.Failures = 0
+		account.LockedUntil = nil
+	}
 	return err
 }
 
@@ -337,8 +343,11 @@ func (s *Service) consumeSecondFactor(ctx context.Context, tx pgx.Tx, account se
 }
 
 func (s *Service) createSecurityToken(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, purpose, target string, ttl time.Duration) (string, error) {
+	// PostgreSQL timestamptz stores microseconds. Use the same instant and
+	// precision for the query, the persisted token and the retry interval.
+	now := s.now().Truncate(time.Microsecond)
 	if _, err := tx.Exec(ctx, `DELETE FROM account_security_token WHERE actor_id=$1 AND expires_at<$2`,
-		actorID, s.now().Add(-24*time.Hour)); err != nil {
+		actorID, now.Add(-24*time.Hour)); err != nil {
 		return "", err
 	}
 	var recent, daily int
@@ -346,7 +355,7 @@ func (s *Service) createSecurityToken(ctx context.Context, tx pgx.Tx, actorID uu
 	err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE created_at>$3),
 		count(*),max(created_at),min(created_at)
 		FROM account_security_token WHERE actor_id=$1 AND purpose=$2 AND created_at>$4`,
-		actorID, purpose, s.now().Add(-time.Minute), s.now().Add(-24*time.Hour)).Scan(&recent, &daily, &latest, &earliest)
+		actorID, purpose, now.Add(-time.Minute), now.Add(-24*time.Hour)).Scan(&recent, &daily, &latest, &earliest)
 	if err != nil {
 		return "", err
 	}
@@ -355,7 +364,7 @@ func (s *Service) createSecurityToken(ctx context.Context, tx pgx.Tx, actorID uu
 		if daily >= 20 && earliest.Add(24*time.Hour).After(deadline) {
 			deadline = earliest.Add(24 * time.Hour)
 		}
-		return "", &SecurityCooldownError{RetryAfter: deadline.Sub(s.now())}
+		return "", &SecurityCooldownError{RetryAfter: deadline.Sub(now)}
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -364,12 +373,12 @@ func (s *Service) createSecurityToken(ctx context.Context, tx pgx.Tx, actorID uu
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	hash := tokenHash(token)
 	if _, err := tx.Exec(ctx, `UPDATE account_security_token SET used_at=$3
-		WHERE actor_id=$1 AND purpose=$2 AND used_at IS NULL`, actorID, purpose, s.now()); err != nil {
+		WHERE actor_id=$1 AND purpose=$2 AND used_at IS NULL`, actorID, purpose, now); err != nil {
 		return "", err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO account_security_token
 		(token_hash,actor_id,purpose,target,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
-		hash[:], actorID, purpose, target, s.now().Add(ttl), s.now())
+		hash[:], actorID, purpose, target, now.Add(ttl), now)
 	return token, err
 }
 
@@ -424,7 +433,7 @@ func (s *Service) CompleteMFALogin(ctx context.Context, token, code string) (Ses
 		if account.TOTP == "" {
 			return ErrSecurityToken
 		}
-		if err := s.securityProof(ctx, tx, account, "", code, false); err != nil {
+		if err := s.securityProof(ctx, tx, &account, "", code, false); err != nil {
 			return err
 		}
 		if err := s.markSecurityTokenUsed(ctx, tx, token); err != nil {
@@ -595,7 +604,7 @@ func (s *Service) MutateSecurity(ctx context.Context, principal Principal, input
 			return err
 		}
 		if input.Action != SecurityVerifyEmail {
-			if err := s.securityProof(ctx, tx, account, input.Password, input.Code, true); err != nil {
+			if err := s.securityProof(ctx, tx, &account, input.Password, input.Code, true); err != nil {
 				return err
 			}
 		}

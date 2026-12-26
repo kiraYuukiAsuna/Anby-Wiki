@@ -42,7 +42,7 @@ export interface ExternalResourceDetail {
      * @type {string}
      * @memberof ExternalResourceDetail
      */
-    canonicalUrl?: string;
+    canonicalUrl?: string | null;
     /**
      *
      * @type {string}
@@ -54,7 +54,7 @@ export interface ExternalResourceDetail {
      * @type {number}
      * @memberof ExternalResourceDetail
      */
-    httpStatus?: number;
+    httpStatus?: number | null;
     /**
      *
      * @type {ExternalResourceDetailStatusEnum}
@@ -66,13 +66,13 @@ export interface ExternalResourceDetail {
      * @type {Date}
      * @memberof ExternalResourceDetail
      */
-    lastCheckedAt?: Date;
+    lastCheckedAt?: Date | null;
     /**
      *
      * @type {Date}
      * @memberof ExternalResourceDetail
      */
-    lastSuccessAt?: Date;
+    lastSuccessAt?: Date | null;
     /**
      *
      * @type {number}
@@ -121,12 +121,12 @@ export function ExternalResourceDetailFromJSONTyped(json: any, ignoreDiscriminat
         'id': json['id'],
         'originalUrl': json['original_url'],
         'normalizedUrl': json['normalized_url'],
-        'canonicalUrl': json['canonical_url'] == null ? undefined : json['canonical_url'],
+        'canonicalUrl': json['canonical_url'] === undefined ? undefined : json['canonical_url'] === null ? null : json['canonical_url'],
         'domain': json['domain'],
-        'httpStatus': json['http_status'] == null ? undefined : json['http_status'],
+        'httpStatus': json['http_status'] === undefined ? undefined : json['http_status'] === null ? null : json['http_status'],
         'status': json['status'],
-        'lastCheckedAt': json['last_checked_at'] == null ? undefined : (new Date(json['last_checked_at'])),
-        'lastSuccessAt': json['last_success_at'] == null ? undefined : (new Date(json['last_success_at'])),
+        'lastCheckedAt': json['last_checked_at'] === undefined ? undefined : json['last_checked_at'] === null ? null : (new Date(json['last_checked_at'])),
+        'lastSuccessAt': json['last_success_at'] === undefined ? undefined : json['last_success_at'] === null ? null : (new Date(json['last_success_at'])),
         'consecutiveFailures': json['consecutive_failures'],
     };
 }

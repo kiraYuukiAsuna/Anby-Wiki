@@ -206,7 +206,12 @@ func (a *CollaborationAPI) connect(w http.ResponseWriter, r *http.Request) {
 				ctx, document.ID, principal.ActorID, clientID, updateID, updateBytes,
 			)
 			if err != nil {
-				_ = conn.Close(websocket.StatusInternalError, "persist update failed")
+				if errors.Is(err, collaboration.ErrIdempotencyConflict) ||
+					errors.Is(err, collaboration.ErrInvalidUpdate) {
+					_ = conn.Close(websocket.StatusPolicyViolation, "update rejected")
+				} else {
+					_ = conn.Close(websocket.StatusInternalError, "persist update failed")
+				}
 				return
 			}
 			frame, err := collaboration.EncodeServerFrame(
@@ -365,6 +370,7 @@ func (a *CollaborationAPI) writeBroadcasts(
 			}
 		case message, ok := <-messages:
 			if !ok {
+				_ = conn.Close(websocket.StatusGoingAway, "collaboration stream closed")
 				return
 			}
 			messageType := websocket.MessageText
@@ -409,25 +415,12 @@ func presenceMessage(value []byte, principal authdomain.Principal, clientID uuid
 		Type   string          `json:"type"`
 		Cursor json.RawMessage `json:"cursor"`
 	}
-	if err := json.Unmarshal(value, &input); err != nil || input.Type != "presence" ||
-		len(input.Cursor) == 0 || !json.Valid(input.Cursor) {
+	if err := json.Unmarshal(value, &input); err != nil || input.Type != "presence" {
 		return nil, errors.New("presence shape")
 	}
-	var object map[string]json.RawMessage
-	if json.Unmarshal(input.Cursor, &object) != nil || object == nil {
+	canonicalCursor, ok := collaboration.CanonicalPresenceCursor(input.Cursor)
+	if !ok {
 		return nil, errors.New("presence cursor")
-	}
-	var cursor struct {
-		Version *int              `json:"version"`
-		Anchor  *presencePosition `json:"anchor"`
-		Head    *presencePosition `json:"head"`
-	}
-	if json.Unmarshal(input.Cursor, &cursor) != nil {
-		return nil, errors.New("presence cursor")
-	}
-	if cursor.Version != nil && (*cursor.Version != 1 ||
-		!validPresencePosition(cursor.Anchor) || !validPresencePosition(cursor.Head)) {
-		return nil, errors.New("presence position")
 	}
 	output, err := json.Marshal(struct {
 		Type             string          `json:"type"`
@@ -442,30 +435,12 @@ func presenceMessage(value []byte, principal authdomain.Principal, clientID uuid
 		ActorUsername:    principal.Username,
 		ActorEmail:       principal.Email,
 		ActorDisplayName: principal.DisplayName,
-		Cursor:           input.Cursor,
+		Cursor:           canonicalCursor,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode presence: %w", err)
 	}
 	return output, nil
-}
-
-type presencePosition struct {
-	BlockID          uuid.UUID `json:"block_id"`
-	Offset           *int      `json:"offset"`
-	RelativePosition string    `json:"relative_position"`
-}
-
-func validPresencePosition(position *presencePosition) bool {
-	if position == nil || position.BlockID == uuid.Nil || position.Offset == nil ||
-		*position.Offset < 0 || *position.Offset > collaboration.MaxUpdateBytes {
-		return false
-	}
-	if position.RelativePosition == "" {
-		return true
-	}
-	decoded, err := base64.StdEncoding.DecodeString(position.RelativePosition)
-	return err == nil && len(decoded) > 0 && len(decoded) <= 256
 }
 
 func snapshotMessage(value []byte) (int64, []byte, bool, error) {

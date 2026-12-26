@@ -1,5 +1,5 @@
 // Command migrate 是 golang-migrate 的 CLI 包装。
-// 子命令：up / down N / version / check EXPECTED MIN MAX；
+// 子命令：up / down N / version / check EXPECTED；
 // 迁移目录 backend/migrations；数据源取 DATABASE_URL。
 package main
 

@@ -116,10 +116,20 @@ make ci                 # 全量测试（Go + AI Kernel + Web）+ check + 客户
 ## 2. 生产部署
 
 数据库结构通过 `backend/migrations/` 下的冻结基线 `000001_initial_schema` 与连续编号增量迁移
-（`000002`..`000009`，当前 `MIGRATION_EXPECTED_VERSION=9`）前向演进。发布流程在滚动更新应用容器前
+（`000002`..`000012`，当前 `MIGRATION_EXPECTED_VERSION=12`）前向演进。发布流程在滚动更新应用容器前
 显式执行 `wiki-migrate up` 并校验迁移版本与目标版本一致，应用进程启动时不会自动修改数据库。
 复杂 PDF 与图片导入由 Worker 内置的 Poppler 工具提取原生文本与页图，并经私网 `ai-kernel`
 调用各账号配置的多模态模型完成布局与区域识别。
+
+### 升级到数据库版本 12
+
+版本 12 要求同步升级 API、Worker、Web 和 CLI。已有实例请安排维护窗口。空库直接执行全部迁移。
+
+1. 升级前检查当前页面、待处理提案、协作文档和离线草稿中的 `update_dataset_record` 按钮动作。使用升级前的编辑器移除或改写后发布。保留历史修订和来源证据，旧动作不能直接再次提交。已有导入计划应在升级前完成或重新规划。
+2. 确认前端及外部调用方已按 [ADR-0028](Docs/adr/0028-current-contracts-and-outbox-leases.md) 切换。数据集只使用 `view_type`、`config.sorts` 和 `config.groups`，协作光标采用 v1 或空心跳。上传声明标准 MIME，例如 `text/markdown`、`text/csv`、`application/json` 和 `image/jpeg`。
+3. 暂停写入，排空请求并停止旧 API 与 Worker。按[备份恢复手册](Docs/runbooks/backup-restore.md)备份数据库和对象存储。检查 Nginx 的 API、OAuth、发现端点及探针分流，再执行部署。生产 Web 不再代转后端请求。
+4. 发布脚本执行 `wiki-migrate up`、`wiki-migrate check 12` 和 `wiki-doctor`。迁移 11 转换视图类型与配置，发现冲突会中止。迁移 12 增加 Outbox 租约标识。不要让旧 Worker 在新库上消费事件。
+5. 验收登录与令牌刷新、页面发布、协作连接、数据集查询和投影消费，再恢复写入。旧投影缺少实体标识时通过 Worker 重建。生产环境只做前向修复。
 
 ### 一键部署与更新（推荐）
 
@@ -156,10 +166,11 @@ Anby-Wiki/
   data/rustfs/                 # RustFS 对象存储
   data/meilisearch/            # 搜索索引及模型缓存
   data/upload-tmp/             # API multipart 临时文件，0700，响应结束即删除
+  data/worker-tmp/             # Worker Poppler/PDF 渲染临时文件，0700，任务结束即删除
   data/deploy.lock             # flock 锁，文件存在不等于仍被占用
 ```
 
-引导账号由脚本通过本机 API 创建，同时获得自己的私人 Wiki、Wiki 管理员权限和
+引导账号由脚本通过本机回环 API（`127.0.0.1:API_HOST_PORT`）创建并经 `/api/v1/wiki/members` 校验管理员权限，同时获得自己的私人 Wiki、Wiki 管理员权限和
 系统管理员权限；验证后脚本会关闭注册。密码只保存在 `Secret/bootstrap-admin.json`，不会出现在日志中。
 新增用户时，系统管理员在 `/admin` 运行设置中开启注册；每个用户的 AI 供应商、模型和 Key 分别在其登录后的
 `/account` 个人中心配置。
@@ -187,7 +198,7 @@ sh scripts/smoke-production.sh                  # HTTPS/就绪/Worker/Doctor 验
 sudo certbot renew --cert-name anbywiki.momiya.cloud --dry-run --run-deploy-hooks
 ```
 
-更新失败时恢复原环境并尝试切回旧应用镜像，仍受数据库兼容窗口约束；不会执行
+更新失败时恢复原环境，仅在旧镜像声明的版本与数据库实际版本一致时尝试切回。脚本不会执行
 down 迁移，也不会删除数据。新实例没有可回滚的旧镜像，修复原因后重新运行即可。
 部署前导出不代替完整备份；完整恢复还需要对象存储、`.env`、`Secret/`、Nginx 和
 `/etc/letsencrypt/`。
@@ -211,9 +222,9 @@ down 迁移，也不会删除数据。新实例没有可回滚的旧镜像，修
 要点：
 
 - **Compose 不含反向代理。** `web` 和 `api` 只发布宿主机回环端口；宿主机 Nginx
-  将 `/api/*`、`/healthz`、`/readyz` 直送 API，其余请求送 Web。
-- **Next.js rewrite 是兼容路径。** 开发环境或未配置上述分流的外部代理仍可经 Web
-  访问 API，但 Next 会按 `proxyClientMaxBodySize` 缓冲请求，不适合作为生产大文件入口。
+  将 `/api/*`、令牌/撤销/内省接口、OAuth 发现与 JWKS、`/healthz`、`/readyz` 直送 Go。
+  `/oauth/authorize` 和其余页面交给 Web，完整路径见下方 Nginx 示例。
+- **开发代理**仅在 `next dev` 启用，上传缓冲上限为 301 MiB。
 - **Compose 不终结 TLS。** 一键入口使用宿主机 Nginx 和 Certbot 提供 HTTPS。
 - 数据与搜索层由 Compose 拉起，PostgreSQL、RustFS、Meilisearch 使用根目录 `data/` 持久化；Redis 是可丢弃缓存。
 
@@ -251,7 +262,7 @@ Compose 会把机密注入容器环境，因此具有 Docker 管理权限的人�
 | 变量 | 说明 |
 | --- | --- |
 | `RELEASE_ID` | 本地镜像版本标签，只允许字母、数字、点、下划线和连字符 |
-| `MIGRATION_EXPECTED_VERSION` | 迁移目标版本，须等于仓库最新迁移序号（当前为 `9`） |
+| `MIGRATION_EXPECTED_VERSION` | 迁移目标版本，须等于仓库最新迁移序号（当前为 `12`） |
 | `POSTGRES_DB` `POSTGRES_USER` | PostgreSQL 数据库名和用户 |
 | `POSTGRES_PASSWORD` | PostgreSQL 密码；只允许字母、数字、点、下划线和连字符，建议使用 `openssl rand -hex 32` 生成 |
 | `S3_ACCESS_KEY` `S3_SECRET_KEY` | 同时作为 RustFS 凭据与应用 S3 凭据 |
@@ -312,7 +323,7 @@ sh scripts/deploy.sh deploy     # 本地构建并正式发布
 3. 运行 `storage-init` 修正根目录 `data/` 的属主；
 4. 启动数据层 postgres / redis / rustfs / meilisearch 并等待健康；
 5. 运行 `object-storage-init`，通过官方 AWS CLI 创建 bucket 并移除匿名策略；
-6. 执行迁移，再校验迁移版本落在镜像兼容窗口内；
+6. 执行迁移，校验数据库版本与目标版本完全一致且无脏迁移；
 7. 运行 `doctor` 自检；
 8. 按 `ai-kernel` → `api` → `worker` → `web` 顺序滚动替换。
 
@@ -333,6 +344,7 @@ map $http_upgrade $anbywiki_connection_upgrade {
 
 server {
     listen 443 ssl;
+    http2 on;
     server_name anbywiki.example.com;
 
     location ~ ^/(?:api(?:/.*)?|oauth/(?:token|revoke|introspect)|\.well-known/(?:oauth-authorization-server|jwks\.json)|healthz|readyz)$ {
@@ -351,7 +363,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $anbywiki_connection_upgrade;
     }
@@ -394,8 +406,7 @@ sudo sh scripts/cleanup-production.sh # 清理旧业务镜像与未使用构建�
 
 一键部署只在本次进程的临时目录中保存失败自动回滚所需状态，退出即删除，不持久化
 部署备份。成功部署会删除旧版六个业务镜像；需要手工回滚时，先检出旧提交并重新构建
-对应镜像。回滚不会执行 down 迁移；旧镜像必须显式兼容线上数据库版本。需要缩表时，
-先发布一个兼容新旧两版的中间版本。
+对应镜像。回滚命令要求旧版本的迁移目标与线上数据库版本一致。版本不一致时发布前向修复。
 
 ### 2.6 隔离全 API E2E
 
@@ -430,7 +441,7 @@ go test ./internal/wikicli \
   -run '^TestAllOperationsAgainstAPI$' -count=1 -v
 ```
 
-该测试会把 `revokeCurrentCLIToken` 排在最后，因此测试 Token 执行后立即失效。清理隔离
+测试覆盖账户级模型配置与全部公开 OpenAPI operation；完成后请撤销专用测试 Token。清理隔离
 资源时必须先把 database、bucket、index、container 名保存到独立的 `E2E_*` 变量，再加载
 生产环境；禁止让生产 `.env` 中的同名变量覆盖隔离资源名。
 

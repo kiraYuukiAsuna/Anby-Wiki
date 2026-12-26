@@ -38,7 +38,7 @@ export interface DatasetListPage {
      * @type {string}
      * @memberof DatasetListPage
      */
-    nextCursor: string;
+    nextCursor: string | null;
 }
 
 /**

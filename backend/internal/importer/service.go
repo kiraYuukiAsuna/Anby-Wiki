@@ -279,13 +279,7 @@ func (s *Service) BeginRun(ctx context.Context, jobID uuid.UUID, key string) (*R
 	return result, err
 }
 
-// ClaimNext atomically claims one queued source import and creates its Run.
-// SKIP LOCKED lets multiple Worker processes share a queue without duplicate
-// model calls. Pipeline.BeginRun later reuses the returned idempotency key.
-func (s *Service) ClaimNext(ctx context.Context) (*Job, *Run, error) {
-	return s.claimNext(ctx, false, nil)
-}
-
+// ClaimNextForWiki atomically claims AI work for the selected Wiki and creates a Run.
 func (s *Service) ClaimNextForWiki(
 	ctx context.Context,
 	wikiID uuid.UUID,
@@ -293,29 +287,29 @@ func (s *Service) ClaimNextForWiki(
 	if wikiID == uuid.Nil {
 		return nil, nil, ErrInvalidJob
 	}
-	return s.claimNext(ctx, false, &wikiID)
+	return s.claimNext(ctx, IngestionModeWiki, &wikiID)
 }
 
 // ClaimNextSourceOnly claims source-only work before consulting model runtime
 // configuration. These jobs stop after immutable source parsing.
 func (s *Service) ClaimNextSourceOnly(ctx context.Context) (*Job, *Run, error) {
-	return s.claimNext(ctx, true, nil)
+	return s.claimNext(ctx, IngestionModeSourceOnly, nil)
 }
 
-func (s *Service) QueuedAIWikiIDs(ctx context.Context, limit int) ([]uuid.UUID, error) {
-	return s.repo.QueuedAIWikiIDs(ctx, limit)
+func (s *Service) QueuedAIWikiIDs(ctx context.Context) ([]uuid.UUID, error) {
+	return s.repo.QueuedAIWikiIDs(ctx)
 }
 
 func (s *Service) claimNext(
 	ctx context.Context,
-	sourceOnly bool,
+	mode string,
 	wikiID *uuid.UUID,
 ) (*Job, *Run, error) {
 	var job *Job
 	var run *Run
 	err := s.txm.InTx(ctx, func(tx pgx.Tx) error {
 		var err error
-		job, err = s.repo.NextQueuedJobForUpdate(ctx, tx, sourceOnly, wikiID)
+		job, err = s.repo.NextQueuedJobForUpdate(ctx, tx, mode, wikiID)
 		if err != nil {
 			return err
 		}
@@ -342,6 +336,8 @@ func (s *Service) claimNext(
 	return job, run, err
 }
 
+const maxStaleRecoveryAttempts = 3
+
 // RecoverStale requeues one run abandoned by a killed or restarted Worker.
 // The cutoff must be at least the Runner's full job timeout, so a live Worker
 // always loses its context before another process can reclaim the job.
@@ -358,23 +354,33 @@ func (s *Service) RecoverStale(ctx context.Context, staleBefore time.Time) (bool
 		if err != nil {
 			return err
 		}
+		errorJSON := safeError(job.CurrentStage, ErrorWorkerInterrupted)
 		run, err := s.repo.RunningRun(ctx, tx, job.ID)
+		if errors.Is(err, ErrRunNotFound) {
+			if err := s.repo.FinishJob(ctx, tx, job.ID, JobFailed, job.CurrentStage,
+				job.Progress, nil, nil, errorJSON); err != nil {
+				return err
+			}
+			recovered = true
+			return nil
+		}
 		if err != nil {
 			return err
 		}
-		errorJSON := safeError(job.CurrentStage, ErrorWorkerInterrupted)
 		if err := s.repo.CancelRunningStages(ctx, tx, run.ID, errorJSON); err != nil {
 			return err
 		}
-		if err := s.repo.FinishRun(ctx, tx, run.ID, JobFailed, errorJSON); err != nil {
+		if err := s.repo.FinishRun(ctx, tx, job.ID, run.ID, JobFailed, errorJSON); err != nil {
 			return err
 		}
 		if err := s.repo.FinishJob(ctx, tx, job.ID, JobFailed, job.CurrentStage,
 			job.Progress, nil, nil, errorJSON); err != nil {
 			return err
 		}
-		if err := s.repo.RequeueJob(ctx, tx, job.ID); err != nil {
-			return err
+		if run.Attempt < maxStaleRecoveryAttempts {
+			if err := s.repo.RequeueJob(ctx, tx, job.ID); err != nil {
+				return err
+			}
 		}
 		recovered = true
 		return nil
@@ -515,7 +521,7 @@ func (s *Service) Fail(ctx context.Context, jobID, runID uuid.UUID, failure Fail
 		if err := s.repo.FailRunningStages(ctx, tx, runID, errorJSON); err != nil {
 			return err
 		}
-		if err := s.repo.FinishRun(ctx, tx, runID, JobFailed, errorJSON); err != nil {
+		if err := s.repo.FinishRun(ctx, tx, jobID, runID, JobFailed, errorJSON); err != nil {
 			return err
 		}
 		return s.repo.FinishJob(ctx, tx, jobID, JobFailed, failure.Stage,
@@ -532,29 +538,11 @@ func (s *Service) Succeed(ctx context.Context, jobID, runID uuid.UUID, sourceVer
 		if job.Status != JobRunning {
 			return ErrInvalidTransition
 		}
-		if err := s.repo.FinishRun(ctx, tx, runID, JobSucceeded, nil); err != nil {
+		if err := s.repo.FinishRun(ctx, tx, jobID, runID, JobSucceeded, nil); err != nil {
 			return err
 		}
 		return s.repo.FinishJob(ctx, tx, jobID, JobSucceeded, StageComplete, 100,
 			&sourceVersionID, proposalID, nil)
-	})
-}
-
-// SucceedReused completes a duplicate submission by linking the canonical
-// proposal. CompleteParseStage has already linked the reused SourceVersion.
-func (s *Service) SucceedReused(ctx context.Context, jobID, runID uuid.UUID, proposalID *uuid.UUID) error {
-	return s.txm.InTx(ctx, func(tx pgx.Tx) error {
-		job, err := s.repo.GetJobForUpdate(ctx, tx, jobID)
-		if err != nil {
-			return err
-		}
-		if job.Status != JobRunning {
-			return ErrInvalidTransition
-		}
-		if err := s.repo.FinishRun(ctx, tx, runID, JobSucceeded, nil); err != nil {
-			return err
-		}
-		return s.repo.FinishJob(ctx, tx, jobID, JobSucceeded, StageComplete, 100, nil, proposalID, nil)
 	})
 }
 
@@ -607,7 +595,7 @@ func (s *Service) RequireActionWithDetails(
 		if extractionReview {
 			runError = errorJSON
 		}
-		if err := s.repo.FinishRun(ctx, tx, runID, JobSucceeded, runError); err != nil {
+		if err := s.repo.FinishRun(ctx, tx, jobID, runID, JobSucceeded, runError); err != nil {
 			return err
 		}
 		return s.repo.RequireAction(ctx, tx, jobID, sourceVersionID, action, stage, errorJSON)
@@ -742,7 +730,7 @@ func (s *Service) Cancel(ctx context.Context, jobID uuid.UUID) error {
 				if err := s.repo.CancelRunningStages(ctx, tx, run.ID, errorJSON); err != nil {
 					return err
 				}
-				if err := s.repo.FinishRun(ctx, tx, run.ID, JobCancelled, errorJSON); err != nil {
+				if err := s.repo.FinishRun(ctx, tx, jobID, run.ID, JobCancelled, errorJSON); err != nil {
 					return err
 				}
 			}
@@ -808,16 +796,11 @@ func (s *Service) Detail(ctx context.Context, jobID uuid.UUID) (*JobDetail, erro
 			if err := json.Unmarshal(record.PlanJSON, document); err != nil {
 				return nil, err
 			}
-			normalizeImportPlanCollections(document)
 			current = document
 		}
 	}
-	if current == nil && len(plans) > 0 {
-		current = &ImportPlan{}
-		if err := json.Unmarshal(records[len(records)-1].PlanJSON, current); err != nil {
-			return nil, err
-		}
-		normalizeImportPlanCollections(current)
+	if job.CurrentPlanID != nil && current == nil {
+		return nil, ErrImportPlanNotFound
 	}
 	detail := &JobDetail{
 		Job: job, Runs: runs, Stages: stages, AICalls: aiCalls, SourceID: sourceID,

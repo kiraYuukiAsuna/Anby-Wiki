@@ -531,7 +531,7 @@ func TestPipelineSourceImagesEndToEnd(t *testing.T) {
 	runner := NewRunner(jobs, pipeline, RunnerConfig{
 		UploadStore: store,
 		Runtime: func(_ context.Context, _ uuid.UUID) (RunnerRuntime, error) {
-			return RunnerRuntime{Available: true, Model: "vision-model"}, nil
+			return RunnerRuntime{Available: true, Model: "vision-model", MaxInputTokens: 128000}, nil
 		},
 	})
 

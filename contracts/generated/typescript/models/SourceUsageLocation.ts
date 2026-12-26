@@ -42,7 +42,7 @@ export interface SourceUsageLocation {
      * @type {string}
      * @memberof SourceUsageLocation
      */
-    claimId?: string;
+    claimId?: string | null;
 }
 
 /**
@@ -68,7 +68,7 @@ export function SourceUsageLocationFromJSONTyped(json: any, ignoreDiscriminator:
         'blockId': json['block_id'],
         'nodeId': json['node_id'],
         'citationId': json['citation_id'],
-        'claimId': json['claim_id'] == null ? undefined : json['claim_id'],
+        'claimId': json['claim_id'] === undefined ? undefined : json['claim_id'] === null ? null : json['claim_id'],
     };
 }
 

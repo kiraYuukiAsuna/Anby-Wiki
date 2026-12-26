@@ -20,13 +20,6 @@ import {
     OperationMergeEntityAllOfPayloadToJSON,
     OperationMergeEntityAllOfPayloadToJSONTyped,
 } from './OperationMergeEntityAllOfPayload';
-import type { OperationTarget } from './OperationTarget';
-import {
-    OperationTargetFromJSON,
-    OperationTargetFromJSONTyped,
-    OperationTargetToJSON,
-    OperationTargetToJSONTyped,
-} from './OperationTarget';
 import type { OperationBase } from './OperationBase';
 import {
     OperationBaseFromJSON,
@@ -34,6 +27,13 @@ import {
     OperationBaseToJSON,
     OperationBaseToJSONTyped,
 } from './OperationBase';
+import type { OperationMergeEntityAllOfTarget } from './OperationMergeEntityAllOfTarget';
+import {
+    OperationMergeEntityAllOfTargetFromJSON,
+    OperationMergeEntityAllOfTargetFromJSONTyped,
+    OperationMergeEntityAllOfTargetToJSON,
+    OperationMergeEntityAllOfTargetToJSONTyped,
+} from './OperationMergeEntityAllOfTarget';
 import type { OperationEvidence } from './OperationEvidence';
 import {
     OperationEvidenceFromJSON,
@@ -75,10 +75,10 @@ export interface OperationMergeEntity {
     base: OperationBase;
     /**
      *
-     * @type {OperationTarget}
+     * @type {OperationMergeEntityAllOfTarget}
      * @memberof OperationMergeEntity
      */
-    target: OperationTarget;
+    target: OperationMergeEntityAllOfTarget;
     /**
      *
      * @type {string}
@@ -155,7 +155,7 @@ export function OperationMergeEntityFromJSONTyped(json: any, ignoreDiscriminator
         'schemaVersion': json['schema_version'],
         'operationType': json['operation_type'],
         'base': OperationBaseFromJSON(json['base']),
-        'target': OperationTargetFromJSON(json['target']),
+        'target': OperationMergeEntityAllOfTargetFromJSON(json['target']),
         'expectedHash': json['expected_hash'],
         'evidence': ((json['evidence'] as Array<any>).map(OperationEvidenceFromJSON)),
         'risk': OperationRiskFromJSON(json['risk']),
@@ -177,7 +177,7 @@ export function OperationMergeEntityToJSONTyped(value?: OperationMergeEntity | n
         'schema_version': value['schemaVersion'],
         'operation_type': value['operationType'],
         'base': OperationBaseToJSON(value['base']),
-        'target': OperationTargetToJSON(value['target']),
+        'target': OperationMergeEntityAllOfTargetToJSON(value['target']),
         'expected_hash': value['expectedHash'],
         'evidence': ((value['evidence'] as Array<any>).map(OperationEvidenceToJSON)),
         'risk': OperationRiskToJSON(value['risk']),

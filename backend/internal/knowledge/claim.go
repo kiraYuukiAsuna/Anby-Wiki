@@ -132,11 +132,14 @@ func (s *Service) prepareClaim(ctx context.Context, tx pgx.Tx, params CreateClai
 		return nil, fmt.Errorf("%w: property=%q entity=%s", err, prop.PropertyKey, subject.ID)
 	}
 
-	// entity 值：目标实体必须存在且 active，类型匹配 target_type 约束。
+	// entity 值：目标实体必须存在、属于同一 Wiki 且 active，类型匹配 target_type 约束。
 	if targetEntityID != nil {
 		target, err := s.repo.GetEntityByID(ctx, tx, *targetEntityID)
 		if err != nil {
 			return nil, err
+		}
+		if target.WikiID != subject.WikiID {
+			return nil, fmt.Errorf("%w: target=%s 不属于主体 Wiki", ErrEntityNotFound, target.ID)
 		}
 		if err := ensureEntityActive(target); err != nil {
 			return nil, err
@@ -511,6 +514,12 @@ func (s *Service) RollbackClaimBatchInTx(
 	); err != nil {
 		return nil, err
 	}
+	if predecessor.VerificationStatus != "" && predecessor.VerificationStatus != VerificationUnverified {
+		if _, err := tx.Exec(ctx, `UPDATE claim SET verification_status=$2 WHERE id=$1`,
+			restored.ID, predecessor.VerificationStatus); err != nil {
+			return nil, err
+		}
+	}
 	result.Current, err = s.PublishClaimInTx(ctx, tx, restored.ID)
 	return result, err
 }
@@ -705,11 +714,11 @@ func (s *Service) AddClaimSourceInTx(ctx context.Context, tx pgx.Tx, params AddC
 	if !isValidSupportType(params.SupportType) {
 		return nil, fmt.Errorf("%w: support_type=%q", ErrInvalidSupportType, params.SupportType)
 	}
-	c, err := s.repo.GetClaimByID(ctx, tx, params.ClaimID)
+	c, err := s.repo.GetClaimByIDForUpdate(ctx, tx, params.ClaimID)
 	if err != nil {
 		return nil, err
 	}
-	if c.Status == ClaimStatusSuperseded || c.Status == ClaimStatusDeprecated {
+	if c.Status == ClaimStatusSuperseded || c.Status == ClaimStatusDeprecated || c.Status == ClaimStatusRejected {
 		return nil, fmt.Errorf("%w: claim=%s 状态 %q", ErrClaimTerminal, c.ID, c.Status)
 	}
 	if s.citations != nil {

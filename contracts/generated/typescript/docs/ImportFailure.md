@@ -1,7 +1,7 @@
 
 # ImportFailure
 
-导入失败诊断 v1。旧记录允许仅含 stage/code；人工实体确认仍携带 match_review。仅返回安全诊断，不返回原文、Prompt、密钥或供应商原始响应。
+导入失败诊断 v1。人工实体确认仍携带 match_review。仅返回安全诊断，不返回原文、Prompt、密钥或供应商原始响应。
 
 ## Properties
 

@@ -14,9 +14,12 @@ import (
 
 func TestSemanticKernelProviderMapsStructuredOutputFailure(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadGateway)
-		_, _ = w.Write([]byte(`{"code":"invalid_structured_output","message":"model output failed schema validation at $.elements[0].region (required)","temporary":false}`))
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = w.Write([]byte(
+			`{"type":"attempt_started","attempt":{"id":"019a438e-c200-7000-8000-000000000001","provider":"deepseek","model":"model","status":"failed","error_code":"interrupted","usage_reported":false}}` + "\n" +
+				`{"type":"attempt_finished","attempt":{"id":"019a438e-c200-7000-8000-000000000001","provider":"deepseek","model":"model","status":"invalid_output","error_code":"invalid_structured_output","usage_reported":true,"input_tokens":4,"output_tokens":2}}` + "\n" +
+				`{"type":"result","status":502,"body":{"code":"invalid_structured_output","message":"model output failed schema validation at $.elements[0].region (required)","temporary":false}}` + "\n",
+		))
 	}))
 	t.Cleanup(server.Close)
 

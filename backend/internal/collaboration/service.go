@@ -287,8 +287,10 @@ func (s *Service) SaveSnapshot(
 		}
 		var status string
 		var latest int64
-		if err := tx.QueryRow(ctx, `SELECT status,latest_sequence FROM working_document
-			WHERE id=$1 FOR UPDATE`, documentID).Scan(&status, &latest); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT wd.status,wd.latest_sequence
+			FROM working_document wd
+			JOIN page p ON p.id=wd.page_id AND p.deleted_at IS NULL
+			WHERE wd.id=$1 FOR UPDATE OF wd`, documentID).Scan(&status, &latest); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrDocumentNotFound
 			}
