@@ -9,14 +9,15 @@
 | `dev.sh` | 读取根 `.env`，探测依赖并启动 API、Worker、Web |
 | `dev-pg.sh` | 管理免 Docker 的本地 PostgreSQL |
 | `dev-probe.go` | `dev.sh` 使用的连接探测辅助程序 |
-| `check-*.sh` | 契约、迁移和生产部署静态检查 |
+| `build-cli-downloads.sh` | 构建六个平台 `anby-wiki` CLI 下载包到 Web `public/downloads/cli`，供 `make cli-downloads` 与 `Dockerfile` 使用 |
+| `check-*.sh` | 部署静态、迁移规范和密钥扫描检查（`check-deploy-config.sh`、`check-migrations.sh`、`check-secrets.sh`） |
 | `perf-db.sh` | 重建独立性能基准数据库 |
 | `search-acceptance.py`、`search-zh.json` | 在新建的隔离索引上执行三轮固定中文查询评估，完成后清理该索引 |
 | `deploy.sh` | 生产部署、迁移、诊断和回滚入口 |
 | `deploy-production.sh` | Linux/root 一键拉取、初始化、构建、部署、TLS 配置与验收；支持 `--no-pull` |
 | `cleanup-production.sh` | 成功部署后清理旧业务镜像、退出容器、构建缓存与遗留部署备份 |
 | `prepare-production.py` | 生成根 `.env`、随机机密与 `data/{postgres,rustfs,meilisearch,upload-tmp,worker-tmp}`、`Secret/` 目录；保留已有配置，发布标识取 Git SHA |
-| `production_environment.py` | dotenv 文件读取、公开配置校验、进程环境注入及宿主机 Nginx 精确代理 IP 刷新；不执行环境文件内容 |
+| `production_environment.py`、`production_environment_test.py` | dotenv 文件读取、公开配置校验、进程环境注入、宿主机 Nginx 精确代理 IP 刷新及其单元测试；不执行环境文件内容 |
 | `production-common.sh` | 宿主机脚本共用的域名读取与 Compose 调用；不可单独执行 |
 | `bootstrap-administrator.py` | 通过回环 API（`127.0.0.1:API_HOST_PORT`）初始化首个管理员并经 `/api/v1/wiki/members` 校验后关闭公开注册；生产入口随后授予该账号系统管理员权限，并将凭据写入 `Secret/` |
 | `install-nginx.sh` | 安装 `bootstrap`/`production` 站点配置，失败自动恢复；`--render` 仅预览输出 |

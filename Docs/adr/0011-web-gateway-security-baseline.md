@@ -1,6 +1,6 @@
 # ADR-0011：Web 与网关安全基线
 
-- 状态：部分被 ADR-0016 和 ADR-0020 取代
+- 状态：部分被 [ADR-0016](0016-early-stage-deployment-simplification.md) 和 [ADR-0020](0020-remove-origin-csrf-and-cross-origin-headers.md) 取代；Cookie 会话部分被 [ADR-0026](0026-oauth2-authorization-server-and-bearer-auth.md) 取代
 - 日期：2026-07-23
 - Task：M7-T03
 

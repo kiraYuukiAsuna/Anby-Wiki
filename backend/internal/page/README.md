@@ -12,6 +12,10 @@
 | `service.go` | 页面创建、查询、改名、别名解析、重定向及 Actor 写权限校验 |
 | `publish.go` | Revision 发布事务（`runPublishTx` 为 Publish 与 Rollback 共用的核心事务逻辑） |
 | `history.go` | Revision 历史列表与详情、结构 Diff 以及回滚 |
+| `anchor_redirect.go` | 章节锚点解析与带全局成环检测的 `BlockRedirect` 维护（M9-T01） |
+| `catalog.go` / `repository_catalog.go` | 页面目录分页检索、筛选与统计查询 |
+| `snapshot_storage.go` | 历史 `ContentSnapshot` 向 S3 兼容存储的冷归档与透明回源读取 |
+| `translation.go` | 中英双语页面关联、异步翻译任务编排、生命周期与回滚解绑 |
 
 ## 发布事务（Service.Publish）
 

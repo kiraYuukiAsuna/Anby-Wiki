@@ -400,10 +400,7 @@ func TestPipelineSourceImagesEndToEnd(t *testing.T) {
 		databaseURL = os.Getenv("TEST_DATABASE_URL")
 	}
 	if databaseURL == "" {
-		databaseURL = os.Getenv("DATABASE_URL")
-	}
-	if databaseURL == "" {
-		t.Skip("set TEST_DATABASE_URL or DATABASE_URL for PostgreSQL source-image import E2E test")
+		t.Skip("set IMPORT_E2E_DATABASE_URL or TEST_DATABASE_URL for PostgreSQL source-image import E2E test")
 	}
 
 	ctx := context.Background()

@@ -138,7 +138,7 @@ export function OAuthAuthorizeView() {
         <div className="rounded-2xl border bg-card p-6">
           <h1 className="text-xl font-semibold">OAuth 2.0 授权请求无效</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            缺少必要的 client_id、redirect_uri 或 response_type=code 参数。
+            授权链接缺少必要参数（client_id、redirect_uri 或 response_type=code）。
           </p>
           <Button asChild variant="outline" className="mt-5">
             <Link href="/">返回首页</Link>

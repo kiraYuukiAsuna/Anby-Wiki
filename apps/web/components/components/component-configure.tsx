@@ -224,7 +224,7 @@ export function ComponentConfigure({
                   );
                   toast.success("组件区块配置已复制");
                 } catch {
-                  toast.error("复制失败");
+                  toast.error("复制失败，请手动复制");
                 }
               }
             }}

@@ -424,7 +424,7 @@ export function ImportJobForm() {
           </p>
         ) : actors.length === 0 ? (
           <p className="text-xs text-muted-foreground">
-            <Link href="/governance/ai-trust" className="underline">创建机器人账号</Link>
+            还没有可用的机器人账号？<Link href="/governance/ai-trust" className="underline">前往创建</Link>
           </p>
         ) : null}
       </div>

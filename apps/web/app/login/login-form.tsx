@@ -91,7 +91,7 @@ export function LoginForm() {
       if (error instanceof ResponseError && error.response.status === 401) {
         toast.error("用户名、邮箱或密码错误");
       } else if (challenge) {
-        toast.error(await readApiError(error, "操作失败，请稍后重试"));
+        toast.error(await readApiError(error, "二次验证失败，请稍后重试"));
       } else {
         toast.error("登录失败，请稍后重试");
       }

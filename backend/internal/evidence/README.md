@@ -63,7 +63,7 @@ Evidence 领域服务负责媒体资产（Asset）上传、外部资源（Extern
 
 ### Actor 与存在性校验
 
-- `CreateSource` 与 `CreateCitation` 复用 `page.CheckWriteActor` 准入校验（允许 `human`/`bot`/`system`，拒绝 `ai` Actor）；`source_version` 表无 `actor` 列，`AddSourceVersion` 属于导入流水线动作，不做 Actor 准入检查。
+- `StoreAsset` 调用 `page.CheckWriteActor`，`CreateSource` 与 `CreateCitation` 调用 `page.CheckWriteActorInWiki` 校验所属 Wiki 成员写权限（均允许 `human`/`bot`/`system`，拒绝 `ai` Actor）；`source_version` 表无 `actor` 列，`AddSourceVersion` 属于导入流水线动作，不做 Actor 准入检查。
 - `CreateSource` 的关联优先级：传入 URL 时自动调用 `UpsertExternalResource`（最高优先级）；否则校验显式传入的 `ExternalResourceID`（必须已存在）或 `AssetID`（必须为 active）；三者皆空时仅登记来源元数据。
 - `CreateCitation` 要求 `source_version` 必须存在；若指定 Chunk，则该 Chunk 必须归属同一 `source_version`（跨版本返回 `ErrChunkVersionMismatch`）。
 

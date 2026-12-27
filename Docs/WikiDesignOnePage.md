@@ -32,7 +32,7 @@ MediaWiki 中，`page` 负责稳定页面身份、标题和当前 Revision 指�
 
 ---
 
-# 2. 总体架构
+## 2. 总体架构
 
 系统在逻辑上分为六个平面。
 
@@ -81,9 +81,9 @@ MediaWiki 中，`page` 负责稳定页面身份、标题和当前 Revision 指�
 
 ---
 
-# 3. 核心设计原则
+## 3. 核心设计原则
 
-## 3.1 权威数据来源唯一
+### 3.1 权威数据来源唯一
 
 系统中的权威数据为：
 
@@ -130,7 +130,7 @@ Projection Builder 解析 AST
 
 不能通过直接插入 `page_link_projection` 来改变页面内容。
 
-## 3.2 稳定 ID 与显示名称分离
+### 3.2 稳定 ID 与显示名称分离
 
 以下对象必须使用稳定 ID：
 
@@ -154,7 +154,7 @@ Entity 改名     → Entity ID 不变
 外部 URL 跳转   → ExternalResource ID 不变
 ```
 
-## 3.3 正式版本不可变
+### 3.3 正式版本不可变
 
 Revision 和 ContentSnapshot 一旦发布后不再修改。
 
@@ -167,7 +167,7 @@ Revision 和 ContentSnapshot 一旦发布后不再修改。
 
 回滚不是修改旧 Revision，而是基于旧内容创建一个新的 Revision。
 
-## 3.4 AI 只提交变更提议
+### 3.4 AI 只提交变更提议
 
 LLM 不直接：
 
@@ -189,7 +189,7 @@ Schema 校验
 审核或自动合并
 ```
 
-## 3.5 文档、知识和展示分离
+### 3.5 文档、知识和展示分离
 
 ```text
 正文叙述      → ContentSnapshot / Block AST
@@ -203,9 +203,9 @@ Schema 校验
 
 ---
 
-# 4. 核心领域对象
+## 4. 核心领域对象
 
-## 4.1 WikiSite
+### 4.1 WikiSite
 
 表示一个独立 Wiki 站点。
 
@@ -221,7 +221,7 @@ WikiSite
 
 首版可以只支持一个 WikiSite，但数据库保留 `wiki_id`，避免未来多站点改造。
 
-## 4.2 Namespace
+### 4.2 Namespace
 
 命名空间用于隔离不同类型页面：
 
@@ -243,7 +243,7 @@ wiki_id
 + normalized_title
 ```
 
-## 4.3 Page
+### 4.3 Page
 
 Page 是稳定的页面身份，而不是正文内容。
 
@@ -278,7 +278,7 @@ Page
 Page ID 保持不变
 ```
 
-## 4.4 PageAlias
+### 4.4 PageAlias
 
 保存页面曾用标题、人工别名或导入别名。
 
@@ -290,7 +290,7 @@ Page ID 保持不变
 * 标题搜索；
 * 解决同一页面的多种名称。
 
-## 4.5 PageRedirect
+### 4.5 PageRedirect
 
 表示一个重定向页面。
 
@@ -303,7 +303,7 @@ Page ID 保持不变
 
 重定向 Page 自身仍是一个正常 Page，可以拥有 Revision 和审计历史。
 
-## 4.6 Revision
+### 4.6 Revision
 
 Revision 表示一次正式发布的页面版本。
 
@@ -332,7 +332,7 @@ revision.parent_revision_id
 
 多人编辑和 AI Proposal 在发布前完成合并，最终进入一条正式版本主线。
 
-## 4.7 ContentSnapshot
+### 4.7 ContentSnapshot
 
 ContentSnapshot 保存某次 Revision 的完整 Typed Block AST。
 
@@ -346,7 +346,7 @@ ContentSnapshot 保存某次 Revision 的完整 Typed Block AST。
 
 ContentSnapshot 不保存页面标题、编辑者或修改摘要，这些属于 Page 和 Revision。
 
-## 4.8 WorkingDocument
+### 4.8 WorkingDocument
 
 WorkingDocument 表示页面当前正在编辑的工作副本。
 
@@ -368,7 +368,7 @@ Revision
 
 WorkingDocument 可以使用 CRDT，但 CRDT 状态不是正式版本历史。
 
-## 4.9 Block
+### 4.9 Block
 
 Block 是页面中的稳定结构单元。
 
@@ -407,7 +407,7 @@ Block ID 用于：
 
 ---
 
-# 5. Typed Block AST
+## 5. Typed Block AST
 
 页面正文使用树形 AST，而不是 Wikitext 字符串。
 
@@ -438,7 +438,7 @@ Math
 Mention
 ```
 
-## 5.1 页面引用
+### 5.1 页面引用
 
 已解析页面引用保存：
 
@@ -450,7 +450,7 @@ display_text
 
 页面改名不需要修改正文中的引用。
 
-## 5.2 未解析页面引用
+### 5.2 未解析页面引用
 
 目标页面不存在时，AST 可以保存：
 
@@ -463,7 +463,7 @@ resolution_status
 
 后台 Resolver 在新页面创建后尝试自动解析。
 
-## 5.3 实体引用
+### 5.3 实体引用
 
 正文中的人物、地点、组织和作品使用 `EntityReference`。
 
@@ -475,7 +475,7 @@ resolution_status
 
 但不自动等价于一个 Claim。
 
-## 5.4 Claim 引用
+### 5.4 Claim 引用
 
 重要结构化事实可以使用 `ClaimReference`。
 
@@ -483,7 +483,7 @@ resolution_status
 
 Claim 变化后，系统可以根据 `claim_usage` 找到受影响页面并重新渲染。
 
-## 5.5 Citation 引用
+### 5.5 Citation 引用
 
 CitationReference 表示某个段落、句子或 Claim 由具体来源支持。
 
@@ -497,9 +497,9 @@ Claim 级
 
 ---
 
-# 6. Entity 与知识模型
+## 6. Entity 与知识模型
 
-## 6.1 Entity
+### 6.1 Entity
 
 Entity 表示现实世界或虚构世界中的稳定对象。
 
@@ -532,7 +532,7 @@ Entity 与 Page 不是一一对应关系。
 └── 提及多个其他 Entity
 ```
 
-## 6.2 EntityLabel 与 EntityAlias
+### 6.2 EntityLabel 与 EntityAlias
 
 EntityLabel 保存：
 
@@ -548,7 +548,7 @@ EntityAlias 保存：
 * 导入名称；
 * 其他语言变体。
 
-## 6.3 Property
+### 6.3 Property
 
 Property 定义 Claim 的谓词及值类型。
 
@@ -574,7 +574,7 @@ Property 可以声明：
 * 唯一性规则；
 * 校验 Schema。
 
-## 6.4 Claim
+### 6.4 Claim
 
 Claim 表示一个独立的结构化事实。
 
@@ -605,7 +605,7 @@ Claim 支持：
 
 Claim 不应全部塞进 `entity.fields_jsonb`，因为它需要独立版本、来源和冲突管理。
 
-## 6.5 Claim 状态
+### 6.5 Claim 状态
 
 建议状态分离为两个维度。
 
@@ -628,7 +628,7 @@ human_verified
 disputed
 ```
 
-## 6.6 Entity 合并
+### 6.6 Entity 合并
 
 重复 Entity 合并时：
 
@@ -641,9 +641,9 @@ disputed
 
 ---
 
-# 7. Source 与证据模型
+## 7. Source 与证据模型
 
-## 7.1 ExternalResource
+### 7.1 ExternalResource
 
 ExternalResource 表示一个规范化外部资源。
 
@@ -661,7 +661,7 @@ ExternalResource 表示一个规范化外部资源。
 
 普通外链和引用来源可以共享同一个 ExternalResource。
 
-## 7.2 Source
+### 7.2 Source
 
 Source 表示一个可以被导入或引用的完整来源。
 
@@ -679,7 +679,7 @@ API
 
 Source 是逻辑来源，不等同于某次抓取结果。
 
-## 7.3 SourceVersion
+### 7.3 SourceVersion
 
 SourceVersion 表示来源在某个时间点的具体版本。
 
@@ -693,7 +693,7 @@ API 某次返回结果
 
 一个 Source 可以拥有多个 SourceVersion。
 
-## 7.4 SourceChunk
+### 7.4 SourceChunk
 
 SourceVersion 被拆分为可定位和可检索的 Chunk。
 
@@ -708,7 +708,7 @@ SourceVersion 被拆分为可定位和可检索的 Chunk。
 * 文本内容；
 * 内容哈希。
 
-## 7.5 Citation
+### 7.5 Citation
 
 Citation 指向 SourceVersion 中的特定位置。
 
@@ -729,7 +729,7 @@ Citation 可以支持：
 
 ---
 
-# 8. 外部链接模型
+## 8. 外部链接模型
 
 普通 External Link 与 Citation 必须区分。
 
@@ -758,7 +758,7 @@ Canonical URL 变化
 
 ---
 
-# 9. 页面章节与锚点
+## 9. 页面章节与锚点
 
 Heading Block 同时承担章节身份。
 
@@ -788,9 +788,9 @@ page_id + heading_block_id
 
 ---
 
-# 10. Collection、分类与数据集
+## 10. Collection、分类与数据集
 
-## 10.1 Collection
+### 10.1 Collection
 
 Collection 表示 Page 或 Entity 的集合。
 
@@ -808,7 +808,7 @@ Rule Collection 根据 Claim 或类型规则生成。
 
 Dynamic Collection 根据查询实时或异步计算。
 
-## 10.2 Dataset
+### 10.2 Dataset
 
 需要筛选、排序和聚合的数据不应只存在普通 Table Block 中。
 
@@ -824,7 +824,7 @@ Dynamic Collection 根据查询实时或异步计算。
 
 ---
 
-# 11. Component 与信息框
+## 11. Component 与信息框
 
 信息框是组件，不是正文中的字段副本。
 
@@ -849,9 +849,9 @@ claim_usage
 
 ---
 
-# 12. 多人实时协作
+## 12. 多人实时协作
 
-## 12.1 WorkingDocument 与 CRDT
+### 12.1 WorkingDocument 与 CRDT
 
 多人同时编辑页面时，共享 WorkingDocument。
 
@@ -870,7 +870,7 @@ CRDT 负责合并：
 用户 C ─┘
 ```
 
-## 12.2 发布与乐观锁
+### 12.2 发布与乐观锁
 
 正式发布必须检查基础 Revision。
 
@@ -882,7 +882,7 @@ page.current_revision_id
 
 如果不一致，说明已有其他发布，需要重新合并。
 
-## 12.3 冲突类型
+### 12.3 冲突类型
 
 CRDT 可以解决操作层冲突，但不能解决语义冲突。
 
@@ -898,7 +898,7 @@ Entity 被合并
 AI 基于旧版本修改
 ```
 
-## 12.4 人工和 AI 协作
+### 12.4 人工和 AI 协作
 
 人工可以直接编辑 WorkingDocument。
 
@@ -916,9 +916,9 @@ AI 只在用户主动请求“修改当前段落”时，才可以将一次修�
 
 ---
 
-# 13. Proposal 与变更模型
+## 13. Proposal 与变更模型
 
-## 13.1 Proposal
+### 13.1 Proposal
 
 Proposal 表示尚未正式生效的修改建议。
 
@@ -932,7 +932,7 @@ Collection
 ExternalResource
 ```
 
-## 13.2 ProposalOperation
+### 13.2 ProposalOperation
 
 Proposal 包含有序的原子操作。
 
@@ -976,7 +976,7 @@ RemoveCollectionMembership
 风险信息
 ```
 
-## 13.3 ReviewTask
+### 13.3 ReviewTask
 
 ReviewTask 负责人工或策略审核。
 
@@ -1000,7 +1000,7 @@ Entity 合并
 批量重命名
 ```
 
-## 13.4 ChangeBatch
+### 13.4 ChangeBatch
 
 一次 AI 导入或批量操作可以修改多个 Page 和 Claim。
 
@@ -1012,7 +1012,7 @@ ChangeBatch 用于：
 * 灰度发布；
 * 关联 ImportJob。
 
-## 13.5 MergeConflict
+### 13.5 MergeConflict
 
 MergeConflict 保存不能自动解决的冲突。
 
@@ -1029,7 +1029,7 @@ MergeConflict 保存不能自动解决的冲突。
 
 ---
 
-# 14. AI 自动导入与持续更新
+## 14. AI 自动导入与持续更新
 
 完整流程如下：
 
@@ -1083,7 +1083,7 @@ AI 自动更新可以覆盖：
 
 ---
 
-# 15. Projection 与自动重建
+## 15. Projection 与自动重建
 
 正式 Revision 发布后，由 Projection Builder 从当前 AST 生成：
 
@@ -1110,7 +1110,7 @@ projection.source_revision_id
 
 ---
 
-# 16. 事件与最终一致性
+## 16. 事件与最终一致性
 
 发布事务中同步写入：
 
@@ -1141,9 +1141,9 @@ Projection 更新失败不能回滚已成功发布的 Revision，但必须：
 
 ---
 
-# 17. 阅读、编辑与搜索路径
+## 17. 阅读、编辑与搜索路径
 
-## 17.1 阅读路径
+### 17.1 阅读路径
 
 ```text
 CDN
@@ -1154,7 +1154,7 @@ CDN
 
 阅读页不挂载完整编辑器。
 
-## 17.2 编辑路径
+### 17.2 编辑路径
 
 ```text
 WorkingDocument
@@ -1164,7 +1164,7 @@ WorkingDocument
 → ContentSnapshot
 ```
 
-## 17.3 关系查询
+### 17.3 关系查询
 
 以下查询必须走投影表：
 
@@ -1177,7 +1177,7 @@ WorkingDocument
 
 不能在查询时扫描所有 AST JSON。
 
-## 17.4 全文搜索
+### 17.4 全文搜索
 
 全文和混合搜索由独立搜索引擎负责：
 
@@ -1194,11 +1194,11 @@ PostgreSQL 保存搜索权威源数据，不承担主要全文检索流量。
 
 ---
 
-# 18. 数据库表设计
+## 18. 数据库表设计
 
-## 18.1 站点与页面
+### 18.1 站点与页面
 
-### `wiki_site`
+#### `wiki_site`
 
 ```text
 id
@@ -1209,7 +1209,7 @@ settings_json
 created_at
 ```
 
-### `namespace`
+#### `namespace`
 
 ```text
 id
@@ -1227,7 +1227,7 @@ created_at
 wiki_id + namespace_key
 ```
 
-### `page`
+#### `page`
 
 ```text
 id
@@ -1254,7 +1254,7 @@ wiki_id
 + normalized_title
 ```
 
-### `page_alias`
+#### `page_alias`
 
 ```text
 id
@@ -1273,7 +1273,7 @@ wiki_id + namespace_id + normalized_title
 page_id
 ```
 
-### `page_redirect`
+#### `page_redirect`
 
 ```text
 source_page_id
@@ -1285,7 +1285,7 @@ target_interwiki
 created_at
 ```
 
-### `page_entity_binding`
+#### `page_entity_binding`
 
 ```text
 page_id
@@ -1295,7 +1295,7 @@ language
 created_at
 ```
 
-### `page_anchor`
+#### `page_anchor`
 
 ```text
 page_id
@@ -1308,7 +1308,7 @@ current_slug
 position_key
 ```
 
-### `page_anchor_alias`
+#### `page_anchor_alias`
 
 ```text
 page_id
@@ -1317,7 +1317,7 @@ heading_block_id
 created_at
 ```
 
-### `block_redirect`
+#### `block_redirect`
 
 ```text
 old_page_id
@@ -1329,9 +1329,9 @@ created_at
 
 ---
 
-## 18.2 Revision 与内容
+### 18.2 Revision 与内容
 
-### `revision`
+#### `revision`
 
 ```text
 id
@@ -1354,7 +1354,7 @@ actor_id + created_at DESC
 change_batch_id
 ```
 
-### `content_snapshot`
+#### `content_snapshot`
 
 ```text
 id
@@ -1373,7 +1373,7 @@ content_hash + schema_version
 
 AST 不建议默认建立通用 GIN 索引。
 
-### `working_document`
+#### `working_document`
 
 ```text
 page_id
@@ -1383,7 +1383,7 @@ state_version
 updated_at
 ```
 
-### `working_document_update`
+#### `working_document_update`
 
 ```text
 page_id
@@ -1401,9 +1401,9 @@ page_id + sequence
 
 ---
 
-## 18.3 Actor 与权限
+### 18.3 Actor 与权限
 
-### `actor`
+#### `actor`
 
 ```text
 id
@@ -1426,7 +1426,7 @@ import
 system
 ```
 
-### `role`
+#### `role`
 
 ```text
 id
@@ -1435,7 +1435,7 @@ name
 description
 ```
 
-### `actor_role`
+#### `actor_role`
 
 ```text
 actor_id
@@ -1444,7 +1444,7 @@ wiki_id
 created_at
 ```
 
-### `page_protection`
+#### `page_protection`
 
 ```text
 id
@@ -1458,9 +1458,9 @@ created_at
 
 ---
 
-## 18.4 Entity 与 Claim
+### 18.4 Entity 与 Claim
 
-### `entity_type`
+#### `entity_type`
 
 ```text
 id
@@ -1470,7 +1470,7 @@ schema_json
 created_at
 ```
 
-### `entity`
+#### `entity`
 
 ```text
 id
@@ -1484,7 +1484,7 @@ created_at
 updated_at
 ```
 
-### `entity_label`
+#### `entity_label`
 
 ```text
 entity_id
@@ -1494,7 +1494,7 @@ description
 is_primary
 ```
 
-### `entity_alias`
+#### `entity_alias`
 
 ```text
 id
@@ -1513,7 +1513,7 @@ language + normalized_alias
 entity_id
 ```
 
-### `property`
+#### `property`
 
 ```text
 id
@@ -1527,7 +1527,7 @@ schema_json
 created_at
 ```
 
-### `claim`
+#### `claim`
 
 ```text
 id
@@ -1558,7 +1558,7 @@ change_batch_id
 verification_status + status
 ```
 
-### `claim_source`
+#### `claim_source`
 
 ```text
 claim_id
@@ -1577,9 +1577,9 @@ context
 
 ---
 
-## 18.5 来源、引用与媒体
+### 18.5 来源、引用与媒体
 
-### `external_resource`
+#### `external_resource`
 
 ```text
 id
@@ -1607,7 +1607,7 @@ domain
 status + last_checked_at
 ```
 
-### `source`
+#### `source`
 
 ```text
 id
@@ -1622,7 +1622,7 @@ metadata_json
 created_at
 ```
 
-### `source_version`
+#### `source_version`
 
 ```text
 id
@@ -1640,7 +1640,7 @@ created_at
 source_id + version_hash
 ```
 
-### `source_chunk`
+#### `source_chunk`
 
 ```text
 id
@@ -1659,7 +1659,7 @@ source_version_id + ordinal
 text_hash
 ```
 
-### `citation`
+#### `citation`
 
 ```text
 id
@@ -1672,7 +1672,7 @@ created_by
 created_at
 ```
 
-### `asset`
+#### `asset`
 
 ```text
 id
@@ -1684,7 +1684,7 @@ created_at
 updated_at
 ```
 
-### `asset_revision`
+#### `asset_revision`
 
 ```text
 id
@@ -1702,9 +1702,9 @@ created_at
 
 ---
 
-## 18.6 Collection 与 Dataset
+### 18.6 Collection 与 Dataset
 
-### `collection`
+#### `collection`
 
 ```text
 id
@@ -1718,7 +1718,7 @@ created_at
 updated_at
 ```
 
-### `collection_membership`
+#### `collection_membership`
 
 ```text
 collection_id
@@ -1739,7 +1739,7 @@ page_id
 entity_id
 ```
 
-### `dataset`
+#### `dataset`
 
 ```text
 id
@@ -1750,7 +1750,7 @@ created_by
 created_at
 ```
 
-### `dataset_record`
+#### `dataset_record`
 
 ```text
 id
@@ -1761,7 +1761,7 @@ created_at
 updated_at
 ```
 
-### `dataset_view`
+#### `dataset_view`
 
 ```text
 id
@@ -1773,9 +1773,9 @@ created_at
 
 ---
 
-## 18.7 Component
+### 18.7 Component
 
-### `component`
+#### `component`
 
 ```text
 id
@@ -1784,7 +1784,7 @@ name
 created_at
 ```
 
-### `component_version`
+#### `component_version`
 
 ```text
 component_id
@@ -1803,9 +1803,9 @@ component_id + version
 
 ---
 
-## 18.8 Proposal、审核与冲突
+### 18.8 Proposal、审核与冲突
 
-### `import_job`
+#### `import_job`
 
 ```text
 id
@@ -1819,7 +1819,7 @@ finished_at
 error_json
 ```
 
-### `extraction_run`
+#### `extraction_run`
 
 ```text
 id
@@ -1841,7 +1841,7 @@ finished_at
 deduplication_key
 ```
 
-### `proposal`
+#### `proposal`
 
 ```text
 id
@@ -1865,7 +1865,7 @@ target_type + target_id
 import_job_id
 ```
 
-### `proposal_operation`
+#### `proposal_operation`
 
 ```text
 id
@@ -1882,7 +1882,7 @@ payload_json
 created_at
 ```
 
-### `review_task`
+#### `review_task`
 
 ```text
 id
@@ -1894,7 +1894,7 @@ created_at
 reviewed_at
 ```
 
-### `merge_conflict`
+#### `merge_conflict`
 
 ```text
 id
@@ -1915,7 +1915,7 @@ created_at
 resolved_at
 ```
 
-### `change_batch`
+#### `change_batch`
 
 ```text
 id
@@ -1929,9 +1929,9 @@ rolled_back_at
 
 ---
 
-## 18.9 页面关系投影
+### 18.9 页面关系投影
 
-### `page_link_projection`
+#### `page_link_projection`
 
 ```text
 source_page_id
@@ -1954,7 +1954,7 @@ target_namespace_id + target_title
 source_page_id + source_revision_id
 ```
 
-### `entity_mention_projection`
+#### `entity_mention_projection`
 
 ```text
 page_id
@@ -1972,7 +1972,7 @@ entity_id + page_id
 page_id + revision_id
 ```
 
-### `external_link_usage`
+#### `external_link_usage`
 
 ```text
 external_resource_id
@@ -1990,7 +1990,7 @@ external_resource_id + page_id
 page_id + revision_id
 ```
 
-### `citation_usage`
+#### `citation_usage`
 
 ```text
 citation_id
@@ -2001,7 +2001,7 @@ node_id
 claim_id
 ```
 
-### `claim_usage`
+#### `claim_usage`
 
 ```text
 claim_id
@@ -2011,7 +2011,7 @@ block_id
 node_id
 ```
 
-### `component_dependency`
+#### `component_dependency`
 
 ```text
 component_id
@@ -2022,7 +2022,7 @@ block_id
 entity_id
 ```
 
-### `document_outline_projection`
+#### `document_outline_projection`
 
 ```text
 page_id
@@ -2038,9 +2038,9 @@ position_key
 
 ---
 
-## 18.10 事件、审计和渲染
+### 18.10 事件、审计和渲染
 
-### `audit_event`
+#### `audit_event`
 
 ```text
 id
@@ -2053,7 +2053,7 @@ payload_json
 created_at
 ```
 
-### `change_tag`
+#### `change_tag`
 
 ```text
 id
@@ -2063,7 +2063,7 @@ description
 created_at
 ```
 
-### `change_tag_assignment`
+#### `change_tag_assignment`
 
 ```text
 tag_id
@@ -2072,7 +2072,7 @@ proposal_id
 audit_event_id
 ```
 
-### `outbox_event`
+#### `outbox_event`
 
 ```text
 id
@@ -2087,7 +2087,7 @@ processed_at
 last_error
 ```
 
-### `projection_state`
+#### `projection_state`
 
 ```text
 aggregate_type
@@ -2099,7 +2099,7 @@ projected_at
 last_error
 ```
 
-### `rendered_page`
+#### `rendered_page`
 
 ```text
 page_id
@@ -2113,9 +2113,9 @@ created_at
 
 ---
 
-# 19. 首版范围
+## 19. 首版范围
 
-## P0：系统地基
+### P0：系统地基
 
 必须实现：
 
@@ -2138,7 +2138,7 @@ AuditEvent
 RenderedPage
 ```
 
-## P1：协作与自动化增强
+### P1：协作与自动化增强
 
 ```text
 WorkingDocument / CRDT
@@ -2153,7 +2153,7 @@ Collection
 批量风险审核
 ```
 
-## P2：规模化与高级能力
+### P2：规模化与高级能力
 
 ```text
 Dynamic Collection
@@ -2169,7 +2169,7 @@ AI 信任等级
 
 ---
 
-# 20. 必须长期保持的系统不变量
+## 20. 必须长期保持的系统不变量
 
 1. `Page.current_revision_id` 必须指向该 Page 的有效 Revision。
 2. 已发布 Revision 和 ContentSnapshot 不可修改。
@@ -2188,7 +2188,7 @@ AI 信任等级
 
 ---
 
-# 21. 最终系统定位
+## 21. 最终系统定位
 
 本系统可以概括为：
 

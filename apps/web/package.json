@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --test lib/reading-language.test.mjs lib/asset-html.test.mjs lib/oauth-tokens.test.mjs",
+    "test": "node --test lib/reading-language.test.mjs lib/asset-html.test.mjs lib/oauth-tokens.test.mjs scripts/test-editor-adapter.mjs scripts/test-history-diff-unit.mjs",
     "gen:client": "openapi-generator-cli generate -i ../../contracts/openapi/openapi.yaml -g typescript-fetch -o ../../contracts/generated/typescript && node scripts/normalize-generated-client.mjs"
   },
   "dependencies": {

@@ -16,7 +16,7 @@ Development actor headers are restricted to development builds; production confi
 1. A JSON `hello` message containing `type`, `document_id`, `page_id`, `base_revision_id`, `current_sequence`, `actor_id`, and `client_id`.
 2. An optional binary snapshot frame.
 3. Zero or more binary update frames.
-4. Live binary updates, JSON `presence` events (cursor validated against `presence-cursor.schema.json`), `snapshot_saved` messages, and structured `error` messages.
+4. Live binary updates, JSON `presence` events (cursor validated against the v1 format specified in [Presence](#presence)), `snapshot_saved` messages, and structured `error` messages.
 
 Server binary frame layout:
 

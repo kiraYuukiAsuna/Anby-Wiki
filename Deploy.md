@@ -20,7 +20,7 @@
 | 组件 | 说明 |
 | --- | --- |
 | Go | 版本见 `backend/go.mod` 的 `go` 指令 |
-| Node.js + npm | 版本见 `apps/web/package.json` |
+| Node.js 22 + npm | Node.js 版本见 `Dockerfile` 与 `.github/workflows/ci.yml`；npm 依赖见 `apps/web/package.json` |
 | Python 3.12 | 用于 `services/ai-kernel` 本地虚拟环境与测试 |
 | Poppler 工具集 | `pdfinfo`、`pdftotext`、`pdftoppm`（用于 PDF 原生文本/页图提取与 Go 测试） |
 | PostgreSQL | 权威数据 + Outbox，需可连接 |
@@ -73,16 +73,15 @@ sh scripts/dev.sh        # 或 make dev
 
 ```sh
 sh scripts/dev.sh --no-migrate   # 跳过迁移
-sh scripts/dev.sh api worker     # 只起后端
-sh scripts/dev.sh web            # 只起前端
+sh scripts/dev.sh api worker     # 只启动后端
+sh scripts/dev.sh web            # 只启动前端
 ```
 
 `Ctrl-C` 一次即停止全部子进程。
 
 ### 1.4 登录
 
-打开 <http://localhost:3000/register> 创建本地账号。每个账号会原子创建一个独立
-私人 Wiki，并成为该 Wiki 的管理员；已有账号从 <http://localhost:3000/login>
+打开 <http://localhost:3000/register> 创建本地账号。每个账号在注册时都会自动创建一个独立的私人 Wiki，并默认成为该 Wiki 的管理员；已有账号从 <http://localhost:3000/login>
 使用用户名或邮箱和密码登录（已启用 TOTP MFA 时完成二次验证或使用恢复码）。
 `AUTH_REGISTRATION_ENABLED` 作为系统运行配置未写入时的初始默认值；拥有系统管理员权限的账号
 可在 `/admin` 在线切换注册开关并配置 SMTP（用于邮箱验证与密码找回）。
@@ -150,8 +149,8 @@ Git 工作区并 `git pull --ff-only`，使用提交 SHA 标记镜像，然后�
 目录、执行迁移闸门与 Doctor、更新容器、申请/复用证书并验收。已经拉取代码时可传
 `--no-pull`。首次部署过程中公网站点返回 503，直到管理员初始化和 HTTPS 配置完成。
 首次启动时 Meilisearch 会下载语义搜索模型；API/Worker 健康检查提供 10 分钟启动
-宽限，部署最多等待 12 分钟。服务提前就绪就立即继续，模型缓存保留在
-`data/meilisearch/`，后续启动通常无需再次下载。验收成功后脚本删除旧版 Anby Wiki
+宽限，部署最多等待 12 分钟。若服务提前就绪，脚本会立即继续；模型缓存会保留在
+`data/meilisearch/`，后续重启通常无需重新下载。验收成功后脚本删除旧版 Anby Wiki
 镜像、退出的一次性容器、未使用的 Docker 构建缓存及历史部署备份目录；运行中镜像、
 数据卷和 `data/postgres`、`data/rustfs`、`data/meilisearch` 不受影响。
 
@@ -227,6 +226,7 @@ down 迁移，也不会删除数据。新实例没有可回滚的旧镜像，修
 - **开发代理**仅在 `next dev` 启用，上传缓冲上限为 301 MiB。
 - **Compose 不终结 TLS。** 一键入口使用宿主机 Nginx 和 Certbot 提供 HTTPS。
 - 数据与搜索层由 Compose 拉起，PostgreSQL、RustFS、Meilisearch 使用根目录 `data/` 持久化；Redis 是可丢弃缓存。
+- 限流、安全响应头、身份头清洗全部在 Go API 内实现，不依赖代理。
 
 协作 API 副本必须共用 PostgreSQL 和相同的 `REDIS_URL`（含 DB 编号）。
 Redis Pub/Sub 频道按 DB 编号隔离，update、Presence 和快照结果可跨副本传递，
@@ -243,7 +243,6 @@ go -C backend test ./cmd/api -run TestCollaborationE2E -count=1
 ```
 
 测试会注册临时账号并创建、编辑与发布页面，只能指向专用验收环境。
-- 限流、安全响应头、身份头清洗全部在 Go API 内实现，不依赖代理。
 
 ### 2.2 准备环境文件
 

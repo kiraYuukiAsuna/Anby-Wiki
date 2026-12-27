@@ -84,7 +84,15 @@ export function RecoveryForm({ mode }: { mode: "forgot" | "reset" | "verify" }) 
       }
       setCompleted(true);
       setToken("");
-    } catch (error) { toast.error(await readApiError(error, "操作失败，请稍后重试")); }
+    } catch (error) {
+      const fallback =
+        mode === "forgot"
+          ? "发送恢复邮件失败，请稍后重试"
+          : mode === "verify"
+            ? "验证邮箱失败，请稍后重试"
+            : "重置密码失败，请稍后重试";
+      toast.error(await readApiError(error, fallback));
+    }
     finally { setBusy(false); }
   };
 

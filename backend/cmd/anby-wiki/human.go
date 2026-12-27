@@ -1456,6 +1456,7 @@ JSON agent mode:
   anby-wiki --input request.json
 
 Human mode:
+  anby-wiki auth login --base-url https://anbywiki.example.com
   anby-wiki auth exchange CODE --base-url https://anbywiki.example.com
   anby-wiki auth status
   anby-wiki auth logout
@@ -1501,7 +1502,7 @@ func authHelp() string {
 
 Flags:
   --code CODE          One-time OAuth code from /settings/cli (auth exchange).
-  --client-id ID       OAuth client ID (auth login; defaults to anby-wiki-cli).
+  --client-id ID       OAuth client ID (auth login; defaults to anby-cli).
   --scope SCOPE        Requested OAuth scope (auth login).
   --no-persist         Print token instead of writing local config.
   --base-url URL       Override configured server URL.
@@ -1539,7 +1540,7 @@ func callHelp() string {
   anby-wiki COMMAND [flags]
 
 Examples:
-  anby-wiki get-page --id PAGE_ID
+  anby-wiki get-page-by-id --id PAGE_ID
   anby-wiki create-page --namespace main --title 'CLI Page' --language zh-Hans --content-model block-v1
   anby-wiki create-import-upload-job --title 'Import source' --route-mode auto --file file=./source.pdf --timeout 600
 

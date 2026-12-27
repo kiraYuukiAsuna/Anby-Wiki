@@ -83,7 +83,7 @@ function AuthorizationCodeDialog({
       setCopied(true);
       toast.success("授权码已复制");
     } catch {
-      toast.error("无法访问剪贴板");
+      toast.error("复制失败，请手动复制");
     }
   };
 
@@ -457,6 +457,7 @@ export function CLIAccessWorkspace() {
               ))}
             </select>
             <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              可绑定自己名下的机器人身份，代表你发起导入或协作提案。
               <Link href="/governance/ai-trust" className="ml-1 underline underline-offset-4">
                 创建或管理机器人
               </Link>

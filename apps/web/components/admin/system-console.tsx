@@ -130,7 +130,7 @@ function MailSettings({
       await onSaved(value);
       toast.success("邮件配置已保存");
     } catch (error) {
-      toast.error(await readApiError(error, "操作失败，请稍后重试"));
+      toast.error(await readApiError(error, "保存邮件配置失败，请稍后重试"));
     } finally {
       setBusy(false);
     }
@@ -156,7 +156,7 @@ function MailSettings({
       });
       toast.success("测试邮件已发送，请检查收件箱");
     } catch (error) {
-      toast.error(await readApiError(error, "操作失败，请稍后重试"));
+      toast.error(await readApiError(error, "发送测试邮件失败，请稍后重试"));
     } finally {
       setBusy(false);
     }
@@ -400,7 +400,7 @@ function RuntimeSettings({
       await onSaved(value);
       toast.success("运行与 OAuth 2.0 令牌有效期设置已保存");
     } catch (error) {
-      toast.error(await readApiError(error, "操作失败，请稍后重试"));
+      toast.error(await readApiError(error, "保存运行设置失败，请稍后重试"));
     } finally {
       setBusy(false);
     }
@@ -716,7 +716,11 @@ function OAuthClientsSection({
         toast.success("OAuth 客户端已删除并吊销其令牌");
       }
     } catch (error) {
-      toast.error(await readApiError(error, "操作失败，请稍后重试"));
+      const fallback =
+        actionTarget.mode === "rotate"
+          ? "轮换客户端密钥失败，请稍后重试"
+          : "删除 OAuth 客户端失败，请稍后重试";
+      toast.error(await readApiError(error, fallback));
     } finally {
       setBusy(false);
     }
@@ -787,13 +791,13 @@ function OAuthClientsSection({
                 </p>
               ) : null}
               <p className="mt-1 text-xs text-muted-foreground">
-                Scopes：{client.allowedScopes.join(" ")} · Grants：
+                权限范围：{client.allowedScopes.join(" ")} · 授权模式：
                 {client.allowedGrants.join(", ")}
-                {client.secretPrefix ? ` · Secret：${client.secretPrefix}…` : ""}
+                {client.secretPrefix ? ` · 密钥前缀：${client.secretPrefix}…` : ""}
               </p>
               {client.redirectUris.length > 0 ? (
                 <p className="mt-1 break-all font-mono text-[11px] text-muted-foreground">
-                  Redirect URIs：{client.redirectUris.join(" , ")}
+                  回调地址：{client.redirectUris.join(" , ")}
                 </p>
               ) : null}
             </div>
@@ -1004,8 +1008,8 @@ function OAuthClientsSection({
                   setStatus(e.target.value as UpdateOAuthClientRequestStatusEnum)
                 }
               >
-                <option value="active">启用（active）</option>
-                <option value="disabled">停用（disabled，立即吊销令牌）</option>
+                <option value="active">启用</option>
+                <option value="disabled">停用（立即吊销已签发令牌）</option>
               </select>
             </div>
             <div>
@@ -1137,7 +1141,7 @@ function OAuthClientsSection({
           <DialogHeader>
             <DialogTitle>请妥善保存客户端密钥</DialogTitle>
             <DialogDescription>
-              Client Secret 仅展示这一次，服务端仅保存其 SHA-256 哈希。
+              客户端密钥（Client Secret）仅展示这一次，服务端仅保存其 SHA-256 哈希。
             </DialogDescription>
           </DialogHeader>
           {revealedSecret ? (
@@ -1296,7 +1300,7 @@ export function SystemConsole() {
       if (!revokingSelf) await accounts.mutate();
       toast.success("系统管理员权限已更新");
     } catch (error) {
-      toast.error(await readApiError(error, "操作失败，请稍后重试"));
+      toast.error(await readApiError(error, "更新系统管理员权限失败，请稍后重试"));
     } finally {
       setBusy(false);
     }

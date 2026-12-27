@@ -320,13 +320,11 @@ def test_generate_rejects_invalid_image_base64():
 def test_generate_rejects_oversized_and_interior_padded_image_base64():
     os.environ["AI_KERNEL_INTERNAL_TOKEN"] = "test-token"
     module = importlib.import_module("app")
-    oversized = "AAAA" * (4 * 1024 * 1024 // 3 * 3 // 3) + "AA=="
     # 16 MiB + 1 byte = 16,777,217 bytes => 5,592,405 full 3-byte blocks + 2-byte block ("AAA=" is 2 bytes; "AA==" is 1 byte)
     exact_16_mib = "AAAA" * 5_592_405 + "AA=="
     over_16_mib = "AAAA" * 5_592_405 + "AAA="
     assert module.decoded_base64_size(exact_16_mib) == 16 * 1024 * 1024
     assert module.decoded_base64_size(over_16_mib) == 16 * 1024 * 1024 + 1
-    _ = oversized
 
     for bad in [over_16_mib, "AA==" + "AAAA" * 20_000]:
         response = TestClient(module.app).post(

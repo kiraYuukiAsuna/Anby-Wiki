@@ -24,12 +24,16 @@ draft → submitted → approved → applying → applied → rolled_back
 - `AuthorizationService` 叠加 Actor 类型、Role 与 PageProtection。AI/import/anonymous
   即使误授角色也不能直接编辑、审核、Apply 或回滚；system 保留恢复通道。
 
-## Patch 与预览
+## Patch、协作合并与治理扩展
 
-`PagePatchEngine` 和 `KnowledgePatchEngine` 都不直接拼 SQL 修改权威状态。页面 Patch 是
-纯函数，按序支持 Block 与引用的插入/删除/移动/替换/改向；Knowledge Patch 只调用
-`knowledge.Service` 的事务方法。`PreviewService` 只读 Base/Current，在内存生成
-Proposed、双 Diff、证据与影响统计，不创建 Revision/Claim/Audit/Outbox。
+`PagePatchEngine`、`KnowledgePatchEngine` 与 `CollectionPatch` 都不直接拼 SQL 修改权威状态。页面 Patch 是纯函数，按序支持 Block 与引用的插入/删除/移动/替换/改向以及 `link_page_translation`；Knowledge Patch 只调用 `knowledge.Service` 的事务方法；`PreviewService` 只读 Base/Current，在内存生成 Proposed、双 Diff、证据与影响统计，不创建 Revision/Claim/Audit/Outbox。
+
+此外，本包同时提供以下治理与运行控制边界：
+
+- **协作三方合并（`MergeToWorkingDocument`）**：按 Base / Current WorkingDocument / Proposed 执行块级三方合并，无冲突时经客户端 Yjs CAS 写入，有冲突时生成 `MergeConflict` 并支持逐项解决；
+- **批量审核与灰度应用（`BulkReview`）**：按 `ChangeBatch` 分波次抽样/全量审核、暂停/恢复与灰度 Apply，并维护不可变批量审核审计；
+- **AI Trust 与机器身份（`AITrust`）**：管理 `ai`/`import` 机器 Actor 的信任等级、抽样比例与导入自动批准边界；
+- **Wiki 成员与单页分享（`UserAdmin` / `PageShare`）**：维护跨 Wiki 成员角色、单文档分享授权与一次性/永久分享链接。
 
 ## 契约与检查
 

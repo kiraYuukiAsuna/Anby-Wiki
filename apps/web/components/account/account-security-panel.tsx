@@ -73,7 +73,7 @@ export function AccountSecurityPanel() {
       toast.success(input.action === Action.VerifyEmail || input.action === Action.ChangeEmail
         ? "验证邮件已发送，请检查收件箱" : "安全设置已更新");
     } catch (error) {
-      toast.error(await readApiError(error, "操作失败，请稍后重试"));
+      toast.error(await readApiError(error, "更新安全设置失败，请稍后重试"));
     } finally {
       setBusy(false);
     }

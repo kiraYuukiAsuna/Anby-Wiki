@@ -37,10 +37,12 @@
 | `inline_code` | `<code>…</code>` |
 | `page_reference`（已解析） | `<a href="/pages/{target_page_id}" data-page-ref>{display_text}</a>`；带 `target_heading_block_id` 时在 `href` 末尾追加 `#{block_id}` |
 | `page_reference`（未解析） | `<a class="unresolved" data-unresolved-ref data-target-namespace data-target-title>{normalized_title}</a>`，**不含 `href`，不可跳转** |
+| `page_anchor_reference` | `<a href="/pages/{target_page_id}#{target_heading_block_id}" data-page-anchor-ref>{display_text}</a>` |
 | `external_link` | `<a href="{url}" rel="noopener noreferrer nofollow" target="_blank">{display_text}</a>` |
 | `entity_reference` | `<a href="/concepts/{entity_id}" data-entity-ref="{entity_id}">{display_text}</a>`；阅读时按主实体绑定解析至对应条目 |
 | `claim_reference` | `<a href="/claims/{claim_id}" data-claim-ref="{claim_id}">{display_text}</a>` |
 | `citation_reference` | `<sup id="cite-ref-{block_id}-{node_index}" data-citation-ref="{citation_id}" …><a href="#cite-note-{n}">[n]</a></sup>`；按全文 Citation 首次出现顺序编号，同一 ID 复用序号，并与文末 References 双向跳转 |
+| `math` | `<span class="math" data-math-expression="{expression}">{expression}</span>` |
 | `mention` | `<span class="mention" data-actor-id="{actor_id}">@{display_text}</span>` |
 | `date_mention` | `<time datetime="{date}" data-date-mention …>{display_text}</time>` |
 

@@ -49,7 +49,7 @@ Wiki 页面正文的权威格式（设计依据：`Docs/WikiDesignOnePage.md` §
 - 每个 Block 必须包含 `id`（`format: uuid`），采用 **UUIDv7**，格式为标准 36 字符小写连字符形式。
 - ID 由编辑器 Adapter 或 AI Patch Engine 在客户端/服务端应用层生成，不依赖数据库默认值。
 - Block ID 保持稳定：块移动、改名、跨版本复用均不改变 ID；块级 Diff、评论、冲突检测与来源绑定均以此为锚点。
-- Go 侧统一经由 `backend/internal/ast.NewID()` 生成（封装 `platform/id`）；前端使用 `uuid` npm 包 v9+ 的 v7 生成器。
+- Go 侧统一经由 `backend/internal/ast` 的 `NewID()` 生成（封装 `platform/id`）；前端使用 `uuid` npm 包 v9+ 的 v7 生成器。
 
 ## 版本规则
 
@@ -59,7 +59,7 @@ Wiki 页面正文的权威格式（设计依据：`Docs/WikiDesignOnePage.md` §
   - 新增 Inline 节点类型（在 `inlineNode` 的 `oneOf` 追加分支；M4-T06 的 `EntityReference` / `ClaimReference` / `CitationReference` 即按此方式扩展）；
   - 为既有节点添加**可选**字段；
   - 扩充 `marks` / `kind` 枚举值（消费方须兼容未知枚举或同步升级）。
-- 以下变更属于**破坏性变更（breaking change）**，必须将 `schema_version` 升级至 2 并新建 `contracts/schemas/ast/v2/`：
+- 以下变更属于**破坏性变更（breaking change）**，必须将 `schema_version` 升级至 `2` 并新建独立的主版本目录（当前仓库仅包含 v1，尚无 v2 目录）：
   - 删除或重命名字段、节点类型或枚举值；
   - 将可选字段改为必填，或收窄既有字段的取值范围；
   - 修改容器嵌套规则或判别字段语义。

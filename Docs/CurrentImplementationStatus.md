@@ -116,8 +116,7 @@ Anby Wiki 是人工与 AI 协同维护的现代百科平台，采用模块化单
   - **Component**：版本化受信任组件注册表，内置 `article-infobox` 按实体类型优先级排列
     属性、聚合多值 Claim、支持语言回退与实体条目跳转，并在 `claim.changed` 事件下自动
     重建依赖页渲染投影；工作台 `/components` 支持组件浏览与表单定制。
-  - **Collection**：支持手动排序集合（`manual`）与基于实体类型/属性规则物化的动态集合
-    （`rule`），提供 `/collections` 工作台与页面反向归属查询。
+  - **Collection**：支持手动排序集合（`manual`）、基于实体类型/属性规则物化的集合（`rule`）以及基于受限查询语言 `DynamicQuery` v1 实时求值的动态集合（`dynamic`），提供 `/collections` 工作台与页面反向归属查询。
   - **Dataset**：后端领域服务与契约完整维护 `Dataset`、`DatasetRecord` 及 10 类
     `DatasetView`（`table`、`cards`、`chart`、`board`、`timeline`、`calendar`、
     `list`、`gallery`、`form`、`dashboard`）。API 和 CLI 直接使用 `view_type`，配置中的

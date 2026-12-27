@@ -1,10 +1,12 @@
-# projection — Outbox 消费框架（M3-T01）
+# projection — Outbox 消费与投影构建
+
+## Outbox 消费框架（M3-T01）
 
 依据：ADR-0003、设计 §15（Projection 与自动重建）/§16（事件与最终一致性）。
 本包提供 `outbox_event` 表的可靠消费框架；M3-T02 的 Projection Builder 与
 M3-T03+ 的各投影（链接/渲染/搜索）都作为本框架的 Handler 接入。
 
-## 投递语义：至少一次
+### 投递语义：至少一次
 
 事件在 Handler 返回成功**之前**，可能因以下原因被重复投递：
 
@@ -13,7 +15,7 @@ M3-T03+ 的各投影（链接/渲染/搜索）都作为本框架的 Handler 接�
 
 框架不保证恰好一次。**Handler 必须幂等**。
 
-## Handler 幂等契约
+### Handler 幂等契约
 
 - 每个 `Event` 携带 `IdempotencyKey`（= 事件 ID 的字符串形式，事件本身唯一），
   Handler 以它为去重键。跨进程/重启场景的幂等必须落在存储层（投影表唯一约束 +
@@ -22,7 +24,7 @@ M3-T03+ 的各投影（链接/渲染/搜索）都作为本框架的 Handler 接�
   仍是页面当前 Revision，旧 Revision 触发的事件不得覆盖新投影——
   由 M3-T02 的 Projection Builder 统一落实。
 
-## 领取与租约
+### 领取与租约
 
 单事务内完成领取并提交：
 
@@ -48,7 +50,7 @@ UPDATE outbox_event SET status='claimed', claimed_at=now(),
 事件重领后，旧处理器续租返回 `ErrLeaseLost`，迟到的成功或失败回写不改变队列状态。
 死信重放会重置 `attempt_count`，因此尝试次数不能用于识别持有者。详见 [ADR-0028](../../../Docs/adr/0028-current-contracts-and-outbox-leases.md)。
 
-## 配置与退避参数
+### 配置与退避参数
 
 | 配置 | 默认 | 说明 |
 |---|---|---|
@@ -63,7 +65,7 @@ UPDATE outbox_event SET status='claimed', claimed_at=now(),
 失败时事件置回 `pending` 并写 `last_error`/`next_attempt_at`；
 `attempt_count >= MaxAttempts` 时置 `dead`。
 
-## 死信处理流程
+### 死信处理流程
 
 `status='dead'` 的事件不再被自动领取，框架记 Error 级日志
 （event_id、event_type、attempt_count、last_error）。处置方式：
@@ -73,7 +75,7 @@ UPDATE outbox_event SET status='claimed', claimed_at=now(),
 3. 修复后执行 `go run ./cmd/worker -replay-dead`。命令把全部 dead 行的
    status/attempt/next_attempt_at 重置为可立即领取的 pending；Builder 仍须幂等。
 
-## 优雅关闭
+### 优雅关闭
 
 `Run(ctx)` 在 ctx 取消后停止领取新批次；在途事件继续处理，
 最长等待 `ShutdownTimeout`，超时强制取消 Handler 的 ctx
@@ -81,14 +83,14 @@ UPDATE outbox_event SET status='claimed', claimed_at=now(),
 
 ---
 
-# projection — Projection 通用框架（M3-T02）
+## Projection 通用框架（M3-T02）
 
 依据：设计 §15（每个投影必须记录来源 Revision；旧 Revision 任务不得覆盖新投影）、
 §16（投影失败必须记录状态、支持重试、支持按 Page 重建）。
 本框架在 M3-T01 消费框架之上提供 Builder 契约、版本防护、状态簿记与重建命令；
 具体投影（PageLinkProjection 等）在 M3-T03+ 作为 Builder 注册。
 
-## Builder 契约
+### Builder 契约
 
 ```go
 type Builder interface {
@@ -107,7 +109,7 @@ type Builder interface {
 - Builder 经 `Registry` 注册（`reg.Register(b)`，nil/重复 Type panic），
   cmd/worker 启动时装配；事件分发与重建命令都经注册表枚举。
 
-## 版本防护语义（设计 §15，INV-04）
+### 版本防护语义（设计 §15，INV-04）
 
 `WithVersionGuard(b, pool, logger)` 装饰 Builder 后处理
 `page.revision_published` 事件时：
@@ -126,7 +128,7 @@ cmd/worker 用 `NewRevisionPublishedHandler(pool, registry, logger)` 把
 任一 Builder 失败 → 该 Builder 记 error 状态、事件进入退避重试
 （已成功的 Builder 靠幂等承受重放）。
 
-## projection_state 状态簿记
+### projection_state 状态簿记
 
 初始化 Schema 建立 `projection_state`，主键
 `(aggregate_type, aggregate_id, projection_type)`，
@@ -137,7 +139,7 @@ cmd/worker 用 `NewRevisionPublishedHandler(pool, registry, logger)` 把
 - 事件路径：分发器在 Builder 事务外 best-effort 簿记（落库失败只记 warn）；
 - 重建路径：`RebuildPage` 在重建事务内簿记，与投影写入同生共死。
 
-## 重建命令（投影可丢弃、可重建）
+### 重建命令（投影可丢弃、可重建）
 
 ```bash
 # 重建指定页面的全部已注册投影（未发布页面跳过；页面不存在退出码 1）
@@ -156,13 +158,13 @@ go run ./cmd/worker -rebuild-all
 
 ---
 
-# projection — 页面链接与目录投影（M3-T03）
+## 页面链接与目录投影（M3-T03）
 
 依据：设计 §18.9（页面关系投影）、§9/§18.1（章节锚点）、§17.3（关系查询走投影表）。
 相关表位于基线 Schema（`000001_initial_schema`）；两个 Builder 在 `projection.NewPageRegistry` 注册，
 事件路径（page.revision_published）与 RebuildPage/RebuildAll 共用同一份 Rebuild 实现。
 
-## PageLinksBuilder（type `page_links`）
+### PageLinksBuilder（type `page_links`）
 
 Walk AST 收集全部 `page_reference` 行内节点写入 `page_link_projection`
 （`external_link` 不在本 Builder，属 M3-T06）：
@@ -181,7 +183,7 @@ Block content 内的序号路径字符串——v1 行内层是扁平数组，即
 
 写入策略：tx 内 `DELETE WHERE source_page_id` 全删重插（幂等；投影可丢弃可重建）。
 
-## OutlineBuilder（type `document_outline`）
+### OutlineBuilder（type `document_outline`）
 
 按文档顺序遍历 heading Block，同事务写两张表（行同构，`page_anchor` 多 `current_slug`）：
 
@@ -200,7 +202,7 @@ Block content 内的序号路径字符串——v1 行内层是扁平数组，即
 
 写入策略：tx 内两表均 `DELETE WHERE page_id` 全删重插（幂等）。
 
-## 锚点 slug 规则（`slug.go`，确定性纯函数）
+### 锚点 slug 规则（`slug.go`，确定性纯函数）
 
 `anchorSlug(title)`：
 
@@ -214,7 +216,7 @@ Block content 内的序号路径字符串——v1 行内层是扁平数组，即
 （含与「基础 slug 恰好带数字后缀」的标题碰撞的避让）。同一文档同一遍历顺序
 产出同一组 slug。
 
-## 投影查询 API（`query.go` + cmd/api，设计 §17.3）
+### 投影查询 API（`query.go` + cmd/api，设计 §17.3）
 
 仅查询当前登录 Wiki（tag `projection`），走投影表不扫 AST，内容与投影最终一致：
 
@@ -231,7 +233,7 @@ Block content 内的序号路径字符串——v1 行内层是扁平数组，即
 
 页面不存在 404、软删除 410、非法游标 400（与阅读端点语义一致）。
 
-## RelatedPagesBuilder（type `related_pages`）
+### RelatedPagesBuilder（type `related_pages`）
 
 `builder_related.go` 从可重建的当前页面链接、权威 Collection 成员、Page 主 Entity
 与 Entity edge 组合确定性得分：正文链接、反链/双向链接、共同 Collection、同一
@@ -249,19 +251,19 @@ Block content 内的序号路径字符串——v1 行内层是扁平数组，即
 
 ---
 
-# projection — 未解析链接 Resolver（M3-T04）
+## 未解析链接 Resolver（M3-T04）
 
 依据：设计 §5.2（后台 Resolver 在新页面创建后尝试自动解析未解析页面引用）、
 §15（旧 Revision 任务不得覆盖新投影）。实现在 `resolver.go`。
 
-## 原则：只影响投影，不改权威 AST
+### 原则：只影响投影，不改权威 AST
 
 Resolver 的自动解析**只更新 `page_link_projection`**（展示层）：命中后把
 `resolution_status` 置 `resolved` 并写 `target_page_id`。
 ContentSnapshot / AST 中的引用保持未解析形态，直到人工或 Proposal 修改——
 投影可丢弃可重建，权威内容不经投影反向修改（设计 §3.1）。
 
-## 触发点
+### 触发点
 
 1. **`page.created` / `page.renamed` 事件**（page 领域在创建/改名事务内写
    outbox，payload 含 `namespace_id` 与 `normalized_title`）：
@@ -273,7 +275,7 @@ ContentSnapshot / AST 中的引用保持未解析形态，直到人工或 Propos
    Builder 分发成功后对该页 current Revision 投影中的全部未解析行再跑一遍
    `ResolvePageLinks(ctx, pageID)`。
 
-## 解析语义
+### 解析语义
 
 - **候选** = 该 namespace 下 `normalized_title` 命中的活页面
   **加上** 命中别名（`page_alias`）指向的活页面（UNION 去重）。
@@ -287,7 +289,7 @@ ContentSnapshot / AST 中的引用保持未解析形态，直到人工或 Propos
 - **幂等**：候选匹配与 UPDATE 都是现状驱动（不依赖事件负载之外的状态），
   同一事件重复投递结果一致。
 
-## 决策：乱序兜底走 published hook
+### 决策：乱序兜底走 published hook
 
 `page.created` 可能先于引用所在 Revision 的 `page.revision_published` 被消费
 （created 处理时投影行尚不存在，属正常 no-op）。为让两种到达顺序都最终一致，
@@ -295,7 +297,7 @@ published 分发成功后固定跑一次 `ResolvePageLinks`：对该页 current 
 投影中的每个未解析 `(namespace, title)` 重新执行候选匹配。代价是每次发布多
 一次小查询，换来不依赖事件顺序的最终一致性。
 
-## Worker 注册（cmd/worker）
+### Worker 注册（cmd/worker）
 
 ```go
 resolver := projection.NewLinkResolver(pool, logger)
@@ -307,13 +309,13 @@ consumer.Register(page.OutboxEventRevisionPublished,
 
 ---
 
-# projection — RenderedPage 渲染投影（M3-T05）
+## RenderedPage 渲染投影（M3-T05）与分节投影（`rendered_sections`）
 
 依据：设计 §15（投影记录来源 Revision）、§17.1（阅读路径：
 CDN → RenderedPage Cache → RenderedPage Storage → PostgreSQL ContentSnapshot）。
 `rendered_page` 位于基线 Schema（`000001_initial_schema`）；实现在 `builder_render.go`。
 
-## RenderedPageBuilder（type `rendered_page`）
+### RenderedPageBuilder（type `rendered_page`）
 
 Rebuild：tx 内 `RevisionAST` 读当前 Revision 的权威 AST → `render.RenderHTML`
 生成安全 HTML 片段 → `INSERT ... ON CONFLICT (page_id) DO UPDATE` 覆盖写
@@ -336,15 +338,19 @@ ast.ContentHash(doc)`，与 content_snapshot 的哈希同源）。
 - **幂等**：同一 `(pageID, revisionID)` 重复 Rebuild 产出同一行
   （`created_at` 刷新但内容列不变），承受至少一次投递。
 
+### RenderedSectionsBuilder（type `rendered_sections`）
+
+`builder_sections.go` 将顶层章节切分为互不重叠的 `rendered_section` 行，并在章节内容与块定位表中记录 `source_revision_id` 与全文 Citation 序号，供阅读页按章节懒加载（`GET /api/v1/pages/{id}/sections` 与 `/sections/{section_key}`）。每次重建按 `page_id` 全删重插，可随时丢弃并随 `RenderedPageBuilder` 一并重建。
+
 ---
 
-# projection — 外链使用投影（M3-T06）
+## 外链使用投影（M3-T06）
 
 依据：设计 §8（普通外链与引用来源复用 ExternalResource）、§15（投影可重建）、
 §18.9（页面关系投影）。`external_link_usage` 位于基线 Schema（`000001_initial_schema`），实现在
 `builder_links_ext.go`，Builder type 为 `external_links`。
 
-## 构建语义
+### 构建语义
 
 Builder Walk 当前 Revision AST 的全部 `external_link`：
 
@@ -358,7 +364,7 @@ Builder Walk 当前 Revision AST 的全部 `external_link`：
 其他数据库/领域错误则回滚整页 Builder。重复事件、按页重建和全量重建均复用同一
 幂等实现，仍受 M3-T02 Revision 版本防护约束。
 
-## 资源生命周期与 INV-12
+### 资源生命周期与 INV-12
 
 usage 是可丢弃投影，`external_resource` 则是 Source 与普通外链共享的权威资源：
 页面不再引用某 URL 时只删除 usage，资源行保留，不做投影反向清理。
@@ -369,12 +375,12 @@ HTTP 状态、hash、canonical/redirect 与检查时间；它不写 Page、Revis
 
 ---
 
-# projection — 运维与一致性工具（M3-T07）
+## 运维与一致性工具（M3-T07）
 
 实现在 `ops.go` 与 `cmd/worker`。所有数据直接来自 `outbox_event`、
 `projection_state` 与 Page Current，不另建第二套运维状态。
 
-## 指标
+### 指标
 
 常驻 Worker 启动后立即采集，之后每 30 秒输出一次结构化日志；也可单次执行：
 
@@ -387,7 +393,7 @@ go run ./cmd/worker -metrics
 `projection_stale_states`。积压为 pending+claimed；延迟取最老积压事件的年龄；
 stale 表示状态来源 Revision 已非 Page Current（或 Page 已删除/不存在）。
 
-## 一致性抽检
+### 一致性抽检
 
 ```bash
 go run ./cmd/worker -check-consistency -sample-size 100
@@ -400,7 +406,7 @@ go run ./cmd/worker -check-consistency -sample-size 100
 
 ---
 
-# projection — 知识与证据使用投影（M4-T07）
+## 知识与证据使用投影（M4-T07）
 
 基线 Schema（`000001_initial_schema`） 建立 `entity_mention_projection`、`claim_usage`、`citation_usage`；
 `builder_knowledge.go` 将三类 AST inline 引用分别注册成独立 Builder：
@@ -424,7 +430,7 @@ go run ./cmd/worker -check-consistency -sample-size 100
 
 ---
 
-# projection — Component 信息框依赖（M9-T03）
+## Component 信息框依赖（M9-T03）
 
 `component_dependency` 位于基线 Schema（`000001_initial_schema`）。`ComponentDependencyBuilder` 从 Current
 Revision 的 ComponentBlock 写入冻结组件版本与 Entity 依赖；`ClaimUsageBuilder`
@@ -436,7 +442,7 @@ Knowledge Service 在 Claim 创建、替代、状态/验证状态及来源变化
 `component_dependency`，按页锁定后重建依赖、ClaimUsage 和 RenderedPage；不扫描
 AST JSON，不创建 Revision，重复事件幂等。
 
-# projection — 搜索投影（M7-T01）
+## 搜索投影（M7-T01）
 
 `search_document` 位于基线 Schema（`000001_initial_schema`）；`SearchBuilder` 从 Current Revision AST 提取正文，
 并汇总 Page 标题、旧别名、语言、命名空间及主 Entity 的标签/描述/别名。投影行记录
@@ -452,7 +458,7 @@ title/alias/body/entity，元数据过滤支持 namespace/language/entity_type�
 Current Revision 重建，避免软删除页或历史遗留文档残留。查询端只读搜索投影，不实时
 扫描 AST；投影积压、错误和陈旧状态沿用 Outbox 与 `projection_state` 运维口径。
 
-## 当前搜索后端（ADR-0006）
+### 当前搜索后端（ADR-0006）
 
 `search_document` 继续作为可重建 staging 和开发 fallback。生产强制
 `SEARCH_BACKEND=meilisearch`：Builder 先提交 PostgreSQL 投影，再在 Page 行锁和

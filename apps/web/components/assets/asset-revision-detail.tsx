@@ -60,7 +60,7 @@ export function AssetRevisionDetail({
       window.setTimeout(() => setCopied(undefined), 1600);
       toast.success(kind === "id" ? "已复制文件版本 ID" : "已复制内容摘要");
     } catch {
-      toast.error("复制失败");
+      toast.error("复制失败，请手动复制");
     }
   };
 

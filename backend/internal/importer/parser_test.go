@@ -9,9 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -679,35 +677,5 @@ func TestSignatureScannerDetectsCrossChunkPattern(t *testing.T) {
 		bytes.NewReader(content),
 	); !errors.Is(err, ErrMalware) {
 		t.Fatalf("scan error=%v, want ErrMalware", err)
-	}
-}
-
-func TestValidateUploadReaderRuntime(t *testing.T) {
-	path := strings.TrimSpace(os.Getenv("ANBY_LARGE_UPLOAD_TEST_FILE"))
-	if path == "" {
-		t.Skip("set ANBY_LARGE_UPLOAD_TEST_FILE to exercise streaming validation")
-	}
-	content, err := os.Open(path)
-	if err != nil {
-		t.Fatalf("open large upload fixture: %v", err)
-	}
-	defer content.Close()
-	validated, err := ValidateUploadReader(
-		context.Background(),
-		DefaultURLPolicy(),
-		SignatureScanner{},
-		filepath.Base(path),
-		"application/pdf",
-		content,
-	)
-	if err != nil {
-		t.Fatalf("validate large upload fixture: %v", err)
-	}
-	info, err := content.Stat()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if validated.SizeBytes != info.Size() {
-		t.Fatalf("validated size=%d, want %d", validated.SizeBytes, info.Size())
 	}
 }

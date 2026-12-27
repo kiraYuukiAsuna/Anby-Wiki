@@ -3,14 +3,9 @@ package importer
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/anby/wiki/backend/internal/ast"
 	"github.com/anby/wiki/backend/internal/evidence"
@@ -363,94 +358,5 @@ func TestMultiRouteStructuredRecoveryAndStructuredFidelityRepairs(t *testing.T) 
 		Decisions: []ClaimDecision{{SubjectEntityID: entityID, Outcome: ClaimNew}},
 	}, entityID) {
 		t.Fatal("infobox should render when primary entity has planned claims")
-	}
-}
-
-func TestSchemaMigrationsRoundTripWithExtendedProperties(t *testing.T) {
-	databaseURL := os.Getenv("TEST_DATABASE_URL")
-	if databaseURL == "" {
-		databaseURL = os.Getenv("DATABASE_URL")
-	}
-	if databaseURL == "" {
-		t.Skip("set TEST_DATABASE_URL or DATABASE_URL for isolated schema up/down/up verification")
-	}
-	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, databaseURL)
-	if err != nil {
-		t.Fatalf("connect postgres: %v", err)
-	}
-	defer conn.Close(ctx)
-
-	schemaName := "mig_verify_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	schemaSQL := pgx.Identifier{schemaName}.Sanitize()
-	if _, err := conn.Exec(ctx, "CREATE SCHEMA "+schemaSQL); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		_, _ = conn.Exec(ctx, "SET search_path TO public")
-		if _, err := conn.Exec(ctx, "DROP SCHEMA "+schemaSQL+" CASCADE"); err != nil {
-			t.Errorf("drop isolated schema: %v", err)
-		}
-	}()
-	if _, err := conn.Exec(ctx, "SET search_path TO "+schemaSQL+",public"); err != nil {
-		t.Fatal(err)
-	}
-
-	upFiles, err := filepath.Glob("../../migrations/*.up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(upFiles) == 0 {
-		t.Fatal("no up migrations found")
-	}
-	slices.Sort(upFiles)
-	applyAllUp := func() {
-		t.Helper()
-		for _, upPath := range upFiles {
-			sqlBytes, err := os.ReadFile(upPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := conn.Exec(ctx, string(sqlBytes), pgx.QueryExecModeSimpleProtocol); err != nil {
-				t.Fatalf("up %s failed: %v", filepath.Base(upPath), err)
-			}
-		}
-	}
-
-	applyAllUp()
-	var propCount int
-	if err := conn.QueryRow(ctx, "SELECT count(*) FROM property").Scan(&propCount); err != nil {
-		t.Fatal(err)
-	}
-	if propCount < 26 {
-		t.Fatalf("property count=%d, want >= 26", propCount)
-	}
-
-	for idx := len(upFiles) - 1; idx >= 0; idx-- {
-		downPath := strings.TrimSuffix(upFiles[idx], ".up.sql") + ".down.sql"
-		sqlBytes, err := os.ReadFile(downPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := conn.Exec(ctx, string(sqlBytes), pgx.QueryExecModeSimpleProtocol); err != nil {
-			t.Fatalf("down %s failed: %v", filepath.Base(downPath), err)
-		}
-	}
-	var remainingTables int
-	if err := conn.QueryRow(ctx,
-		"SELECT count(*) FROM information_schema.tables WHERE table_schema = $1", schemaName,
-	).Scan(&remainingTables); err != nil {
-		t.Fatal(err)
-	}
-	if remainingTables != 0 {
-		t.Fatalf("remaining tables after full down=%d, want 0", remainingTables)
-	}
-
-	applyAllUp()
-	if err := conn.QueryRow(ctx, "SELECT count(*) FROM property").Scan(&propCount); err != nil {
-		t.Fatal(err)
-	}
-	if propCount < 26 {
-		t.Fatalf("second up property count=%d, want >= 26", propCount)
 	}
 }

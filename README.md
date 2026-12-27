@@ -2,7 +2,7 @@
 
 人工与 AI 协作维护的现代百科平台，核心模型涵盖结构化 Block AST、Page/Revision、Entity/Claim、Source/Citation、Proposal/Review 与 Projection/Search。
 
-当前运行版本使用数据库迁移 **12**、Go API 与 Worker、Next.js 16.4.6 和 AI Kernel NDJSON v2。已有实例升级前请先看[升级说明](Deploy.md#升级到数据库版本-12)和[契约变更](Docs/adr/0028-current-contracts-and-outbox-leases.md)。
+当前运行版本使用数据库迁移 **12**、Go API 与 Worker、Next.js 16.4.6 和 AI Kernel NDJSON v2。已有实例升级前请先阅读[升级说明](Deploy.md#升级到数据库版本-12)和[契约变更](Docs/adr/0028-current-contracts-and-outbox-leases.md)。
 
 ## 文档
 
@@ -31,7 +31,7 @@ make dev               # 启动 API / Worker / Web
 
 ## 命令行工具
 
-`backend/cmd/anby-wiki` 支持人类子命令与 Agent JSON 两种调用方式，覆盖后端 OpenAPI 的全部接口（operation），并支持 Yjs 协作 WebSocket。无子命令时每次读取一个 JSON 对象并输出一个 JSON 结果。
+`backend/cmd/anby-wiki` 支持人类子命令与 Agent JSON 两种调用方式，覆盖后端 OpenAPI 的全部接口（operation），并支持 Yjs 协作 WebSocket。不传子命令时进入 Agent JSON 模式，每次读取一个 JSON 对象并输出一个 JSON 结果。
 
 ```bash
 make cli-build

@@ -113,7 +113,7 @@ function AssetCard({ asset }: { asset: Asset }) {
       toast.success("已复制文件版本 ID");
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      toast.error("复制失败");
+      toast.error("复制失败，请手动复制");
     }
   };
 

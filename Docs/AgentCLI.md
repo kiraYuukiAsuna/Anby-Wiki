@@ -45,7 +45,7 @@ bin/anby-wiki collaboration run --page-id 0198... --client-id 0198...
 bin/anby-wiki get-page-by-id --id 0198... --content-mode html
 ```
 
-所有 OpenAPI operation 都可以用 kebab-case 命令名直接调用，也可以显式走 `call`：
+所有 OpenAPI operation 都可以用 kebab-case 命令名直接调用，也可以显式通过 `call` 调用：
 
 ```sh
 bin/anby-wiki create-page \
@@ -83,7 +83,7 @@ bin/anby-wiki describe create-page
 
 ## JSON Agent 模式
 
-不传子命令时，CLI 每次只读取一个 JSON 对象，只向 stdout 写一个 JSON 结果。可从
+不传子命令时，CLI 进入 JSON Agent 模式：每次读取一个 JSON 对象，并仅向 stdout 输出一个 JSON 结果。可从
 stdin 读取，也可用 `--input request.json`。JSON 协议帮助使用 `{"action":"help"}`：
 
 ```sh
@@ -202,7 +202,7 @@ macOS 和 Linux 新建配置目录使用 `0700`，凭据文件使用 `0600`。Wi
 只有创建者账号可以签发和管理机器凭证；所属 Wiki 的真人管理员可以启用或停用
 Actor。停用撤销全部 Token 并清除待兑换授权码，重新启用须重新授权，旧凭证不会
 恢复。每次兑换和 API 调用都检查机器、所属账号及创建者管理员权限。
-删除管理账号会永久停用其机器 Actor、撤销凭证并保留历史署名；删除审计记录相关机器 ID。
+删除管理账号会永久停用其机器 Actor、撤销凭证并保留历史署名，同时在删除审计日志中记录相关机器 ID。
 普通 Web 导入可在「提案作者」中选择本人拥有、当前 Wiki 内启用的 `ai/import`
 Actor。省略选择时继续使用真人作者；选定后，最终 Proposal 使用机器身份，任务和
 来源操作仍归真人发起者，发起者可读取生成的提案。重试、确认和重新规划保留作者；

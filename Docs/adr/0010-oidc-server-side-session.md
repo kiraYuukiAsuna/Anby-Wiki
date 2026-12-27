@@ -1,6 +1,6 @@
 # ADR-0010：OIDC 与服务端会话
 
-状态：已接受（M7-T02）
+状态：已接受（M7-T02；OIDC 部分被 [ADR-0016](0016-early-stage-deployment-simplification.md) 取代，Cookie 会话部分被 [ADR-0026](0026-oauth2-authorization-server-and-bearer-auth.md) 取代）
 日期：2026-07-23
 
 ## 背景
